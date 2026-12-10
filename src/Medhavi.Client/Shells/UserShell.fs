@@ -230,145 +230,158 @@ let private handleNavigationOutput
             |> fun cmd -> model, cmd, None
         | NavigationBar.NavigationTarget.Tool _ -> model, Cmd.none, None
 
+let private executeComponentAction
+    (ctx: ApplicationContext)
+    (viewComponentId: ViewComponentId)
+    (actionId: ActionDefId)
+    (targetKeys: string list)
+    (payload: ActionPayload)
+    (model: Model)
+    : Model * Cmd<Msg> * Output option =
+    let sidePanelDetail =
+        match targetKeys with
+        | [ single ] -> Some single
+        | _ -> None
+
+    let updatedModel =
+        { model with
+            SidePanel =
+                { model.SidePanel with
+                    SelectedDetail = sidePanelDetail
+                }
+        }
+
+    if ActionRegistry.contains actionId ctx.ActionRegistry then
+        let actionCtx: ActionExecutionContext =
+            {
+                DomainServices = ctx.Domain
+                OriginComponentId = viewComponentId
+                TargetKeys = targetKeys
+                Payload = payload
+                PlanningContext = model.Planning
+            }
+
+        let executeTask () = ActionRouter.execute ctx.ActionRegistry actionCtx actionId
+
+        updatedModel,
+        Cmd.OfTask.either executeTask () ActionExecutionCompleted (fun ex ->
+            ActionExecutionCompleted(Error ex.Message)),
+        None
+    else
+        let primaryTargetOpt = List.tryHead targetKeys
+
+        let keyDesc =
+            match targetKeys with
+            | [] -> "Selected item"
+            | [ single ] -> single
+            | many -> $"{many.Length} selected items"
+
+        if actionId = DemandOrdersGrid.explainShortage.Id then
+            let target = primaryTargetOpt |> Option.defaultValue "D-1002"
+
+            let sidePanelModel, sideCmd, _ =
+                SidePanel.update (SidePanel.Msg.ExplainEntity(target, "Demand")) model.SidePanel
+
+            let req =
+                Services.NotificationRequest.Create(
+                    "AI Copilot Analysis",
+                    $"Generating causal graph trace for Demand '{target}'...",
+                    Services.NotificationType.Info
+                )
+
+            { model with
+                SidePanel = sidePanelModel
+            },
+            Cmd.map SidePanelMsg sideCmd,
+            Some(Output.Notify req)
+
+        elif actionId = SupplyActions.explainDelay.Id then
+            let target = primaryTargetOpt |> Option.defaultValue "PO-8802"
+
+            let sidePanelModel, sideCmd, _ =
+                SidePanel.update (SidePanel.Msg.ExplainEntity(target, "Supply")) model.SidePanel
+
+            let req =
+                Services.NotificationRequest.Create(
+                    "AI Copilot Analysis",
+                    $"Generating supplier delay trace for PO '{target}'...",
+                    Services.NotificationType.Info
+                )
+
+            { model with
+                SidePanel = sidePanelModel
+            },
+            Cmd.map SidePanelMsg sideCmd,
+            Some(Output.Notify req)
+
+        elif actionId = CapacityActions.explainBottleneck.Id then
+            let target = primaryTargetOpt |> Option.defaultValue "WC-BER-03"
+
+            let sidePanelModel, sideCmd, _ =
+                SidePanel.update (SidePanel.Msg.ExplainEntity(target, "Capacity")) model.SidePanel
+
+            let req =
+                Services.NotificationRequest.Create(
+                    "AI Copilot Analysis",
+                    $"Generating machine bottleneck & load trace for '{target}'...",
+                    Services.NotificationType.Info
+                )
+
+            { model with
+                SidePanel = sidePanelModel
+            },
+            Cmd.map SidePanelMsg sideCmd,
+            Some(Output.Notify req)
+
+        else
+            match ComponentCatalog.tryFindAction actionId with
+            | Some descriptor ->
+                match descriptor.ExecutionMode with
+                | Direct ->
+                    let req =
+                        Services.NotificationRequest.Create(
+                            descriptor.DisplayName,
+                            $"Action '{descriptor.DisplayName}' executed for '{keyDesc}'.",
+                            Services.NotificationType.Info
+                        )
+
+                    updatedModel, Cmd.none, Some(Output.Notify req)
+                | RequiresConfirmation prompt ->
+                    let req =
+                        Services.NotificationRequest.Create(
+                            descriptor.DisplayName,
+                            $"Confirmed: {prompt} on target '{keyDesc}'.",
+                            Services.NotificationType.Success
+                        )
+
+                    updatedModel, Cmd.none, Some(Output.Notify req)
+                | Parameterized(schemaId, formTitle) ->
+                    let req =
+                        Services.NotificationRequest.Create(
+                            formTitle,
+                            $"Parameter form '{schemaId}' initiated for '{keyDesc}'.",
+                            Services.NotificationType.Info
+                        )
+
+                    updatedModel, Cmd.none, Some(Output.Notify req)
+            | None ->
+                let req =
+                    Services.NotificationRequest.Create(
+                        "Unknown Action",
+                        $"Action '{ActionDefId.value actionId}' is not registered in the catalog.",
+                        Services.NotificationType.Warning
+                    )
+
+                updatedModel, Cmd.none, Some(Output.Notify req)
+
 let private handleViewSpaceOutput
     (ctx: ApplicationContext)
     (output: ViewSpace.Output)
     (model: Model)
     : Model * Cmd<Msg> * Output option =
     match output with
-    | ViewSpace.Output.ActionRequested(viewComponentId, actionId, targetKey, payload) ->
-        let updatedModel =
-            { model with
-                SidePanel =
-                    { model.SidePanel with
-                        SelectedDetail = targetKey
-                    }
-            }
-
-        if ActionRegistry.contains actionId ctx.ActionRegistry then
-            let actionCtx: ActionExecutionContext =
-                {
-                    DomainServices = ctx.Domain
-                    OriginComponentId = viewComponentId
-                    TargetKey = targetKey
-                    Payload = payload
-                    PlanningContext = model.Planning
-                }
-
-            let executeTask () = ActionRouter.execute ctx.ActionRegistry actionCtx actionId
-
-            updatedModel,
-            Cmd.OfTask.either executeTask () ActionExecutionCompleted (fun ex ->
-                ActionExecutionCompleted(Error ex.Message)),
-            None
-        else
-            let keyDesc = targetKey |> Option.defaultValue "Selected item"
-
-            if actionId = DemandOrdersGrid.explainShortage.Id then
-                let target = targetKey |> Option.defaultValue "D-1002"
-
-                let sidePanelModel, sideCmd, _ =
-                    SidePanel.update (SidePanel.Msg.ExplainEntity(target, "Demand")) model.SidePanel
-
-                let req =
-                    Services.NotificationRequest.Create(
-                        "AI Copilot Analysis",
-                        $"Generating causal graph trace for Demand '{target}'...",
-                        Services.NotificationType.Info
-                    )
-
-                { model with
-                    SidePanel = sidePanelModel
-                },
-                Cmd.map SidePanelMsg sideCmd,
-                Some(Output.Notify req)
-
-            elif actionId = SupplyActions.explainDelay.Id then
-                let target = targetKey |> Option.defaultValue "PO-8802"
-
-                let sidePanelModel, sideCmd, _ =
-                    SidePanel.update (SidePanel.Msg.ExplainEntity(target, "Supply")) model.SidePanel
-
-                let req =
-                    Services.NotificationRequest.Create(
-                        "AI Copilot Analysis",
-                        $"Generating supplier delay trace for PO '{target}'...",
-                        Services.NotificationType.Info
-                    )
-
-                { model with
-                    SidePanel = sidePanelModel
-                },
-                Cmd.map SidePanelMsg sideCmd,
-                Some(Output.Notify req)
-
-            elif actionId = CapacityActions.explainBottleneck.Id then
-                let target = targetKey |> Option.defaultValue "WC-BER-03"
-
-                let sidePanelModel, sideCmd, _ =
-                    SidePanel.update (SidePanel.Msg.ExplainEntity(target, "Capacity")) model.SidePanel
-
-                let req =
-                    Services.NotificationRequest.Create(
-                        "AI Copilot Analysis",
-                        $"Generating machine bottleneck & load trace for '{target}'...",
-                        Services.NotificationType.Info
-                    )
-
-                { model with
-                    SidePanel = sidePanelModel
-                },
-                Cmd.map SidePanelMsg sideCmd,
-                Some(Output.Notify req)
-
-            else
-                let updatedModel =
-                    { model with
-                        SidePanel =
-                            { model.SidePanel with
-                                SelectedDetail = targetKey
-                            }
-                    }
-
-                match ComponentCatalog.tryFindAction actionId with
-                | Some descriptor ->
-                    match descriptor.ExecutionMode with
-                    | Direct ->
-                        let req =
-                            Services.NotificationRequest.Create(
-                                descriptor.DisplayName,
-                                $"Action '{descriptor.DisplayName}' executed for '{keyDesc}'.",
-                                Services.NotificationType.Info
-                            )
-
-                        updatedModel, Cmd.none, Some(Output.Notify req)
-                    | RequiresConfirmation prompt ->
-                        let req =
-                            Services.NotificationRequest.Create(
-                                descriptor.DisplayName,
-                                $"Confirmed: {prompt} on target '{keyDesc}'.",
-                                Services.NotificationType.Success
-                            )
-
-                        updatedModel, Cmd.none, Some(Output.Notify req)
-                    | Parameterized(schemaId, formTitle) ->
-                        let req =
-                            Services.NotificationRequest.Create(
-                                formTitle,
-                                $"Parameter form '{schemaId}' initiated for '{keyDesc}'.",
-                                Services.NotificationType.Info
-                            )
-
-                        updatedModel, Cmd.none, Some(Output.Notify req)
-                | None ->
-                    let req =
-                        Services.NotificationRequest.Create(
-                            "Unknown Action",
-                            $"Action '{ActionDefId.value actionId}' is not registered in the catalog.",
-                            Services.NotificationType.Warning
-                        )
-
-                    updatedModel, Cmd.none, Some(Output.Notify req)
+    | ViewSpace.Output.ActionRequested(viewComponentId, actionId, targetKeys, payload) ->
+        executeComponentAction ctx viewComponentId actionId targetKeys payload model
 
     | ViewSpace.Output.ParameterizedActionRequested(_viewComponentId, actionId, targetKey) ->
         let keyDesc = targetKey |> Option.defaultValue "Selected item"
@@ -388,6 +401,22 @@ let private handleViewSpaceOutput
                 SidePanel =
                     { model.SidePanel with
                         SelectedDetail = targetKey
+                    }
+            }
+
+        updatedModel, Cmd.none, None
+
+    | ViewSpace.Output.MultiSelectionChanged(_viewComponentId, targetKeys) ->
+        let detailOpt =
+            match targetKeys with
+            | [ single ] -> Some single
+            | _ -> None
+
+        let updatedModel =
+            { model with
+                SidePanel =
+                    { model.SidePanel with
+                        SelectedDetail = detailOpt
                     }
             }
 

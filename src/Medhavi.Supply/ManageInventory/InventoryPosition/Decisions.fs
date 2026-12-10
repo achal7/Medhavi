@@ -65,13 +65,14 @@ let determineInventoryPositionStatus (input: PositionDeterminationInput) : Posit
 
     let isObsolete = isObsoleteByDemand || isObsoleteByShelfLife
 
-    // Precedence 2: Under-Stocked
-    let isUnderStocked = available < input.SafetyStock || available < input.ReorderPoint
+    // Precedence 2: Under-Stocked (true breach of Safety Stock buffer)
+    let isUnderStocked = available < input.SafetyStock
 
-    // Precedence 3: At Risk
+    // Precedence 3: At Risk (operating in replenishment reorder zone or lead time risk)
     let isAtRisk =
-        (input.IsSingleSource && input.SupplierReliability < 0.90m)
-        || (available >= input.ReorderPoint && daysOfSupply < decimal input.LeadTimeDays)
+        available < input.ReorderPoint
+        || (input.IsSingleSource && input.SupplierReliability < 0.90m)
+        || daysOfSupply < decimal input.LeadTimeDays
 
     // Precedence 4: Over-Stocked
     let isOverStocked = available > (input.TargetStockLevel * 1.10m)
@@ -81,10 +82,12 @@ let determineInventoryPositionStatus (input: PositionDeterminationInput) : Posit
             let code = if isObsoleteByShelfLife then "NearShelfLifeExpiry" else "DecliningLifecycleDemand"
             InventoryHealthStatus.Obsolete, code
         elif isUnderStocked then
-            let code = if available < input.SafetyStock then "BelowSafetyStock" else "BelowReorderPoint"
-            InventoryHealthStatus.UnderStocked, code
+            InventoryHealthStatus.UnderStocked, "BelowSafetyStock"
         elif isAtRisk then
-            let code = if input.IsSingleSource then "SingleSourceDependency" else "ProjectedStockoutWithinLeadTime"
+            let code =
+                if available < input.ReorderPoint then "BelowReorderPoint"
+                elif input.IsSingleSource && input.SupplierReliability < 0.90m then "SingleSourceDependency"
+                else "ProjectedStockoutWithinLeadTime"
             InventoryHealthStatus.AtRisk, code
         elif isOverStocked then
             InventoryHealthStatus.OverStocked, "ExcessAboveTargetStock"

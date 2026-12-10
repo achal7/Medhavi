@@ -66,7 +66,8 @@ module ComponentResolver =
     /// Context construction: resolved semantics + runtime state.
     /// ViewRenderState ABSENCE SEMANTICS (explicit invariant):
     ///   missing DataStates entry  → Idle
-    ///   missing Selections entry  → None
+    ///   missing Selections entry      → None
+    ///   missing MultiSelections entry → []
     let buildContext
         (id: ViewComponentId)
         (vc: ViewComponent)
@@ -90,6 +91,7 @@ module ComponentResolver =
             SharedContext = renderState.State.SharedContext
             DataState = renderState.DataStates |> Map.tryFind id |> Option.defaultValue DataState.Idle
             Selection = renderState.Selections |> Map.tryFind id |> Option.defaultValue None
+            SelectedKeys = renderState.MultiSelections |> Map.tryFind id |> Option.defaultValue []
             Culture = culture
             Density = density
         }

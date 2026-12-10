@@ -23,22 +23,26 @@ type ViewSession =
       SourceVersion: int option
       State: ViewState
       DataStates: Map<ViewComponentId, DataState>
-      Selections: Map<ViewComponentId, string option> }
+      Selections: Map<ViewComponentId, string option>
+      MultiSelections: Map<ViewComponentId, string list> }
 
 /// Minimum immutable projection of ViewSession required for rendering.
 /// ABSENCE SEMANTICS (explicit invariant):
-///   DataStates:  missing ViewComponentId → equivalent to Idle
-///   Selections:  missing ViewComponentId → equivalent to None
+///   DataStates:      missing ViewComponentId → equivalent to Idle
+///   Selections:      missing ViewComponentId → equivalent to None
+///   MultiSelections: missing ViewComponentId → equivalent to []
 type ViewRenderState =
     { State: ViewState
       DataStates: Map<ViewComponentId, DataState>
-      Selections: Map<ViewComponentId, string option> }
+      Selections: Map<ViewComponentId, string option>
+      MultiSelections: Map<ViewComponentId, string list> }
 
 module ViewRenderState =
     let ofSession (session: ViewSession) : ViewRenderState =
         { State = session.State
           DataStates = session.DataStates
-          Selections = session.Selections }
+          Selections = session.Selections
+          MultiSelections = session.MultiSelections }
 
 module ViewLifecycle =
     let private pruneRuntime (session: ViewSession) : ViewSession =
@@ -46,7 +50,8 @@ module ViewLifecycle =
 
         { session with
             DataStates = session.DataStates |> Map.filter(fun id _ -> Set.contains id liveIds)
-            Selections = session.Selections |> Map.filter(fun id _ -> Set.contains id liveIds) }
+            Selections = session.Selections |> Map.filter(fun id _ -> Set.contains id liveIds)
+            MultiSelections = session.MultiSelections |> Map.filter(fun id _ -> Set.contains id liveIds) }
 
     let openSession (sessionId: ViewSessionId) (definition: ViewDefinition) : ViewSession =
         { SessionId = sessionId
@@ -54,7 +59,8 @@ module ViewLifecycle =
           SourceVersion = Some definition.Version
           State = definition.State
           DataStates = Map.empty
-          Selections = Map.empty }
+          Selections = Map.empty
+          MultiSelections = Map.empty }
 
     let createBlankSession (sessionId: ViewSessionId) (title: string) : ViewSession =
         { SessionId = sessionId
@@ -66,7 +72,8 @@ module ViewLifecycle =
               Layout = Empty
               SharedContext = None }
           DataStates = Map.empty
-          Selections = Map.empty }
+          Selections = Map.empty
+          MultiSelections = Map.empty }
 
     /// Applies a ViewAlgebra operation. Aligned to the Validation applicative.
     let applyOperation
@@ -94,4 +101,5 @@ module TransientViewPolicy =
               Layout = Dashboard(dimensions, Map.empty)
               SharedContext = None }
           DataStates = Map.empty
-          Selections = Map.empty }
+          Selections = Map.empty
+          MultiSelections = Map.empty }

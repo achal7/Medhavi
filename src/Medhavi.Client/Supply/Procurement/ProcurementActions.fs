@@ -13,7 +13,7 @@ let createRecommendation: ActionHandler =
         task {
             let apis = ctx.Domain.Supply.ProcureMaterials.ProcureMaterialsApis
             let reqId =
-                match ctx.TargetKey with
+                match ActionHandler.trySingleTarget ctx with
                 | Some k -> k
                 | None -> $"PR-REQ-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}"
 

@@ -50,12 +50,13 @@ type Request =
 // Host outputs
 [<RequireQualifiedAccess>]
 type Output =
-    | ActionRequested of ViewComponentId * actionId: ActionDefId * targetKey: string option * payload: ActionPayload
+    | ActionRequested of ViewComponentId * actionId: ActionDefId * targetKeys: string list * payload: ActionPayload
     | ParameterizedActionRequested of ViewComponentId * actionId: ActionDefId * targetKey: string option
     | RefreshRequested of ViewComponentId
     | ViewOperationRejected of ViewError list
     | LayoutAdapterError of LayoutAdapterError
     | SelectionChanged of ViewComponentId * selection: string option
+    | MultiSelectionChanged of ViewComponentId * selections: string list
 
 // Workspace tab
 type WorkspaceTab =
@@ -302,6 +303,47 @@ let private updateSelection
         Cmd.none,
         Some(Output.SelectionChanged(viewComponentId, selection))
 
+let private updateMultiSelection
+    (viewComponentId: ViewComponentId)
+    (selections: string list)
+    (model: Model)
+    : Model * Cmd<Msg> * Output option =
+    match activeTab model with
+    | None ->
+        model, Cmd.none, None
+    | Some tab ->
+        let distinctKeys = selections |> List.distinct
+
+        let existingPrimary =
+            tab.Session.Selections
+            |> Map.tryFind viewComponentId
+            |> Option.flatten
+
+        let primarySelection =
+            match distinctKeys with
+            | [] -> None
+            | [ single ] -> Some single
+            | keys ->
+                match existingPrimary with
+                | Some k when List.contains k keys -> Some k
+                | _ -> List.tryHead keys
+
+        let updatedMultiSelections =
+            tab.Session.MultiSelections |> Map.add viewComponentId distinctKeys
+
+        let updatedSelections =
+            tab.Session.Selections |> Map.add viewComponentId primarySelection
+
+        let session =
+            { tab.Session with
+                Selections = updatedSelections
+                MultiSelections = updatedMultiSelections }
+
+        { model with
+            Tabs = updateTab tab.Id (fun current -> { current with Session = session }) model.Tabs },
+        Cmd.none,
+        Some(Output.MultiSelectionChanged(viewComponentId, distinctKeys))
+
 let private updateConfiguration
     (viewComponentId: ViewComponentId)
     (configuration: ComponentConfiguration)
@@ -414,15 +456,16 @@ let private applyFilterChange
 let private handleSurfaceMessage (ctx: ApplicationContext) (message: ViewSurfaceMsg) (model: Model) : Model * Cmd<Msg> * Output option =
     match message with
     | ComponentEvent(viewComponentId, SelectionChanged selection) -> updateSelection viewComponentId selection model
+    | ComponentEvent(viewComponentId, MultiSelectionChanged selections) -> updateMultiSelection viewComponentId selections model
     | ComponentEvent(viewComponentId, ConfigurationChangeRequested configuration) ->
         updateConfiguration viewComponentId configuration model
     | ComponentEvent(viewComponentId, SortChanged sortOpt) -> applySortChange viewComponentId sortOpt model
     | ComponentEvent(viewComponentId, FilterChanged(columnId, filterOpt)) ->
         applyFilterChange viewComponentId columnId filterOpt model
-    | ComponentEvent(viewComponentId, ActionRequested(actionId, targetKey, payload)) ->
-        model, Cmd.none, Some(Output.ActionRequested(viewComponentId, actionId, targetKey, payload))
+    | ComponentEvent(viewComponentId, ActionRequested(actionId, targetKeys, payload)) ->
+        model, Cmd.none, Some(Output.ActionRequested(viewComponentId, actionId, targetKeys, payload))
     | ComponentEvent(viewComponentId, ParameterizedActionRequested(actionId, targetKey)) ->
-        model, Cmd.none, Some(Output.ActionRequested(viewComponentId, actionId, targetKey, NoPayload)) // Host handles dialog
+        model, Cmd.none, Some(Output.ActionRequested(viewComponentId, actionId, Option.toList targetKey, NoPayload)) // Host handles dialog
     | ComponentEvent(viewComponentId, RefreshRequested) ->
         let cmd =
             match activeTab model with
@@ -434,7 +477,6 @@ let private handleSurfaceMessage (ctx: ApplicationContext) (message: ViewSurface
 
         model, cmd, Some(Output.RefreshRequested viewComponentId)
     | PlacementAdjustRequested(viewComponentId, position) -> adjustPlacement viewComponentId position model
-    | ComponentEvent(_, _) -> failwith "Not Implemented"
 
 let update (ctx: ApplicationContext) (msg: Msg) (model: Model) : Model * Cmd<Msg> * Output option =
     match msg with

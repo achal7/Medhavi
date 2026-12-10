@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveLearning (ctx: ActionExecutionContext) : Task<DemandLearningDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.LearnFromDemand.Queries.GetById key
             return dtoOpt
@@ -78,7 +78,7 @@ let recordLearning: ActionHandler =
                     dto.InterventionConfidence,
                     dto.PolicyVersion
                 | None ->
-                    let id = ctx.TargetKey |> Option.defaultValue ($"LRN-{Guid.NewGuid().ToString().Substring(0, 8)}")
+                    let id = ActionHandler.trySingleTarget ctx |> Option.defaultValue ($"LRN-{Guid.NewGuid().ToString().Substring(0, 8)}")
                     id,
                     "SCOPE-GLOBAL-DEMAND",
                     "SystemicBiasReduction",

@@ -60,7 +60,7 @@ let recordSupersession: ActionHandler =
                     | Some (superseded, superseding) ->
                         return Some (superseded, superseding)
                     | None ->
-                        match ctx.TargetKey with
+                        match ActionHandler.trySingleTarget ctx with
                         | Some transitionId ->
                             let! dtoOpt = getTransitionDto ctx transitionId
                             return dtoOpt |> Option.map (fun d -> d.SupersededItem, d.SupersedingItem)
@@ -98,7 +98,7 @@ let activatePhaseOut: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
                 let! dtoOpt = getTransitionDto ctx transitionId
 
@@ -132,7 +132,7 @@ let modifyEffectiveDate: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
                 let! dtoOpt = getTransitionDto ctx transitionId
 
@@ -168,7 +168,7 @@ let suspendTransition: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
                 let! dtoOpt = getTransitionDto ctx transitionId
 
@@ -200,7 +200,7 @@ let reinstateTransition: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
                 let! dtoOpt = getTransitionDto ctx transitionId
 
@@ -232,7 +232,7 @@ let retireTransition: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
                 let! dtoOpt = getTransitionDto ctx transitionId
 

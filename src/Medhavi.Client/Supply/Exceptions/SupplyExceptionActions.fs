@@ -11,7 +11,7 @@ open Medhavi.Client
 let explainRootCause: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 return Ok(ActionExecutionOutcome.ExplainRequested(exceptionId, "SupplyException"))
             | None -> return Error "No supply exception selected to explain."
@@ -20,7 +20,7 @@ let explainRootCause: ActionHandler =
 let confirm: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 let api = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionApi
                 let queries = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionQueries
@@ -54,7 +54,7 @@ let confirm: ActionHandler =
 let resolve: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 let api = ctx.Domain.Core.ExceptionManagement.Commands
                 let queries = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionQueries
@@ -88,7 +88,7 @@ let resolve: ActionHandler =
 let escalate: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 let api = ctx.Domain.Core.ExceptionManagement.Commands
                 let queries = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionQueries

@@ -6,11 +6,14 @@ open System
 open System.Threading
 open System.Threading.Tasks
 open Medhavi.Common
+open Medhavi.Contracts.Supply
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
-open Medhavi.Contracts.Supply
+open Medhavi.SemanticModel
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
+open Medhavi.Supply.ManageDistribution.DistributionRecommendation.Model
+open Medhavi.Supply.ManageDistribution.DistributionPlan.Model
 
 type ManageDistributionWorkflowDependencies =
     { RecommendationCodec: Codec<DistributionRecommendationDto>
@@ -100,55 +103,60 @@ let createNotificationNodeWorkflow
         let processEnvelope (envelope: Envelope) : Task<unit> =
             task {
                 if envelope.EventType = ArsIdentifiers.EnterpriseEvents.distributionRecommendationCreated.Id then
-                    let notif: DistributionRecommendationCreatedNotification =
-                        { NotificationId = Guid.NewGuid().ToString()
-                          ReferencedEventId = ArsIdentifiers.EnterpriseEvents.distributionRecommendationCreated.Id
-                          RequirementReference = envelope.AggregateId
-                          VersionNumber = int envelope.OccurrenceNumber
-                          ItemId = ""
-                          RequiredQuantity = 0.0m
-                          DestinationLocationId = ""
-                          DepartureTiming = envelope.CreatedUtc
-                          ExpectedArrivalTiming = envelope.CreatedUtc
-                          FeasibilityStatus = DistributionFeasibilityStatus.FullyFeasible
-                          ConfidenceLevel = DistributionConfidenceLevel.High
-                          Timestamp = envelope.CreatedUtc }
+                    match Medhavi.Foundation.Codec.json<DistributionRecommendationEvent>.Decode envelope.DataJson with
+                    | Ok (DistributionRecommendationCreated(rec', _)) ->
+                        let dto = DistributionRecommendation.Projections.toDto rec'
+                        let notif: DistributionRecommendationCreatedNotification =
+                            { NotificationId = Guid.NewGuid().ToString()
+                              ReferencedEventId = ArsIdentifiers.EnterpriseEvents.distributionRecommendationCreated.Id
+                              RequirementReference = dto.RequirementReference
+                              VersionNumber = dto.VersionNumber
+                              ItemId = dto.ItemId
+                              RequiredQuantity = dto.RequiredQuantity
+                              DestinationLocationId = dto.DestinationLocationId
+                              DepartureTiming = dto.DepartureTiming
+                              ExpectedArrivalTiming = dto.ExpectedArrivalTiming
+                              FeasibilityStatus = dto.FeasibilityStatus
+                              ConfidenceLevel = dto.ConfidenceLevel
+                              Timestamp = envelope.CreatedUtc }
 
-                    let! _ =
-                        dispatchNotification
-                            deps.DispatchEnvelope
-                            ArsIdentifiers.BusinessNotifications.distributionRecommendationCreated.Id
-                            ArsIdentifiers.Capabilities.manageDistribution.Id
-                            "DistributionRecommendation"
-                            envelope.AggregateId
-                            notif
-                    ()
+                        let! _ =
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.distributionRecommendationCreated.Id
+                                ArsIdentifiers.Capabilities.manageDistribution.Id
+                                "DistributionRecommendation"
+                                envelope.AggregateId
+                                notif
+                        ()
+                    | _ -> ()
+
                 elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.distributionPlanPublished.Id then
-                    let parts = if envelope.AggregateId.Contains("#") then envelope.AggregateId.Split('#') else [| envelope.AggregateId; deps.DefaultCycleId |]
-                    let scopeId = parts.[0]
-                    let cycleId = if parts.Length > 1 then parts.[1] else deps.DefaultCycleId
+                    match Medhavi.Foundation.Codec.json<DistributionPlanEvent>.Decode envelope.DataJson with
+                    | Ok (DistributionPlanPublished(plan, _)) ->
+                        let planDto = DistributionPlan.Projections.toDto plan
+                        let notif: DistributionPlanPublishedNotification =
+                            { NotificationId = Guid.NewGuid().ToString()
+                              ReferencedEventId = ArsIdentifiers.EnterpriseEvents.distributionPlanPublished.Id
+                              PlanningScopeId = planDto.PlanningScopeId
+                              PlanningCycle = planDto.PlanningCycle
+                              VersionNumber = planDto.VersionNumber
+                              TotalMovementCount = planDto.TotalMovementCount
+                              TotalQuantityMoved = planDto.TotalQuantityMoved
+                              FeasibilityPercentage = planDto.FeasibilitySummary.OverallFeasibilityPercentage
+                              AverageStabilityScore = planDto.StabilitySummary.AverageStabilityScore
+                              Timestamp = envelope.CreatedUtc }
 
-                    let notif: DistributionPlanPublishedNotification =
-                        { NotificationId = Guid.NewGuid().ToString()
-                          ReferencedEventId = ArsIdentifiers.EnterpriseEvents.distributionPlanPublished.Id
-                          PlanningScopeId = scopeId
-                          PlanningCycle = cycleId
-                          VersionNumber = int envelope.OccurrenceNumber
-                          TotalMovementCount = 0
-                          TotalQuantityMoved = 0.0m
-                          FeasibilityPercentage = 100.0m
-                          AverageStabilityScore = 1.0m
-                          Timestamp = envelope.CreatedUtc }
-
-                    let! _ =
-                        dispatchNotification
-                            deps.DispatchEnvelope
-                            ArsIdentifiers.BusinessNotifications.distributionPlanPublished.Id
-                            ArsIdentifiers.Capabilities.manageDistribution.Id
-                            "DistributionPlan"
-                            envelope.AggregateId
-                            notif
-                    ()
+                        let! _ =
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.distributionPlanPublished.Id
+                                ArsIdentifiers.Capabilities.manageDistribution.Id
+                                "DistributionPlan"
+                                envelope.AggregateId
+                                notif
+                        ()
+                    | _ -> ()
             }
 
         let filter =

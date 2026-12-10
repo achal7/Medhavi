@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveItemLocation (ctx: ActionExecutionContext) : Task<(string * string) option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             if key.Contains("@") then
                 let parts = key.Split('@')

@@ -2,6 +2,7 @@ module Medhavi.Demand.UnderstandDemand.DemandObservation.ACL
 
 open Medhavi.Common.Validation
 open Medhavi.Foundation.Failure
+open Medhavi.Foundation.Validations
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Demand
 open Medhavi.Demand
@@ -47,6 +48,24 @@ let toEvaluateCmd (req: EvaluateObservationReq) : Validation<EvaluateObservation
           EvaluationTime = evalTime }
 
     create <!> validateObsId <*> validateTimestamp req.EvaluationTime
+
+let toAcceptCmd (req: AcceptObservationReq) : Validation<AcceptObservationCmd, DomainError> =
+    let validateObsId = DemandObservationId.create req.ObservationId |> fromResult
+
+    let create obsId =
+        { ObservationId = obsId
+          Reason = req.Reason } : AcceptObservationCmd
+
+    create <!> validateObsId
+
+let toRejectCmd (req: RejectObservationReq) : Validation<RejectObservationCmd, DomainError> =
+    let validateObsId = DemandObservationId.create req.ObservationId |> fromResult
+
+    let create obsId reason =
+        { ObservationId = obsId
+          Reason = reason }
+
+    create <!> validateObsId <*> required "Rejection reason" req.Reason
 
 /// Outbound ACL: maps domain observation events to canonical ARS Enterprise Events (EV-D-001, EV-D-002).
 let toArsEventId = function

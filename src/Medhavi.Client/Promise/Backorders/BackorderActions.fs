@@ -36,7 +36,7 @@ let enqueue: ActionHandler =
 let resolve: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some boId ->
                 let api = ctx.Domain.Promise.ManageBackorders.Backorder
                 let req: ResolveBackorderReq =
@@ -67,7 +67,7 @@ let resolve: ActionHandler =
 let repromise: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some boId ->
                 return
                     Ok(

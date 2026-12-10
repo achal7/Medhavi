@@ -1,10 +1,10 @@
 {
   "Observations": [
     {
-      "ObservationId": "OBS-POS-2026-001",
-      "Item": "SKU-DRIVE-1TB",
-      "Location": "LOC-CENTRAL-WH",
-      "Quantity": 180.0,
+      "ObservationId": "OBS-POS-101",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 280.0,
       "UnitOfMeasure": "EA",
       "ObservationType": "PointOfSale",
       "BusinessTime": "2026-11-01T10:00:00Z",
@@ -12,42 +12,130 @@
       "SourceSystemProvenance": "SAP-ERP-EMEA"
     },
     {
-      "ObservationId": "OBS-SHIP-2026-002",
-      "Item": "SKU-BATTERY-PACK-PRO",
-      "Location": "LOC-WEST-PLANT",
-      "Quantity": 320.0,
+      "ObservationId": "OBS-EDI-102",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 480.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-11-01T11:00:00Z",
+      "ObservationTime": "2026-11-01T11:15:00Z",
+      "SourceSystemProvenance": "EDI-TITAN-CLOUD"
+    },
+    {
+      "ObservationId": "OBS-SHIP-103",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 240.0,
       "UnitOfMeasure": "EA",
       "ObservationType": "ShipmentActual",
       "BusinessTime": "2026-11-01T14:00:00Z",
       "ObservationTime": "2026-11-01T14:30:00Z",
-      "SourceSystemProvenance": "WMS-WEST"
+      "SourceSystemProvenance": "WMS-MUNICH"
     },
     {
-      "ObservationId": "OBS-EDI-2026-003",
-      "Item": "SKU-AI-STORAGE-2TB",
-      "Location": "LOC-CENTRAL-WH",
+      "ObservationId": "OBS-B2B-104",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 95.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-11-02T08:00:00Z",
+      "ObservationTime": "2026-11-02T08:15:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-EDI-105",
+      "Item": "Drive-2TB",
+      "Location": "FrankfurtDC",
       "Quantity": 150.0,
       "UnitOfMeasure": "EA",
       "ObservationType": "CustomerEDI",
-      "BusinessTime": "2026-11-02T08:00:00Z",
-      "ObservationTime": "2026-11-02T08:15:00Z",
-      "SourceSystemProvenance": "EDI-GATEWAY-01"
+      "BusinessTime": "2026-11-02T08:30:00Z",
+      "ObservationTime": "2026-11-02T08:45:00Z",
+      "SourceSystemProvenance": "EDI-APEX-DATA"
     },
     {
-      "ObservationId": "OBS-ORDER-2026-004",
-      "Item": "SKU-POWER-SUPPLY-850W",
-      "Location": "LOC-EAST-HUB",
-      "Quantity": 80.0,
+      "ObservationId": "OBS-POS-106",
+      "Item": "Battery-Pro",
+      "Location": "ViennaHub",
+      "Quantity": 110.0,
       "UnitOfMeasure": "EA",
-      "ObservationType": "DirectOrder",
+      "ObservationType": "PointOfSale",
       "BusinessTime": "2026-11-02T09:00:00Z",
-      "ObservationTime": "2026-11-02T09:15:00Z",
-      "SourceSystemProvenance": "PORTAL-B2B"
+      "ObservationTime": "2026-11-02T09:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-SHIP-107",
+      "Item": "Drive-1TB",
+      "Location": "ViennaHub",
+      "Quantity": 140.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-11-02T09:30:00Z",
+      "ObservationTime": "2026-11-02T10:00:00Z",
+      "SourceSystemProvenance": "WMS-VIENNA"
+    },
+    {
+      "ObservationId": "OBS-EDI-108",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 750.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-11-02T10:00:00Z",
+      "ObservationTime": "2026-11-02T10:15:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-POS-109",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 980.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-11-02T10:30:00Z",
+      "ObservationTime": "2026-11-02T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-B2B-110",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 320.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-11-02T11:00:00Z",
+      "ObservationTime": "2026-11-02T11:15:00Z",
+      "SourceSystemProvenance": "PORTAL-GLOBAL"
+    },
+    {
+      "ObservationId": "OBS-SHIP-111",
+      "Item": "PowerSupply-850W",
+      "Location": "MunichPlant",
+      "Quantity": 380.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-11-02T11:30:00Z",
+      "ObservationTime": "2026-11-02T12:00:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-EDI-112",
+      "Item": "Battery-Pro",
+      "Location": "FrankfurtDC",
+      "Quantity": 260.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-11-02T12:00:00Z",
+      "ObservationTime": "2026-11-02T12:15:00Z",
+      "SourceSystemProvenance": "EDI-GLOBAL-LOG"
     }
   ],
   "Understanding": [
     {
-      "PlanningScopeId": "PS-GLOBAL-SUPPLY-CHAIN",
+      "PlanningScopeId": "GlobalSupplyChain",
       "EvidencePictureVersion": 1,
       "Publish": true,
       "IsPeriodicRefresh": false

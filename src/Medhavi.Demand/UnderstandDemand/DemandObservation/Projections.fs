@@ -49,7 +49,7 @@ let apply (state: State) (event: ObservationEvent) : State =
                 { dto with
                     LifecycleState = "Quarantined"
                     DecisionTraceability = Some traceId }))
-    | ObservationRejected(obsId, _, traceId) ->
+    | ObservationRejected(obsId, _, _, traceId) ->
         state
         |> Map.change
             obsId

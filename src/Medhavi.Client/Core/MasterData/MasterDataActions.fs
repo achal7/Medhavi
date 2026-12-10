@@ -47,7 +47,7 @@ let activateItem: ActionHandler =
             match getItemApi ctx with
             | Some api ->
                 let targetId =
-                    ctx.TargetKey
+                    ActionHandler.trySingleTarget ctx
                     |> Option.orElseWith(fun () -> extractStringParam "Id" ctx.Payload)
                     |> Option.orElseWith(fun () -> extractStringParam "ItemId" ctx.Payload)
 
@@ -76,7 +76,7 @@ let retireItem: ActionHandler =
             match getItemApi ctx with
             | Some api ->
                 let targetId =
-                    ctx.TargetKey
+                    ActionHandler.trySingleTarget ctx
                     |> Option.orElseWith(fun () -> extractStringParam "Id" ctx.Payload)
                     |> Option.orElseWith(fun () -> extractStringParam "ItemId" ctx.Payload)
 
@@ -108,7 +108,7 @@ let activateLocation: ActionHandler =
             match getLocationApi ctx with
             | Some api ->
                 let targetId =
-                    ctx.TargetKey
+                    ActionHandler.trySingleTarget ctx
                     |> Option.orElseWith(fun () -> extractStringParam "Id" ctx.Payload)
                     |> Option.orElseWith(fun () -> extractStringParam "LocationId" ctx.Payload)
 

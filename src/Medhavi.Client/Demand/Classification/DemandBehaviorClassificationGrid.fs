@@ -73,6 +73,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = true
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "ItemId"
@@ -92,6 +93,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "LocationId"
@@ -111,6 +113,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "Dimension"
@@ -130,6 +133,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "CurrentClassification"
@@ -149,6 +153,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "ClassificationConfidence"
@@ -168,6 +173,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "AssignmentRationale"
@@ -187,6 +193,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "PolicyVersion"
@@ -206,6 +213,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "LastUpdated"
@@ -225,6 +233,7 @@ let schema: SchemaDefinition =
                     CellType = DateTimeType
                     IsKey = false
                     FormatString = Some "yyyy-MM-dd HH:mm"
+                    Footer = None
                 }
             ]
         DefaultSort =

@@ -6,6 +6,7 @@ open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Contracts.Decision
 open Medhavi.Foundation.Failure
 open Medhavi.Demand
+open Medhavi.SemanticModel
 open Model
 open Rules
 open Decisions
@@ -83,6 +84,25 @@ let evaluate
                 return buildTrace (Some policy) traceId decision state events (String.concat "; " reasons)
 
             | Reject reasons ->
-                let events = [ ObservationRejected(cmd.ObservationId, cmd.EvaluationTime, traceId) ]
-                return buildTrace (Some policy) traceId decision state events (String.concat "; " reasons)
+                let reason = String.concat ", " reasons
+                let events = [ ObservationRejected(cmd.ObservationId, reason, cmd.EvaluationTime, traceId) ]
+                return buildTrace (Some policy) traceId decision state events reason
         }
+
+let accept: Decide<DemandObservation, AcceptObservationCmd, ObservationEvent> =
+    fun (cmd: AcceptObservationCmd) (state: DemandObservation option) ->
+        result {
+            let traceId = Guid.NewGuid().ToString()
+            let events = [ ObservationAccepted(cmd.ObservationId, Timestamp.now(), traceId) ]
+            return buildDecision evolve state events None
+        }
+
+
+let reject: Decide<DemandObservation, RejectObservationCmd, ObservationEvent> =
+    fun (cmd: RejectObservationCmd) (state: DemandObservation option) ->
+        result {
+            let traceId = Guid.NewGuid().ToString()
+            let events = [ ObservationRejected(cmd.ObservationId, cmd.Reason, Timestamp.now(), traceId) ]
+            return buildDecision evolve state events None
+        }
+

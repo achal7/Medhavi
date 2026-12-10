@@ -13,7 +13,7 @@ let recordLearning: ActionHandler =
         task {
             let api = ctx.Domain.Supply.LearnFromSupply.SupplyLearningApi
             let learningId =
-                match ctx.TargetKey with
+                match ActionHandler.trySingleTarget ctx with
                 | Some k when not (String.IsNullOrWhiteSpace k) -> k
                 | _ -> $"LRN-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}"
 
@@ -67,7 +67,7 @@ let recordOutcome: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Supply.LearnFromSupply.SupplyLearningApi
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some learningId ->
                 let outcome, rationale =
                     match ctx.Payload with

@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveAssessment (ctx: ActionExecutionContext) : Task<ForecastQualityAssessmentDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.EvaluateDemandQuality.Queries.GetById key
             return dtoOpt
@@ -93,7 +93,7 @@ let publishAssessment: ActionHandler =
                         | None -> 1
                     dto.ScopeId, dto.EvaluationPeriodStart, dto.EvaluationPeriodEnd, nextVer
                 | None ->
-                    let sId = ctx.TargetKey |> Option.defaultValue "SCOPE-GLOBAL-DEMAND"
+                    let sId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SCOPE-GLOBAL-DEMAND"
                     let now = DateTimeOffset.UtcNow
                     let pS = DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero).AddMonths(-1)
                     let pE = DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero)

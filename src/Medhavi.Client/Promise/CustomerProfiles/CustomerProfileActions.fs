@@ -41,7 +41,7 @@ let configureProfile: ActionHandler =
 let updateTerms: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some custId ->
                 let api = ctx.Domain.Promise.UnderstandOrders.CustomerProfiles
                 let req: UpdateCustomerServiceTermsReq =
@@ -69,7 +69,7 @@ let updateTerms: ActionHandler =
 let toggleHold: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some custId ->
                 let api = ctx.Domain.Promise.UnderstandOrders.CustomerProfiles
                 let req: UpdateCustomerServiceTermsReq =

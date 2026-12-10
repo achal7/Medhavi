@@ -16,7 +16,9 @@ open Policies
 
 type DemandObservationAggregateApi =
     { Receive: ReceiveObservationReq -> Task<Result<DemandObservation, ApplicationError>>
-      Evaluate: EvaluateObservationReq -> Task<Result<DemandObservation, ApplicationError>> }
+      Evaluate: EvaluateObservationReq -> Task<Result<DemandObservation, ApplicationError>>
+      Accept: AcceptObservationReq -> TaskResult<DemandObservation, ApplicationError>
+      Reject: RejectObservationReq -> TaskResult<DemandObservation, ApplicationError>}
 
 
 let private ensureNoDuplicate
@@ -38,13 +40,13 @@ let private ensureNoDuplicate
         let isDuplicate =
             recentObs
             |> List.exists (fun ro ->
-                let isDifferentObservation = 
+                let isDifferentObservation =
                     match obsId with
                     | Some id -> ro.ObservationId <> id
                     | None -> true
-                
-                isDifferentObservation 
-                && ro.Quantity = quantity 
+
+                isDifferentObservation
+                && ro.Quantity = quantity
                 && ro.BusinessTime = businessTime)
 
         if isDuplicate then
@@ -90,11 +92,11 @@ let create
             let! cmd:EvaluateObservationCmd = liftValidation (ACL.toEvaluateCmd req)
 
             // Step 2: Fetch current observation context from Read Model
-            let! obs: DemandObservation = 
+            let! obs: DemandObservation =
                 repo.Get cmd.ObservationId
                 |> TaskResult.mapError(Repository.mapRepositoryErrorToApplicationError)
                 |> TaskResult.ofOption (DomainError.notFound("DemandObservation", req.ObservationId) |> ApplicationError.fromDomainError)
-            
+
             // Step 3: Fetch source reliability from port
             let! sourceReliability = ports.SourceReliability obs.SourceSystemProvenance
 
@@ -110,5 +112,37 @@ let create
                         cmd
         }
 
+    let accept (req: AcceptObservationReq) =
+        taskResult {
+            // Step 1: Lift validation
+            let! cmd:AcceptObservationCmd = liftValidation (ACL.toAcceptCmd req)
+            let oid = cmd.ObservationId
+
+            // Step 3: Execute pipeline
+            let pipeline = CommandPipeline.create repo (fun _ -> oid) Behaviors.accept deps
+            return! runPipeline
+                        pipeline
+                        publishKnowledge
+                        id
+                        cmd
+        }
+
+    let reject (req: RejectObservationReq) =
+        taskResult {
+            // Step 1: Lift validation
+            let! cmd:RejectObservationCmd = liftValidation (ACL.toRejectCmd req)
+            let oid = cmd.ObservationId
+
+            // Step 3: Execute pipeline
+            let pipeline = CommandPipeline.create repo (fun _ -> oid) Behaviors.reject deps
+            return! runPipeline
+                        pipeline
+                        publishKnowledge
+                        id
+                        cmd
+        }
+
     { Receive = receive
-      Evaluate = evaluate }
+      Evaluate = evaluate
+      Accept = accept
+      Reject = reject }

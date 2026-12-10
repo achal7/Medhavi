@@ -11,6 +11,9 @@ open Medhavi.Client.ViewComposition.Geometry
 open Medhavi.Client.ViewComposition.Session
 open Medhavi.Client.ViewComposition.Layout
 open Medhavi.Client.Components
+open Medhavi.Client.Controls
+open Medhavi.Client.ActionExecution
+open Medhavi.Client.ViewComposition.Data
 open Medhavi.Client.Supply.Inventory
 open Medhavi.Client.Supply.Capacity
 open Medhavi.Client.Supply.SupplyOrders
@@ -157,10 +160,11 @@ open Medhavi.Contracts.Client
                   Layout = Single id
                   SharedContext = None }
               DataStates = Map.empty
-              Selections = Map.empty }
+              Selections = Map.empty
+              MultiSelections = Map.empty }
 
         let ctx = ComponentResolver.buildContext id testVC testDefinition testSchema renderState Map.empty culture Density.Compact
-        ctx.DataState = Idle && ctx.Selection = None
+        ctx.DataState = Idle && ctx.Selection = None && ctx.SelectedKeys = []
 
     // ==================================================================
     // R2.1 Topology Tests
@@ -297,6 +301,200 @@ open Medhavi.Contracts.Client
         | Ok _ -> true
         | Error _ -> false
 
+    let private testMultiSelectionContextPropagation () =
+        let id = ViewComponentId.literal "demand-comp"
+
+        let renderState: ViewRenderState =
+            { State =
+                { Title = "T"
+                  Components = Map.ofList [ (id, testVC) ]
+                  Layout = Single id
+                  SharedContext = None }
+              DataStates = Map.empty
+              Selections = Map.ofList [ (id, Some "D-1") ]
+              MultiSelections = Map.ofList [ (id, [ "D-1"; "D-2" ]) ] }
+
+        let ctx = ComponentResolver.buildContext id testVC testDefinition testSchema renderState Map.empty culture Density.Compact
+        ctx.Selection = Some "D-1" && ctx.SelectedKeys = [ "D-1"; "D-2" ]
+
+    let private testSchemaFooterValidation () =
+        let badSchema: SchemaDefinition =
+            { testSchema with
+                Columns =
+                    [ { ColumnId = "Name"
+                        PropertyName = Some "Name"
+                        Title = "Name"
+                        DefaultOrder = 0
+                        DefaultWidthInPixels = None
+                        DefaultVisible = true
+                        DefaultPinned = false
+                        Sortable = true
+                        Filterable = true
+                        Groupable = true
+                        FilterValueKind = Some Medhavi.Client.ViewComposition.Context.Text
+                        UserConfigurable = true
+                        RenderHint = None
+                        Alignment = Left
+                        CellType = TextType
+                        IsKey = true
+                        FormatString = None
+                        Footer = Some ColumnFooterConfig.sum } ] }
+
+        match SchemaValidation.validate badSchema with
+        | Medhavi.Common.Validation.Invalid errs ->
+            errs
+            |> List.exists (function
+                | InvalidFooterAggregation("Name", TextType, Sum) -> true
+                | _ -> false)
+        | Medhavi.Common.Validation.Valid _ -> false
+
+    let private testFooterAggregationEmptyAndPopulated () =
+        let qtyCol: SchemaColumnDefinition =
+            { ColumnId = "Qty"
+              PropertyName = Some "Qty"
+              Title = "Qty"
+              DefaultOrder = 0
+              DefaultWidthInPixels = None
+              DefaultVisible = true
+              DefaultPinned = false
+              Sortable = true
+              Filterable = true
+              Groupable = false
+              FilterValueKind = Some Medhavi.Client.ViewComposition.Context.Number
+              UserConfigurable = true
+              RenderHint = None
+              Alignment = Right
+              CellType = NumberType
+              IsKey = false
+              FormatString = Some "N0"
+              Footer = Some ColumnFooterConfig.sum }
+
+        let keyCol: SchemaColumnDefinition =
+            { qtyCol with
+                ColumnId = "Id"
+                PropertyName = Some "Id"
+                Title = "Id"
+                DefaultOrder = 1
+                CellType = TextType
+                Alignment = Left
+                IsKey = true
+                FormatString = None
+                Footer = None }
+
+        let schema: SchemaDefinition =
+            { testSchema with
+                Columns = [ keyCol; qtyCol ] }
+
+        let emptyCols = UniversalGridAdapter.toDynamicColumnsWithFooters culture Map.empty [] schema
+        let emptyQtyFooter = emptyCols.[0].Footer
+        let emptyIsDash = emptyQtyFooter |> Option.exists (fun f -> f.DisplayText = "-")
+
+        let rows: UniversalRow list =
+            [ { Key = "1"; Cells = Map.ofList [ ("Id", TextValue "1"); ("Qty", NumberValue 100m) ] }
+              { Key = "2"; Cells = Map.ofList [ ("Id", TextValue "2"); ("Qty", NumberValue 250m) ] } ]
+
+        let sumCols = UniversalGridAdapter.toDynamicColumnsWithFooters culture Map.empty rows schema
+        let sumIs350 = sumCols.[0].Footer |> Option.exists (fun f -> f.DisplayText = "Sum: 350" && f.Options.Length = 5)
+
+        let avgParams = Map.ofList [ ("FooterAgg:Qty", StringValue "Average") ]
+        let avgCols = UniversalGridAdapter.toDynamicColumnsWithFooters culture avgParams rows schema
+        let avgIs175 = avgCols.[0].Footer |> Option.exists (fun f -> f.DisplayText = "Avg: 175")
+
+        let hiddenParams = Map.ofList [ ("FooterAgg:Qty", StringValue "Hidden") ]
+        let hiddenCols = UniversalGridAdapter.toDynamicColumnsWithFooters culture hiddenParams rows schema
+        let hiddenOk = hiddenCols.[0].Footer |> Option.exists (fun f -> f.IsHidden && f.DisplayText = "")
+
+        emptyIsDash && sumIs350 && avgIs175 && hiddenOk
+
+    let private testActionHandlerTargetCombinators () =
+        let mkCtx keys : ActionExecutionContext =
+            { DomainServices = Unchecked.defaultof<Medhavi.Client.DomainServices>
+              OriginComponentId = ViewComponentId.literal "grid-1"
+              TargetKeys = keys
+              Payload = NoPayload
+              PlanningContext = Unchecked.defaultof<Medhavi.Client.PlanningContext> }
+
+        let resolved = ActionHandler.resolveTargets (mkCtx [ "A"; " "; "B"; "A" ]) = [ "A"; "B" ]
+        let singleNoneEmpty = ActionHandler.trySingleTarget (mkCtx []) = None
+        let singleOne = ActionHandler.trySingleTarget (mkCtx [ "A" ]) = Some "A"
+        let singleNoneMulti = ActionHandler.trySingleTarget (mkCtx [ "A"; "B" ]) = None
+
+        let singleHandler =
+            ActionHandler.forSingleTarget "Empty" (fun k _ ->
+                System.Threading.Tasks.Task.FromResult(Ok(ActionExecutionOutcome.ExplainRequested(k, "Demand"))))
+
+        let singleOk =
+            match (singleHandler (mkCtx [ "D-1" ])).Result with
+            | Ok(ActionExecutionOutcome.ExplainRequested("D-1", "Demand")) -> true
+            | _ -> false
+
+        let singleRejectMulti =
+            match (singleHandler (mkCtx [ "D-1"; "D-2" ])).Result with
+            | Error _ -> true
+            | _ -> false
+
+        let batchHandler =
+            ActionHandler.forEachTarget
+                "None selected"
+                [ storeId ]
+                (ActionHandler.defaultBatchSummary "item" "processed")
+                (fun k _ ->
+                    if k = "BAD" then System.Threading.Tasks.Task.FromResult(Error "boom")
+                    else System.Threading.Tasks.Task.FromResult(Ok $"Item '{k}' processed."))
+
+        let batchEmpty =
+            match (batchHandler (mkCtx [])).Result with
+            | Error "None selected" -> true
+            | _ -> false
+
+        let batchPartial =
+            match (batchHandler (mkCtx [ "OK-1"; "BAD" ])).Result with
+            | Ok(ActionExecutionOutcome.Completed(msg, _)) -> msg.Contains("1 item(s) processed") && msg.Contains("1 failed")
+            | _ -> false
+
+        let batchAllFail =
+            match (batchHandler (mkCtx [ "BAD" ])).Result with
+            | Error msg -> msg.Contains("BAD: boom")
+            | _ -> false
+
+        resolved && singleNoneEmpty && singleOne && singleNoneMulti && singleOk && singleRejectMulti && batchEmpty && batchPartial && batchAllFail
+
+    let private testColumnPickerVisibilityResolution () =
+        let colA: SchemaColumnDefinition =
+            { ColumnId = "A"
+              PropertyName = Some "A"
+              Title = "Col A"
+              DefaultOrder = 0
+              DefaultWidthInPixels = None
+              DefaultVisible = true
+              DefaultPinned = false
+              Sortable = true
+              Filterable = true
+              Groupable = true
+              FilterValueKind = Some Medhavi.Client.ViewComposition.Context.Text
+              UserConfigurable = true
+              RenderHint = None
+              Alignment = Left
+              CellType = TextType
+              IsKey = true
+              FormatString = None
+              Footer = None }
+
+        let colB = { colA with ColumnId = "B"; PropertyName = Some "B"; Title = "Col B"; DefaultOrder = 1; IsKey = false; DefaultVisible = false }
+        let colSys = { colA with ColumnId = "Sys"; PropertyName = Some "Sys"; Title = "Sys"; DefaultOrder = 2; IsKey = false; DefaultVisible = false; UserConfigurable = false }
+        let schema = { testSchema with Columns = [ colA; colB; colSys ] }
+
+        let defaultIds = UniversalGridAdapter.getVisibleConfigurableColumnIds Map.empty schema
+        let customParams = Map.ofList [ ("VisibleColumns", StringListValue [ "B" ]) ]
+        let customIds = UniversalGridAdapter.getVisibleConfigurableColumnIds customParams schema
+        let cols = UniversalGridAdapter.toDynamicColumnsWithFooters culture customParams [] schema
+
+        defaultIds = [ "A" ]
+        && customIds = [ "B" ]
+        && not cols.[0].Visible
+        && cols.[1].Visible
+        && not cols.[2].Visible
+
     // ==================================================================
     // Runner
     // ==================================================================
@@ -315,7 +513,12 @@ open Medhavi.Contracts.Client
           "Supply: CA-S-003 Inventory Workbench resolves", testInventoryWorkbenchResolves()
           "Supply: CA-S-004 Capacity Workbench resolves", testCapacityWorkbenchResolves()
           "Supply: CA-S-002 Planned Order Schedule resolves", testSupplyWorkbenchResolves()
-          "Supply: CA-S-009 Change Sensing resolves", testSupplyChangeSensingResolves() ]
+          "Supply: CA-S-009 Change Sensing resolves", testSupplyChangeSensingResolves()
+          "MultiSelection: Context propagates SelectedKeys", testMultiSelectionContextPropagation()
+          "Footer: SchemaValidation rejects numeric agg on TextType", testSchemaFooterValidation()
+          "Footer: Empty rows show '-' and Sum/Avg/Hidden work", testFooterAggregationEmptyAndPopulated()
+          "ActionHandler: TargetKeys combinators (single, batch, partial)", testActionHandlerTargetCombinators()
+          "Columns: VisibleColumns overrides UserConfigurable visibility", testColumnPickerVisibilityResolution() ]
 
     let report () : unit =
         let results = run()

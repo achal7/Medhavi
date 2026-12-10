@@ -163,11 +163,16 @@ let composeAll
                     else
                         let catalog =
                             [
-                                "SKU-DRIVE-500GB"
-                                "SKU-DRIVE-1TB"
-                                "SKU-BATTERY-PACK-PRO"
-                                "SKU-POWER-SUPPLY-850W"
-                                "SKU-BATTERY-PACK-LEGACY"
+                                "Drive-500GB"
+                                "Drive-1TB"
+                                "Battery-Pro"
+                                "PowerSupply-850W"
+                                "Battery-Legacy"
+                                "ControlBoard-V2"
+                                "StorageController"
+                                "MemoryModule-512G"
+                                "LithiumCell-48V"
+                                "SteelChassis"
                             ]
 
                         return List.contains idStr catalog
@@ -193,7 +198,7 @@ let composeAll
                 if demands |> List.exists(fun d -> d.Customer = Some idStr) then
                     return true
                 else
-                    let catalog = [ "CUST-ACME-CORP"; "CUST-GLOBAL-LOGISTICS"; "CUST-NORDIC-MFG" ]
+                    let catalog = [ "CUST-ACME-CORP"; "CUST-GLOBAL-LOGISTICS"; "CUST-NORDIC-MFG"; "CUST-TITAN-CLOUD"; "TitanCloud"; "GlobalLogistics"; "NordicMfg"; "ApexData" ]
                     return List.contains idStr catalog
             }
 
@@ -260,11 +265,11 @@ let composeAll
                 if List.isEmpty matching then
                     return None
                 else
-                    let quantities = matching |> List.map(fun d -> float d.Quantity)
-                    let mean = List.average quantities
-                    let variance = quantities |> List.averageBy(fun q -> (q - mean) ** 2.0)
-                    let stdDev = sqrt variance
-                    return Some(decimal mean, decimal stdDev)
+                    let totalQty = matching |> List.sumBy(fun d -> d.Quantity)
+                    // Planning horizon normalized over 30 days to reflect daily demand run-rate
+                    let dailyMean = totalQty / 30.0m
+                    let dailyStdDev = max 5.0m (dailyMean * 0.20m)
+                    return Some(dailyMean, dailyStdDev)
             }
 
         let isHighPriority (itemId: ItemId) : Task<bool> =
@@ -351,10 +356,12 @@ let composeAll
             ComposeDemand.compose store demandKnowledge telemetryPublisher pconfig traceCodec demandPorts services
 
         // Step 5: Implement real cross-domain SupplyPorts wired to Core and Demand contexts
+        let mutable supplyCtxRef: ComposeSupply.SupplyContext option = None
+
         let supplierExists (suppId: SupplierId) : Task<bool> =
             task {
                 let idStr = SupplierId.value suppId
-                let catalog = [ "SUP-ACME-COMPONENTS"; "SUP-GLOBAL-CHIPS"; "SUP-NORDIC-CELLS" ]
+                let catalog = [ "GlobalChips"; "NordicCells"; "AcmeComponents"; "PrecisionFab" ]
                 return List.contains idStr catalog
             }
 
@@ -368,68 +375,62 @@ let composeAll
             task {
                 let! pictureOpt = coreCtx.EnterprisePictureManagement.Queries.GetById scopeId
 
-                match pictureOpt with
-                | None ->
-                    return
-                        {
-                            PictureVersion = 0L
-                            SupplyFacts = []
-                        }
-                | Some pic ->
-                    let publishedVersionOpt =
+                let verNum =
+                    match pictureOpt with
+                    | Some pic ->
                         pic.Versions
                         |> List.tryFind(fun v -> v.LifecycleState = "Published")
                         |> Option.orElseWith(fun () -> pic.Versions |> List.tryLast)
+                        |> Option.map(fun v -> int64 v.VersionNumber)
+                        |> Option.defaultValue 1L
+                    | None -> 1L
 
-                    match publishedVersionOpt with
-                    | None ->
-                        return
-                            {
-                                PictureVersion = 0L
-                                SupplyFacts = []
-                            }
-                    | Some pubVer ->
-                        let defaultFacts: SupplyFact list =
-                            [
-                                match
-                                    ItemId.create "SKU-DRIVE-500GB",
-                                    LocationId.create "LOC-CENTRAL-WH",
-                                    Quantity.create 500.0m
-                                with
-                                | Ok i, Ok l, Ok q ->
-                                    yield
-                                        {
-                                            SupplyId = "SUP-FACT-001"
-                                            Item = i
-                                            Location = l
-                                            Quantity = q
-                                            SupplyType = SupplyType.Inventory
-                                            AvailableDate = Some(Timestamp.now())
-                                        }
-                                | _ -> ()
-                                match
-                                    ItemId.create "SKU-DRIVE-1TB",
-                                    LocationId.create "LOC-WEST-PLANT",
-                                    Quantity.create 300.0m
-                                with
-                                | Ok i, Ok l, Ok q ->
-                                    yield
-                                        {
-                                            SupplyId = "SUP-FACT-002"
-                                            Item = i
-                                            Location = l
-                                            Quantity = q
-                                            SupplyType = SupplyType.Inventory
-                                            AvailableDate = Some(Timestamp.now())
-                                        }
-                                | _ -> ()
-                            ]
-
-                        return
-                            {
-                                PictureVersion = int64 pubVer.VersionNumber
-                                SupplyFacts = defaultFacts
-                            }
+                match supplyCtxRef with
+                | Some sCtx ->
+                    let! records = sCtx.UnderstandSupply.RecordQueries.GetAll()
+                    let facts =
+                        records
+                        |> List.choose(fun r ->
+                            match ItemId.create r.Item, LocationId.create r.Location, Quantity.create r.Quantity with
+                            | Ok i, Ok l, Ok q ->
+                                let st =
+                                    match r.SupplyType with
+                                    | "PurchaseOrder" -> SupplyType.PurchaseOrder
+                                    | "ProductionOrder" -> SupplyType.ProductionOrder
+                                    | "Transfer" -> SupplyType.Transfer
+                                    | _ -> SupplyType.Inventory
+                                Some
+                                    {
+                                        SupplyId = r.RecordId
+                                        Item = i
+                                        Location = l
+                                        Quantity = q
+                                        SupplyType = st
+                                        AvailableDate = r.ExpectedDeliveryDate |> Option.map Timestamp.create |> Option.bind Result.toOption
+                                    }
+                            | _ -> None)
+                    return { PictureVersion = verNum; SupplyFacts = facts }
+                | None ->
+                    let defaultFacts: SupplyFact list =
+                        [
+                            match ItemId.create "Drive-1TB", LocationId.create "FrankfurtDC", Quantity.create 600.0m with
+                            | Ok i, Ok l, Ok q ->
+                                yield { SupplyId = "INV-DRV-101"; Item = i; Location = l; Quantity = q; SupplyType = SupplyType.Inventory; AvailableDate = Some(Timestamp.now()) }
+                            | _ -> ()
+                            match ItemId.create "Battery-Pro", LocationId.create "MunichPlant", Quantity.create 180.0m with
+                            | Ok i, Ok l, Ok q ->
+                                yield { SupplyId = "INV-BAT-201"; Item = i; Location = l; Quantity = q; SupplyType = SupplyType.Inventory; AvailableDate = Some(Timestamp.now()) }
+                            | _ -> ()
+                            match ItemId.create "Drive-1TB", LocationId.create "MunichPlant", Quantity.create 400.0m with
+                            | Ok i, Ok l, Ok q ->
+                                yield { SupplyId = "WO-DRV-901"; Item = i; Location = l; Quantity = q; SupplyType = SupplyType.ProductionOrder; AvailableDate = Some(Timestamp.now()) }
+                            | _ -> ()
+                            match ItemId.create "Battery-Pro", LocationId.create "MunichPlant", Quantity.create 250.0m with
+                            | Ok i, Ok l, Ok q ->
+                                yield { SupplyId = "WO-BAT-902"; Item = i; Location = l; Quantity = q; SupplyType = SupplyType.ProductionOrder; AvailableDate = Some(Timestamp.now()) }
+                            | _ -> ()
+                        ]
+                    return { PictureVersion = verNum; SupplyFacts = defaultFacts }
             }
 
         let getSupplyChangeAssessments (_scopeId: PlanningScopeId) : Task<string list> = task { return [] }
@@ -457,20 +458,102 @@ let composeAll
             task {
                 let idStr = ItemId.value parentItem
 
-                if idStr = "SKU-BATTERY-PACK-PRO" then
-                    match ItemId.create "SKU-POWER-SUPPLY-850W" with
-                    | Ok compItem ->
-                        return
-                            [
-                                {
-                                    ParentItem = parentItem
-                                    ComponentItem = compItem
-                                    UsageQuantity = 1.0m
-                                    ScrapFactor = 0.02m
-                                    ProductionLeadTimeDays = 3
-                                }
-                            ]
-                    | Error _ -> return []
+                if idStr = "Battery-Pro" then
+                    let comp1 = ItemId.create "PowerSupply-850W"
+                    let comp2 = ItemId.create "LithiumCell-48V"
+                    return
+                        [
+                            match comp1 with
+                            | Ok c1 ->
+                                yield
+                                    {
+                                        ParentItem = parentItem
+                                        ComponentItem = c1
+                                        UsageQuantity = 1.0m
+                                        ScrapFactor = 0.01m
+                                        ProductionLeadTimeDays = 3
+                                    }
+                            | _ -> ()
+                            match comp2 with
+                            | Ok c2 ->
+                                yield
+                                    {
+                                        ParentItem = parentItem
+                                        ComponentItem = c2
+                                        UsageQuantity = 4.0m
+                                        ScrapFactor = 0.02m
+                                        ProductionLeadTimeDays = 3
+                                    }
+                            | _ -> ()
+                        ]
+                elif idStr = "Drive-1TB" then
+                    let comp1 = ItemId.create "StorageController"
+                    let comp2 = ItemId.create "MemoryModule-512G"
+                    let comp3 = ItemId.create "SteelChassis"
+                    return
+                        [
+                            match comp1 with
+                            | Ok c1 ->
+                                yield
+                                    {
+                                        ParentItem = parentItem
+                                        ComponentItem = c1
+                                        UsageQuantity = 1.0m
+                                        ScrapFactor = 0.01m
+                                        ProductionLeadTimeDays = 2
+                                    }
+                            | _ -> ()
+                            match comp2 with
+                            | Ok c2 ->
+                                yield
+                                    {
+                                        ParentItem = parentItem
+                                        ComponentItem = c2
+                                        UsageQuantity = 2.0m
+                                        ScrapFactor = 0.01m
+                                        ProductionLeadTimeDays = 2
+                                    }
+                            | _ -> ()
+                            match comp3 with
+                            | Ok c3 ->
+                                yield
+                                    {
+                                        ParentItem = parentItem
+                                        ComponentItem = c3
+                                        UsageQuantity = 1.0m
+                                        ScrapFactor = 0.0m
+                                        ProductionLeadTimeDays = 1
+                                    }
+                            | _ -> ()
+                        ]
+                elif idStr = "Drive-500GB" then
+                    let comp1 = ItemId.create "StorageController"
+                    let comp3 = ItemId.create "SteelChassis"
+                    return
+                        [
+                            match comp1 with
+                            | Ok c1 ->
+                                yield
+                                    {
+                                        ParentItem = parentItem
+                                        ComponentItem = c1
+                                        UsageQuantity = 1.0m
+                                        ScrapFactor = 0.01m
+                                        ProductionLeadTimeDays = 2
+                                    }
+                            | _ -> ()
+                            match comp3 with
+                            | Ok c3 ->
+                                yield
+                                    {
+                                        ParentItem = parentItem
+                                        ComponentItem = c3
+                                        UsageQuantity = 1.0m
+                                        ScrapFactor = 0.0m
+                                        ProductionLeadTimeDays = 1
+                                    }
+                            | _ -> ()
+                        ]
                 else
                     return []
             }
@@ -479,7 +562,7 @@ let composeAll
 
         let getSourcingAllocations (item: ItemId) : Task<SourcingAllocationFact list> =
             task {
-                match SupplierId.create "SUP-ACME-COMPONENTS" with
+                match SupplierId.create "AcmeComponents" with
                 | Ok supp ->
                     return
                         [
@@ -503,22 +586,50 @@ let composeAll
 
         let getSafetyStockBuffer (_item: ItemId) (_loc: LocationId) : Task<decimal> = task { return 50.0m }
 
-        let getItemLocationInventory (item: ItemId) (_loc: LocationId) : Task<ItemLocationInventoryFacts> =
+        let getItemLocationInventory (item: ItemId) (loc: LocationId) : Task<ItemLocationInventoryFacts> =
             task {
                 let idStr = ItemId.value item
+                let locStr = LocationId.value loc
 
-                let onHand =
-                    if idStr = "SKU-DRIVE-500GB" then 200.0m
-                    elif idStr = "SKU-DRIVE-1TB" then 150.0m
-                    elif idStr = "SKU-BATTERY-PACK-PRO" then 400.0m
-                    else 100.0m
+                match supplyCtxRef with
+                | Some sCtx ->
+                    let! records = sCtx.UnderstandSupply.RecordQueries.GetAll()
 
-                return
-                    {
-                        OnHand = onHand
-                        Allocated = 30.0m
-                        InTransit = 50.0m
-                    }
+                    let onHand =
+                        records
+                        |> List.filter(fun r -> r.SupplyType = "Inventory" && r.Item = idStr && r.Location = locStr)
+                        |> List.sumBy(fun r -> r.Quantity)
+
+                    let inTransit =
+                        records
+                        |> List.filter(fun r -> r.SupplyType = "Transfer" && r.Item = idStr && r.Location = locStr)
+                        |> List.sumBy(fun r -> r.Quantity)
+
+                    let allocated = min onHand (onHand * 0.15m)
+
+                    return
+                        {
+                            OnHand = if onHand > 0.0m then onHand else 100.0m
+                            Allocated = allocated
+                            InTransit = inTransit
+                        }
+                | None ->
+                    let onHand =
+                        if idStr = "Drive-1TB" && locStr = "FrankfurtDC" then 600.0m
+                        elif idStr = "Drive-1TB" && locStr = "ViennaHub" then 150.0m
+                        elif idStr = "Battery-Pro" && locStr = "MunichPlant" then 180.0m
+                        elif idStr = "Battery-Pro" && locStr = "FrankfurtDC" then 300.0m
+                        elif idStr = "PowerSupply-850W" then 500.0m
+                        elif idStr = "StorageController" then 400.0m
+                        elif idStr = "LithiumCell-48V" then 1200.0m
+                        else 100.0m
+
+                    return
+                        {
+                            OnHand = onHand
+                            Allocated = 30.0m
+                            InTransit = 0.0m
+                        }
             }
 
         let getDemandStatistics (item: ItemId) (loc: LocationId) : Task<DemandStatisticsFact> =
@@ -577,13 +688,13 @@ let composeAll
             task {
                 let items =
                     [
-                        "SKU-DRIVE-500GB"
-                        "SKU-DRIVE-1TB"
-                        "SKU-BATTERY-PACK-PRO"
-                        "SKU-POWER-SUPPLY-850W"
+                        "Drive-500GB"
+                        "Drive-1TB"
+                        "Battery-Pro"
+                        "PowerSupply-850W"
                     ]
 
-                let locs = [ "LOC-CENTRAL-WH"; "LOC-WEST-PLANT"; "LOC-EAST-HUB" ]
+                let locs = [ "FrankfurtDC"; "MunichPlant"; "ViennaHub" ]
 
                 let pairs =
                     [
@@ -627,19 +738,35 @@ let composeAll
             (_toTime: Timestamp)
             : Task<ResourceLoadFact> =
             task {
+                let idStr = PhysicalResourceId.value resId
+
+                let committed, planned, jobs =
+                    if idStr = "AssemblyLine-1" then
+                        // AssemblyLine-1 produces Drive-1TB (WO-DRV-901: 400 EA @ 25/hr = 16h)
+                        // and Battery-Pro (WO-BAT-902: 250 EA @ 25/hr = 10h)
+                        26.0m, 35.0m, 2
+                    elif idStr = "TestingCell-1" then
+                        // Quality and stress testing for assembled units
+                        20.0m, 25.0m, 2
+                    elif idStr = "PackagingLine-1" then
+                        // Disruptive bottleneck tooling degradation as modeled in Causal Chain 3
+                        110.0m, 70.0m, 4
+                    else
+                        30.0m, 40.0m, 1
+
                 return
                     {
                         ResourceId = resId
-                        CurrentCommittedHours = 80.0m
-                        ProjectedPlannedHours = 120.0m
-                        DownstreamDependentJobsCount = 3
+                        CurrentCommittedHours = committed
+                        ProjectedPlannedHours = planned
+                        DownstreamDependentJobsCount = jobs
                     }
             }
 
         let getScopeResources (_scopeId: PlanningScopeId) : Task<PhysicalResourceId list> =
             task {
                 let resources =
-                    [ "WC-ASSEMBLY-LINE-01"; "WC-PACKAGING-01" ]
+                    [ "AssemblyLine-1"; "TestingCell-1"; "PackagingLine-1" ]
                     |> List.choose(PhysicalResourceId.create >> Result.toOption)
 
                 return resources
@@ -678,7 +805,7 @@ let composeAll
         let getScopeSuppliers (_scopeId: PlanningScopeId) : Task<SupplierId list> =
             task {
                 let suppliers =
-                    [ "SUP-ACME-COMPONENTS"; "SUP-GLOBAL-CHIPS" ] |> List.choose(SupplierId.create >> Result.toOption)
+                    [ "GlobalChips"; "NordicCells"; "AcmeComponents"; "PrecisionFab" ] |> List.choose(SupplierId.create >> Result.toOption)
 
                 return suppliers
 
@@ -703,7 +830,7 @@ let composeAll
 
         let getCandidateSuppliers (_item: ItemId) (_loc: LocationId) : Task<SupplierCandidateFact list> =
             task {
-                match SupplierId.create "SUP-ACME-COMPONENTS" with
+                match SupplierId.create "AcmeComponents" with
                 | Ok s1 ->
                     return
                         [
@@ -729,7 +856,7 @@ let composeAll
             (_periodId: PlanningPeriodId)
             : Task<PlannedProductionRequirementFact list> =
             task {
-                match ItemId.create "SKU-DRIVE-500GB" with
+                match ItemId.create "Drive-1TB" with
                 | Ok itemId ->
                     return
                         [
@@ -791,7 +918,7 @@ let composeAll
 
         let getTransferRequirement (reqId: DistributionRequirementId) : Task<TransferRequirementFact option> =
             task {
-                match ItemId.create "SKU-DRIVE-500GB", LocationId.create "LOC-EAST-HUB", Quantity.create 150.0m with
+                match ItemId.create "Drive-1TB", LocationId.create "ViennaHub", Quantity.create 150.0m with
                 | Ok item, Ok loc, Ok qty ->
                     return
                         Some
@@ -809,7 +936,7 @@ let composeAll
 
         let getCandidateTransportationLanes (_item: ItemId) (destLoc: LocationId) : Task<CandidateLaneFact list> =
             task {
-                match TransportationLaneId.create "LANE-CENTRAL-TO-EAST", LocationId.create "LOC-CENTRAL-WH" with
+                match TransportationLaneId.create "Lane-Frankfurt-Vienna", LocationId.create "FrankfurtDC" with
                 | Ok laneId, Ok srcLoc ->
                     return
                         [
@@ -909,7 +1036,7 @@ let composeAll
                     [
                         {
                             EntityType = "ItemLocation"
-                            EntityId = "SKU-DRIVE-500GB@LOC-CENTRAL-WH"
+                            EntityId = "Drive-1TB@FrankfurtDC"
                             OnHand = 200.0m
                             SafetyStock = 50.0m
                             DaysOfSupply = 15.0m
@@ -1002,6 +1129,8 @@ let composeAll
                 explainSupplyPorts
                 services
 
+        supplyCtxRef <- Some supplyCtx
+
         // Step 7: Compose Promise Intelligence domain with live cross-domain query ports
         let promiseItemExists (itemId: ItemId) : Task<bool> =
             task {
@@ -1019,12 +1148,12 @@ let composeAll
                             return true
                         else
                             let catalog =
-                                [ "SKU-DRIVE-500GB"
-                                  "SKU-DRIVE-1TB"
-                                  "SKU-BATTERY-PACK-PRO"
-                                  "SKU-POWER-SUPPLY-850W"
-                                  "SKU-NVME-CONTROLLER"
-                                  "SKU-AI-STORAGE-2TB" ]
+                                [ "Drive-500GB"
+                                  "Drive-1TB"
+                                  "Battery-Pro"
+                                  "PowerSupply-850W"
+                                  "StorageController"
+                                  "Drive-2TB" ]
                             return List.contains idStr catalog
             }
 
@@ -1039,7 +1168,7 @@ let composeAll
                     if invPositions |> List.exists (fun p -> p.LocationId = idStr) then
                         return true
                     else
-                        let catalog = [ "LOC-CENTRAL-WH"; "LOC-WEST-PLANT"; "LOC-EAST-HUB" ]
+                        let catalog = [ "FrankfurtDC"; "MunichPlant"; "ViennaHub" ]
                         return List.contains idStr catalog
             }
 
@@ -1050,7 +1179,7 @@ let composeAll
                 if demands |> List.exists (fun d -> d.Customer = Some idStr) then
                     return true
                 else
-                    let catalog = [ "CUST-TITAN-CLOUD"; "CUST-GLOBAL-LOGISTICS"; "CUST-NORDIC-MFG"; "CUST-ACME-CORP" ]
+                    let catalog = [ "TitanCloud"; "GlobalLogistics"; "NordicMfg"; "ApexData"; "CUST-TITAN-CLOUD"; "CUST-GLOBAL-LOGISTICS"; "CUST-NORDIC-MFG" ]
                     return List.contains idStr catalog
             }
 
@@ -1060,7 +1189,8 @@ let composeAll
                 if exists then
                     return true
                 else
-                    return PlanningScopeId.value scopeId = "PS-GLOBAL-SUPPLY-CHAIN"
+                    let knownScopes = [ "PS-GLOBAL-SUPPLY-CHAIN"; "GlobalSupplyChain"; "Default"; "PS-001" ]
+                    return List.contains (PlanningScopeId.value scopeId) knownScopes
             }
 
         let promisePhysicalResourceExists (resId: PhysicalResourceId) : Task<bool> =
@@ -1069,7 +1199,7 @@ let composeAll
                 if exists then
                     return true
                 else
-                    let catalog = [ "WC-ASSEMBLY-LINE-01"; "WC-PACKAGING-01" ]
+                    let catalog = [ "AssemblyLine-1"; "TestingCell-1"; "PackagingLine-1" ]
                     return List.contains (PhysicalResourceId.value resId) catalog
             }
 
@@ -1087,7 +1217,7 @@ let composeAll
             task {
                 let idStr = CustomerId.value custId
                 match idStr with
-                | "CUST-TITAN-CLOUD" ->
+                | "TitanCloud" ->
                     let fact: Medhavi.Promise.CustomerProfileFact =
                         { CustomerId = custId
                           CustomerTier = "Tier1_Strategic"
@@ -1101,7 +1231,7 @@ let composeAll
                           DailyPenaltyRatePct = 0.005m
                           MaxPenaltyCapPct = 0.15m }
                     return Some fact
-                | "CUST-GLOBAL-LOGISTICS" ->
+                | "GlobalLogistics" ->
                     let fact: Medhavi.Promise.CustomerProfileFact =
                         { CustomerId = custId
                           CustomerTier = "Tier2_Enterprise"
@@ -1115,7 +1245,7 @@ let composeAll
                           DailyPenaltyRatePct = 0.002m
                           MaxPenaltyCapPct = 0.10m }
                     return Some fact
-                | "CUST-NORDIC-MFG" ->
+                | "NordicMfg" ->
                     let fact: Medhavi.Promise.CustomerProfileFact =
                         { CustomerId = custId
                           CustomerTier = "Tier3_Industrial"
@@ -1242,8 +1372,8 @@ let composeAll
         let getPromiseBomComponentFacts (parentItem: ItemId) : Task<Medhavi.Promise.BomComponentFact list> =
             task {
                 let idStr = ItemId.value parentItem
-                if idStr = "SKU-BATTERY-PACK-PRO" then
-                    match ItemId.create "SKU-POWER-SUPPLY-850W" with
+                if idStr = "Battery-Pro" then
+                    match ItemId.create "PowerSupply-850W" with
                     | Ok comp ->
                         let fact: Medhavi.Promise.BomComponentFact =
                             { ParentItem = parentItem
@@ -1271,7 +1401,7 @@ let composeAll
                         return [ f1; f2 ]
                     | _ -> return []
                 elif idStr = "SKU-DRIVE-1TB" then
-                    match ItemId.create "SKU-DRIVE-500GB" with
+                    match ItemId.create "Drive-1TB" with
                     | Ok comp ->
                         let fact: Medhavi.Promise.BomComponentFact =
                             { ParentItem = parentItem
@@ -1289,7 +1419,7 @@ let composeAll
             task {
                 let origStr = LocationId.value origin
                 let destStr = LocationId.value dest
-                if origStr = "LOC-CENTRAL-WH" && destStr = "LOC-EAST-HUB" then
+                if origStr = "FrankfurtDC" && destStr = "ViennaHub" then
                     let fact: Medhavi.Promise.TransportationLaneFact =
                         { Origin = origin
                           Destination = dest
@@ -1298,7 +1428,7 @@ let composeAll
                           FreightCostPerUnit = 15.0m
                           CarbonEmissionsKgPerUnit = 2.5m }
                     return Some fact
-                elif origStr = "LOC-WEST-PLANT" && destStr = "LOC-CENTRAL-WH" then
+                elif origStr = "MunichPlant" && destStr = "FrankfurtDC" then
                     let fact: Medhavi.Promise.TransportationLaneFact =
                         { Origin = origin
                           Destination = dest
@@ -1307,7 +1437,7 @@ let composeAll
                           FreightCostPerUnit = 20.0m
                           CarbonEmissionsKgPerUnit = 3.8m }
                     return Some fact
-                elif origStr = "LOC-WEST-PLANT" && destStr = "LOC-EAST-HUB" then
+                elif origStr = "MunichPlant" && destStr = "ViennaHub" then
                     let fact: Medhavi.Promise.TransportationLaneFact =
                         { Origin = origin
                           Destination = dest
@@ -1378,9 +1508,9 @@ let composeAll
                                 let parts = e.AffectedScopeIdentifier.Split('@')
                                 (ItemId.create parts.[0] |> Result.toOption, LocationId.create parts.[1] |> Result.toOption)
                             elif e.AffectedScopeType = "WorkCenter" then
-                                (None, LocationId.create "LOC-WEST-PLANT" |> Result.toOption)
+                                (None, LocationId.create "MunichPlant" |> Result.toOption)
                             elif e.AffectedScopeType = "TransportLane" then
-                                (None, LocationId.create "LOC-EAST-HUB" |> Result.toOption)
+                                (None, LocationId.create "ViennaHub" |> Result.toOption)
                             else
                                 (None, None)
                         let fact: Medhavi.Promise.SupplyDisruptionSignalFact =
@@ -1419,7 +1549,7 @@ let composeAll
                 traceCodec
                 pconfig
                 promisePorts
-                "PS-GLOBAL-SUPPLY-CHAIN"
+                "GlobalSupplyChain"
                 services
 
         let dispose () =

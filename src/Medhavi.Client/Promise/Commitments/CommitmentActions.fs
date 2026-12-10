@@ -52,7 +52,7 @@ let establishCommitment: ActionHandler =
 let reviseCommitment: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some cmtId ->
                 let api = ctx.Domain.Promise.EstablishCommitments.Commitments
                 let req: ReviseCommitmentReq =
@@ -91,7 +91,7 @@ let reviseCommitment: ActionHandler =
 let confirmFulfillment: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some cmtId ->
                 let api = ctx.Domain.Promise.EstablishCommitments.Commitments
                 let req: ConfirmFulfillmentReq =
@@ -115,7 +115,7 @@ let confirmFulfillment: ActionHandler =
 let cancelCommitment: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some cmtId ->
                 let api = ctx.Domain.Promise.EstablishCommitments.Commitments
                 let req: CancelCommitmentReq =

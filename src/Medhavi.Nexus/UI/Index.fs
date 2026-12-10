@@ -38,6 +38,56 @@ type Index() =
                             .rz-grid-table tbody tr {
                                 cursor: pointer;
                             }
+                            .rz-group-header {
+                                flex-wrap: wrap;
+                                gap: 0.5rem;
+                                align-items: center;
+                            }
+                            .rz-custom-header {
+                                flex: 1 1 auto;
+                                min-width: 0;
+                            }
+                            .rz-icon-col-picker {
+                                width: 28px !important;
+                                min-width: 28px !important;
+                                max-width: 28px !important;
+                                height: 28px !important;
+                                min-height: 28px !important;
+                                flex: 0 0 28px !important;
+                                padding: 0 !important;
+                                border: none !important;
+                                background: transparent !important;
+                                box-shadow: none !important;
+                                display: inline-flex !important;
+                                align-items: center !important;
+                                justify-content: center !important;
+                                border-radius: var(--rz-border-radius) !important;
+                                cursor: pointer !important;
+                            }
+                            .rz-icon-col-picker:hover {
+                                background: var(--rz-base-200) !important;
+                            }
+                            .rz-icon-col-picker .rz-dropdown-label {
+                                flex: 0 0 auto !important;
+                                font-size: 0 !important;
+                                line-height: 0 !important;
+                                padding: 0 !important;
+                                margin: 0 !important;
+                                width: auto !important;
+                                display: inline-flex !important;
+                                align-items: center !important;
+                                justify-content: center !important;
+                            }
+                            .rz-icon-col-picker .rz-dropdown-label::before {
+                                content: "view_column";
+                                font-family: "Material Symbols";
+                                font-size: 18px;
+                                line-height: 1;
+                                color: var(--rz-text-color);
+                            }
+                            .rz-icon-col-picker .rz-dropdown-trigger {
+                                display: none !important;
+                            }
                             """
                     }
                 }

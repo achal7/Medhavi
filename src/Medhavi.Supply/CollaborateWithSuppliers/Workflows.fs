@@ -7,6 +7,7 @@ open Medhavi.Common
 open Medhavi.Contracts.Supply
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
+open Medhavi.SemanticModel
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
 
@@ -24,8 +25,7 @@ type CollaborateWithSuppliersWorkflowDependencies =
 module Workflows =
 
     /// FS-S-050 / BW-S-050: Supplier commitment collaboration workflow
-    /// Subscribes to supply plan changes (BN-S-010), inventory position changes (BN-S-020),
-    /// and commitment changes (BN-S-040) to maintain commitment assessments
+    /// Subscribes strictly to commitment changes (BN-S-040) to maintain commitment assessments
     let createCommitmentCollaborationWorkflow
         (deps: CollaborateWithSuppliersWorkflowDependencies)
         (ct: CancellationToken)
@@ -33,28 +33,22 @@ module Workflows =
         task {
             let processEnvelope (envelope: Envelope) : Task<unit> =
                 task {
-                    let supplierId =
-                        if not (String.IsNullOrWhiteSpace envelope.AggregateId) && envelope.AggregateId.Contains("#") then
-                            envelope.AggregateId.Split('#')[0]
-                        elif not (String.IsNullOrWhiteSpace envelope.AggregateId) then
-                            envelope.AggregateId
-                        else
-                            deps.DefaultSupplierId
+                    if envelope.EventType = ArsIdentifiers.BusinessNotifications.supplierCommitmentChanged.Id then
+                        match Medhavi.Foundation.Codec.json<SupplierCommitmentChangedNotification>.Decode envelope.DataJson with
+                        | Ok notif ->
+                            let req: UpdateSupplierCommitmentAssessmentReq =
+                                { SupplierId = notif.SupplierId
+                                  AssessmentTimestamp = envelope.CreatedUtc }
 
-                    let req: UpdateSupplierCommitmentAssessmentReq =
-                        { SupplierId = supplierId
-                          AssessmentTimestamp = envelope.CreatedUtc }
-
-                    let! res = deps.Apis.Assessment.Update req
-                    match res with
-                    | Ok _ -> ()
-                    | Error _ -> ()
+                            let! res = deps.Apis.Assessment.Update req
+                            match res with
+                            | Ok _ -> ()
+                            | Error _ -> ()
+                        | Error _ -> ()
                 }
 
             let filter =
-                [ ArsIdentifiers.BusinessNotifications.supplyPlanPublished.Id
-                  ArsIdentifiers.BusinessNotifications.inventoryPositionAssessmentChanged.Id
-                  ArsIdentifiers.BusinessNotifications.supplierCommitmentChanged.Id ]
+                [ ArsIdentifiers.BusinessNotifications.supplierCommitmentChanged.Id ]
                 |> EnvelopeFilter.EventTypes
 
             try
@@ -65,7 +59,7 @@ module Workflows =
         }
 
     /// FS-S-051 / BW-S-051: Supplier collaboration health cadence workflow
-    /// Subscribes to commitment assessment changes (BN-S-041) or supply plan published (BN-S-010)
+    /// Subscribes to commitment assessment changes (BN-S-041)
     let createHealthCadenceWorkflow
         (deps: CollaborateWithSuppliersWorkflowDependencies)
         (ct: CancellationToken)
@@ -73,10 +67,7 @@ module Workflows =
         task {
             let processEnvelope (envelope: Envelope) : Task<unit> =
                 task {
-                    let req: PublishSupplierCollaborationHealthAssessmentReq =
-                        { AssessmentScopeId = deps.DefaultScopeId
-                          EvaluationPeriod = deps.DefaultPeriodId
-                          PublicationTimestamp = envelope.CreatedUtc }
+                    let req: PublishSupplierCollaborationHealthAssessmentReq = { AssessmentScopeId = deps.DefaultScopeId; EvaluationPeriod = deps.DefaultPeriodId; PublicationTimestamp = envelope.CreatedUtc }
 
                     let! res = deps.Apis.Health.Publish req
                     match res with
@@ -85,8 +76,7 @@ module Workflows =
                 }
 
             let filter =
-                [ ArsIdentifiers.BusinessNotifications.supplierCommitmentAssessmentChanged.Id
-                  ArsIdentifiers.BusinessNotifications.supplyPlanPublished.Id ]
+                [ ArsIdentifiers.BusinessNotifications.supplierCommitmentAssessmentChanged.Id ]
                 |> EnvelopeFilter.EventTypes
 
             try
@@ -105,71 +95,95 @@ module Workflows =
             let processEnvelope (envelope: Envelope) : Task<unit> =
                 task {
                     if envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplierCommitmentChanged.Id then
-                        let parts = if envelope.AggregateId.Contains("#") then envelope.AggregateId.Split('#') else [| envelope.AggregateId; deps.DefaultItemId |]
-                        let supplierId = parts.[0]
-                        let itemId = if parts.Length > 1 then parts.[1] else deps.DefaultItemId
+                        match Medhavi.Foundation.Codec.json<SupplierCommitment.Model.SupplierCommitmentEvent>.Decode envelope.DataJson with
+                        | Ok (SupplierCommitment.Model.SupplierCommitmentChanged(commitment, childEvent)) ->
+                            let notifState =
+                                match commitment.CurrentState with
+                                | SupplierCommitment.Model.SupplierCommitmentState.Proposed -> SupplierCommitmentState.Proposed
+                                | SupplierCommitment.Model.SupplierCommitmentState.Acknowledged -> SupplierCommitmentState.Acknowledged
+                                | SupplierCommitment.Model.SupplierCommitmentState.Committed -> SupplierCommitmentState.Committed
+                                | SupplierCommitment.Model.SupplierCommitmentState.PartiallyCommitted -> SupplierCommitmentState.PartiallyCommitted
+                                | SupplierCommitment.Model.SupplierCommitmentState.Rejected -> SupplierCommitmentState.Rejected
+                                | SupplierCommitment.Model.SupplierCommitmentState.AlternativeProposed -> SupplierCommitmentState.AlternativeProposed
+                                | SupplierCommitment.Model.SupplierCommitmentState.Confirmed -> SupplierCommitmentState.Confirmed
 
-                        let notif: SupplierCommitmentChangedNotification =
-                            { SupplierId = supplierId
-                              ItemId = itemId
-                              RequiredDate = envelope.CreatedUtc
-                              PreviousState = SupplierCommitmentState.Proposed
-                              NewState = SupplierCommitmentState.Committed
-                              CommittedQuantity = None
-                              CommittedDate = None
-                              Confidence = CommitmentConfidenceLevel.Conditional
-                              SequenceNumber = int envelope.OccurrenceNumber }
+                            let notifConfidence =
+                                match commitment.Confidence with
+                                | SupplierCommitment.Model.CommitmentConfidenceLevel.Firm -> CommitmentConfidenceLevel.Firm
+                                | SupplierCommitment.Model.CommitmentConfidenceLevel.Conditional -> CommitmentConfidenceLevel.Conditional
+                                | SupplierCommitment.Model.CommitmentConfidenceLevel.Tentative -> CommitmentConfidenceLevel.Tentative
+                                | SupplierCommitment.Model.CommitmentConfidenceLevel.Estimated -> CommitmentConfidenceLevel.Estimated
 
-                        let! _ =
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.supplierCommitmentChanged.Id
-                                ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
-                                ArsIdentifiers.SemanticObjects.supplierCommitment.Id
-                                envelope.AggregateId
-                                notif
-                        ()
+                            let notif: SupplierCommitmentChangedNotification =
+                                { SupplierId = SupplierId.value commitment.SupplierId
+                                  ItemId = ItemId.value commitment.ItemId
+                                  RequiredDate = Timestamp.value commitment.RequiredDate
+                                  PreviousState = notifState
+                                  NewState = notifState
+                                  CommittedQuantity = commitment.CommittedQuantity |> Option.map Quantity.value
+                                  CommittedDate = commitment.CommittedDate |> Option.map Timestamp.value
+                                  Confidence = notifConfidence
+                                  SequenceNumber = childEvent.SequenceNumber }
+
+                            let! _ =
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.supplierCommitmentChanged.Id
+                                    ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
+                                    ArsIdentifiers.SemanticObjects.supplierCommitment.Id
+                                    envelope.AggregateId
+                                    notif
+                            ()
+                        | Error _ -> ()
+
                     elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplierCommitmentAssessmentChanged.Id then
-                        let notif: SupplierCommitmentAssessmentChangedNotification =
-                            { SupplierId = envelope.AggregateId
-                              EvaluationPeriod = deps.DefaultPeriodId
-                              CommitmentReliabilityScore = 1.0m
-                              CommitmentRiskScore = 0.0m
-                              AssessmentState = "ACTIVE"
-                              AuthoritativeHealthState = "HEALTHY" }
+                        match Medhavi.Foundation.Codec.json<SupplierCommitmentAssessment.Model.SupplierCommitmentAssessmentEvent>.Decode envelope.DataJson with
+                        | Ok (SupplierCommitmentAssessment.Model.SupplierCommitmentAssessmentChanged(assessment, _)) ->
+                            let notif: SupplierCommitmentAssessmentChangedNotification =
+                                { SupplierId = SupplierId.value assessment.SupplierId
+                                  EvaluationPeriod = deps.DefaultPeriodId
+                                  CommitmentReliabilityScore = assessment.OnTimeDeliveryRate
+                                  CommitmentRiskScore = 1.0m - assessment.QuantityFulfillmentRate
+                                  AssessmentState = sprintf "%A" assessment.State
+                                  AuthoritativeHealthState = sprintf "%A" assessment.AuthoritativeHealthState }
 
-                        let! _ =
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.supplierCommitmentAssessmentChanged.Id
-                                ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
-                                ArsIdentifiers.SemanticObjects.supplierCommitmentAssessment.Id
-                                envelope.AggregateId
-                                notif
-                        ()
+                            let! _ =
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.supplierCommitmentAssessmentChanged.Id
+                                    ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
+                                    ArsIdentifiers.SemanticObjects.supplierCommitmentAssessment.Id
+                                    envelope.AggregateId
+                                    notif
+                            ()
+                        | Error _ -> ()
+
                     elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplierCollaborationHealthAssessmentPublished.Id then
-                        let parts = if envelope.AggregateId.Contains("#") then envelope.AggregateId.Split('#') else [| envelope.AggregateId; deps.DefaultPeriodId |]
-                        let scopeId = parts.[0]
-                        let periodId = if parts.Length > 1 then parts.[1] else deps.DefaultPeriodId
+                        match Medhavi.Foundation.Codec.json<SupplierCollaborationHealth.Model.SupplierCollaborationHealthEvent>.Decode envelope.DataJson with
+                        | Ok (SupplierCollaborationHealth.Model.SupplierCollaborationHealthAssessmentPublished(assessment, ver, _)) ->
+                            let notif: SupplierCollaborationHealthAssessmentPublishedNotification =
+                                { AssessmentScopeId = PlanningScopeId.value assessment.AssessmentScopeId
+                                  EvaluationPeriod = EvaluationPeriodId.value assessment.EvaluationPeriodId
+                                  VersionNumber = ver
+                                  AssessmentVersionId = envelope.AggregateId
+                                  PublicationTimestamp = envelope.CreatedUtc
+                                  PublicationOutcome = "Published"
+                                  SupplierCount =
+                                      assessment.Versions
+                                      |> List.tryFind (fun v -> v.VersionNumber = ver)
+                                      |> Option.map (fun v -> v.SupplierClassifications.Length)
+                                      |> Option.defaultValue 1 }
 
-                        let notif: SupplierCollaborationHealthAssessmentPublishedNotification =
-                            { AssessmentScopeId = scopeId
-                              EvaluationPeriod = periodId
-                              VersionNumber = int envelope.OccurrenceNumber
-                              AssessmentVersionId = envelope.AggregateId
-                              PublicationTimestamp = envelope.CreatedUtc
-                              PublicationOutcome = "Published"
-                              SupplierCount = 1 }
-
-                        let! _ =
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.supplierCollaborationHealthAssessmentPublished.Id
-                                ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
-                                ArsIdentifiers.SemanticObjects.supplierCollaborationHealthAssessment.Id
-                                envelope.AggregateId
-                                notif
-                        ()
+                            let! _ =
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.supplierCollaborationHealthAssessmentPublished.Id
+                                    ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
+                                    ArsIdentifiers.SemanticObjects.supplierCollaborationHealthAssessment.Id
+                                    envelope.AggregateId
+                                    notif
+                            ()
+                        | Error _ -> ()
                 }
 
             let filter =

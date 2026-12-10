@@ -36,7 +36,7 @@ let assessRisk: ActionHandler =
 let escalate: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some assessId ->
                 let api = ctx.Domain.Promise.AssessPromiseRisk.Risk
                 let req: EscalateRiskBreachReq =
@@ -60,7 +60,7 @@ let escalate: ActionHandler =
 let explainRisk: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some assessId ->
                 return Ok(ActionExecutionOutcome.ExplainRequested(assessId, "PromiseRisk"))
             | None -> return Error "No risk assessment selected."

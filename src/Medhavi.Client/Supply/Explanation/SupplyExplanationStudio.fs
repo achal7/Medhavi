@@ -48,7 +48,8 @@ let schema: SchemaDefinition =
             CellType = TextType
             IsKey = true
             FormatString = None
-            UserConfigurable = false }
+            UserConfigurable = false
+            Footer = None }
           { ColumnId = "ExplainedArtifactType"
             PropertyName = Some "ExplainedArtifactType"
             Title = "Artifact Type"
@@ -65,7 +66,8 @@ let schema: SchemaDefinition =
             CellType = TextType
             IsKey = false
             FormatString = None
-            UserConfigurable = true }
+            UserConfigurable = true
+            Footer = None }
           { ColumnId = "ExplainedArtifactId"
             PropertyName = Some "ExplainedArtifactId"
             Title = "Artifact Ref"
@@ -82,7 +84,8 @@ let schema: SchemaDefinition =
             CellType = TextType
             IsKey = false
             FormatString = None
-            UserConfigurable = true }
+            UserConfigurable = true
+            Footer = None }
           { ColumnId = "ExplainedArtifactVersion"
             PropertyName = Some "ExplainedArtifactVersion"
             Title = "Version"
@@ -99,7 +102,8 @@ let schema: SchemaDefinition =
             CellType = NumberType
             IsKey = false
             FormatString = Some "N0"
-            UserConfigurable = true }
+            UserConfigurable = true
+            Footer = None }
           { ColumnId = "Confidence"
             PropertyName = Some "Confidence"
             Title = "Confidence"
@@ -116,7 +120,8 @@ let schema: SchemaDefinition =
             CellType = NumberType
             IsKey = false
             FormatString = Some "P0"
-            UserConfigurable = true } ]
+            UserConfigurable = true
+            Footer = None } ]
       DefaultSort = None
       DefaultFilters = [] }
 
@@ -555,7 +560,7 @@ let renderExplanation (expl: SupplyExplanationDto) (dispatch: ComponentEvent -> 
                                 attr.style
                                     "background: var(--rz-primary); color: var(--rz-on-primary); border: none; border-radius: 6px; padding: 8px 12px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: space-between;"
                                 on.click (fun _ ->
-                                    dispatch (ActionRequested(ActionDefId.literal actionCode, Some expl.ExplainedArtifactId, NoPayload)))
+                                    dispatch (ActionRequested(ActionDefId.literal actionCode, [ expl.ExplainedArtifactId ], NoPayload)))
 
                                 span { buttonLabel }
 
@@ -569,7 +574,7 @@ let renderExplanation (expl: SupplyExplanationDto) (dispatch: ComponentEvent -> 
                             attr.style
                                 "background: var(--rz-primary); color: var(--rz-on-primary); border: none; border-radius: 6px; padding: 8px 12px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: space-between;"
                             on.click (fun _ ->
-                                dispatch (ActionRequested(ActionDefId.literal "supply.acknowledge", Some expl.ExplainedArtifactId, NoPayload)))
+                                dispatch (ActionRequested(ActionDefId.literal "supply.acknowledge", [ expl.ExplainedArtifactId ], NoPayload)))
 
                             span { "Acknowledge Governed Decision" }
 
@@ -583,7 +588,7 @@ let renderExplanation (expl: SupplyExplanationDto) (dispatch: ComponentEvent -> 
                             attr.style
                                 "background: var(--rz-danger-lighter); color: var(--rz-danger); border: 1px solid var(--rz-danger-light); border-radius: 6px; padding: 7px 12px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: space-between;"
                             on.click (fun _ ->
-                                dispatch (ActionRequested(ActionDefId.literal "supply.escalate", Some expl.ExplainedArtifactId, NoPayload)))
+                                dispatch (ActionRequested(ActionDefId.literal "supply.escalate", [ expl.ExplainedArtifactId ], NoPayload)))
 
                             span { "Escalate for Exception Review" }
 

@@ -11,7 +11,7 @@ open Medhavi.Client
 let acceptCommitments: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some supplierId ->
                 let api = ctx.Domain.Supply.CollaborateWithSuppliers.CollaborateWithSuppliersApis.Assessment
                 let req: UpdateSupplierCommitmentAssessmentReq =
@@ -36,7 +36,7 @@ let acceptCommitments: ActionHandler =
 let requestAlternative: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some supplierId ->
                 let api = ctx.Domain.Supply.CollaborateWithSuppliers.CollaborateWithSuppliersApis.Commitment
                 let queries = ctx.Domain.Supply.CollaborateWithSuppliers.SupplierCommitmentQueries
@@ -78,7 +78,7 @@ let requestAlternative: ActionHandler =
 let escalateProcurement: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some supplierId ->
                 let api = ctx.Domain.Core.ExceptionManagement.Commands
                 let queries = ctx.Domain.Supply.CollaborateWithSuppliers.SupplierAssessmentQueries

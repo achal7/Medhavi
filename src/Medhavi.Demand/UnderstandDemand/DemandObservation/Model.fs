@@ -38,20 +38,32 @@ type EvaluateObservationCmd =
     { ObservationId: DemandObservationId
       EvaluationTime: Timestamp }
 
+type AcceptObservationCmd = {
+    ObservationId: DemandObservationId
+    Reason: string }
+
+type RejectObservationCmd = {
+    ObservationId: DemandObservationId
+    Reason: string }
+
 type ObservationCmd =
     | Receive of ReceiveObservationCmd
     | Evaluate of EvaluateObservationCmd
+    | Accept of AcceptObservationCmd
+    | Reject of RejectObservationCmd
 
     static member GetId(cmd: ObservationCmd) =
         match cmd with
         | Receive c -> c.ObservationId
         | Evaluate c -> c.ObservationId
+        | Accept c -> c.ObservationId
+        | Reject c -> c.ObservationId
 
 type ObservationEvent =
     | ObservationReceived of DemandObservation
     | ObservationAccepted of DemandObservationId * EvaluationTime: Timestamp * TraceId: string
     | ObservationQuarantined of DemandObservationId * EvaluationTime: Timestamp * TraceId: string
-    | ObservationRejected of DemandObservationId * EvaluationTime: Timestamp * TraceId: string
+    | ObservationRejected of DemandObservationId * Reason:string * EvaluationTime: Timestamp * TraceId: string
 
 /// Pure evolution (Layer E: Catamorphism). No validation.
 let evolve: Medhavi.Foundation.Contracts.Evolve<DemandObservation, ObservationEvent> =
@@ -76,7 +88,7 @@ let evolve: Medhavi.Foundation.Contracts.Evolve<DemandObservation, ObservationEv
                         DecisionTraceability = Some traceId }
                 else
                     o)
-        | ObservationRejected(obsId, _, traceId) ->
+        | ObservationRejected(obsId, _, _, traceId) ->
             state
             |> Option.map(fun o ->
                 if o.ObservationId = obsId then

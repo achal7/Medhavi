@@ -10,7 +10,7 @@ open Medhavi.Client
 let corroborate: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some assessmentId ->
                 let api = ctx.Domain.Supply.SenseSupplyChanges.SupplyChangeApi
                 let queries = ctx.Domain.Supply.SenseSupplyChanges.SupplyChangeQueries
@@ -52,7 +52,7 @@ let corroborate: ActionHandler =
 let confirm: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some assessmentId ->
                 let api = ctx.Domain.Supply.SenseSupplyChanges.SupplyChangeApi
                 let queries = ctx.Domain.Supply.SenseSupplyChanges.SupplyChangeQueries
@@ -83,7 +83,7 @@ let confirm: ActionHandler =
 let dismiss: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some assessmentId ->
                 let api = ctx.Domain.Supply.SenseSupplyChanges.SupplyChangeApi
                 let queries = ctx.Domain.Supply.SenseSupplyChanges.SupplyChangeQueries

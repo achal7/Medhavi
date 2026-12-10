@@ -10,7 +10,7 @@ open Medhavi.Client
 let adjustSafetyStock: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some itemId ->
                 let api = ctx.Domain.Supply.ManageInventory.ManageInventoryApis.Policy
                 let req: UpdateInventoryPolicyReq =
@@ -41,7 +41,7 @@ let adjustSafetyStock: ActionHandler =
 let expedite: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some itemId ->
                 let api = ctx.Domain.Supply.ManageInventory.ManageInventoryApis.Position
                 let req: UpdateInventoryPositionReq =
@@ -71,7 +71,7 @@ let expedite: ActionHandler =
 let explainRisk: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some itemId -> return Ok(ActionExecutionOutcome.ExplainRequested(itemId, "InventoryRisk"))
             | None -> return Error "No inventory item selected to explain risk."
         }

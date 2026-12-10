@@ -27,15 +27,13 @@ let create
         |> TaskResult.map DemandObservation.Projections.mapToDto
         |> TaskResult.mapError mapAppErrorToApiError
 
-    let evaluateObservation (req: EvaluateObservationReq) : Task<Result<DemandObservationDto, ApiError>> =
-        taskResult {
-            let! domainObs = observationAggApi.Evaluate req |> TaskResult.mapError mapAppErrorToApiError
-            let dto = DemandObservation.Projections.mapToDto domainObs
-
+    let triggerNotification (domainObs:DemandObservation.Model.DemandObservation): Task<Result<unit, ApiError>> =
+        taskResult{
+            let id = DemandObservationId.value domainObs.ObservationId
             do!
                 if domainObs.LifecycleState = DemandObservation.Model.ObservationLifecycleState.Accepted then
                     let notif: DemandObservationAcceptedNotification =
-                        { ObservationId = dto.ObservationId
+                        { ObservationId = id
                           Item = domainObs.Item
                           Location = domainObs.Location
                           Quantity = domainObs.Quantity
@@ -51,17 +49,46 @@ let create
                         "BN-D-006"
                         "CA-D-001"
                         "DemandObservation"
-                        dto.ObservationId
+                        id
                         notif
                 else
                     TaskResult.return' ()
+        }
+    let evaluateObservation (req: EvaluateObservationReq) : Task<Result<DemandObservationDto, ApiError>> =
+        taskResult {
+            let! domainObs = observationAggApi.Evaluate req |> TaskResult.mapError mapAppErrorToApiError
+            let dto = DemandObservation.Projections.mapToDto domainObs
+
+            do! triggerNotification domainObs
+
+            return dto
+        }
+
+    let acceptObservation (req: AcceptObservationReq) : Task<Result<DemandObservationDto, ApiError>> =
+        taskResult {
+            let! domainObs = observationAggApi.Accept req |> TaskResult.mapError mapAppErrorToApiError
+            let dto = DemandObservation.Projections.mapToDto domainObs
+
+            do! triggerNotification domainObs
+
+            return dto
+        }
+
+    let rejectObservation (req: RejectObservationReq) : Task<Result<DemandObservationDto, ApiError>> =
+        taskResult {
+            let! domainObs = observationAggApi.Reject req |> TaskResult.mapError mapAppErrorToApiError
+            let dto = DemandObservation.Projections.mapToDto domainObs
+
+            do! triggerNotification domainObs
 
             return dto
         }
 
     let observationApi: DemandObservationApi =
         { Receive = receiveObservation
-          Evaluate = evaluateObservation }
+          Evaluate = evaluateObservation
+          Accept = acceptObservation
+          Reject = rejectObservation }
 
     let reviseUnderstanding (req: ReviseDemandUnderstandingReq) : Task<Result<DemandUnderstandingDto, ApiError>> =
         understandingAggApi.Revise req

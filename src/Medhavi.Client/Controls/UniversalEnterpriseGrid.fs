@@ -4,6 +4,7 @@ open System
 open Bolero
 open Bolero.Html
 open Radzen
+open Radzen.Blazor
 open Microsoft.AspNetCore.Components.Web
 open Medhavi.Client.ViewComposition.Context
 open Medhavi.Client.ViewComposition.Component
@@ -13,6 +14,8 @@ open Medhavi.Client.Rendering
 open DynamicGridColumn
 open DynamicGridRow
 open System.Collections.Generic
+
+type ColumnPickerOption = { Id: string; Title: string }
 
 /// Render the universal enterprise grid
 let render (ctx: ComponentRenderContext) (dispatch: ComponentEvent -> unit) : Node =
@@ -48,31 +51,61 @@ let render (ctx: ComponentRenderContext) (dispatch: ComponentEvent -> unit) : No
         | None -> filteredRows
 
     let dynamicRows = UniversalGridAdapter.toDynamicRows sortedRows
-    let dynamicColumns = UniversalGridAdapter.toDynamicColumns ctx.Schema
+    let dynamicColumns =
+        UniversalGridAdapter.toDynamicColumnsWithFooters
+            (ctx.Culture :> IFormatProvider)
+            ctx.Configuration.Parameters
+            sortedRows
+            ctx.Schema
 
     let selectedKey = ctx.Selection |> Option.defaultValue ""
+    let selectedKeysSet = Set.ofList ctx.SelectedKeys
 
     let keyColumn = ctx.Schema.Columns |> List.tryFind(fun c -> c.IsKey)
     let keyColId = keyColumn |> Option.map(fun c -> c.ColumnId)
 
-    // Build the selected values list for RadzenDataGrid to highlight the selected row
+    // Build the selected values list for RadzenDataGrid to highlight selected row(s)
     let selectedRowValues: IList<Value> =
-        match ctx.Selection, keyColumn with
-        | Some key, Some kc when not(String.IsNullOrEmpty key) ->
+        match ctx.Definition.SelectionMode, keyColumn with
+        | MultiSelection, Some kc when not (Set.isEmpty selectedKeysSet) ->
             dynamicRows
             |> Array.filter(fun r ->
                 let mutable v: obj = null
-                r.TryGetValue(kc.ColumnId, &v) && string v = key)
+                r.TryGetValue(kc.ColumnId, &v) && not (isNull v) && Set.contains (string v) selectedKeysSet)
+            |> fun arr -> (ResizeArray<Value>(arr) :> IList<Value>)
+        | SingleSelection, Some kc when not(String.IsNullOrEmpty selectedKey) ->
+            dynamicRows
+            |> Array.filter(fun r ->
+                let mutable v: obj = null
+                r.TryGetValue(kc.ColumnId, &v) && not (isNull v) && string v = selectedKey)
             |> fun arr -> (ResizeArray<Value>(arr) :> IList<Value>)
         | _ -> (ResizeArray<Value>() :> IList<Value>)
 
     let isFiltered = not(List.isEmpty ctx.Configuration.LocalFilters) || (sortedRows.Length < List.length rawRows)
 
+    let selectedCount =
+        match ctx.Definition.SelectionMode with
+        | MultiSelection -> ctx.SelectedKeys.Length
+        | SingleSelection -> if selectedKey <> "" then 1 else 0
+        | NoSelection -> 0
+
     let badgeText =
-        if isFiltered then
-            $"{sortedRows.Length} / {rawRows.Length} records (Filtered)"
-        else
-            $"{sortedRows.Length} records"
+        match ctx.Definition.SelectionMode with
+        | MultiSelection | SingleSelection ->
+            if isFiltered then
+                $"{selectedCount} / {sortedRows.Length} selected ({rawRows.Length} total)"
+            else
+                $"{selectedCount} / {sortedRows.Length} selected"
+        | NoSelection ->
+            if isFiltered then
+                $"{sortedRows.Length} / {rawRows.Length} records (Filtered)"
+            else
+                $"{sortedRows.Length} records"
+
+    let badgeStyle =
+        if isFiltered then BadgeStyle.Warning
+        elif selectedCount > 0 then BadgeStyle.Primary
+        else BadgeStyle.Secondary
 
     let selectionMode =
         match ctx.Definition.SelectionMode with
@@ -90,67 +123,172 @@ let render (ctx: ComponentRenderContext) (dispatch: ComponentEvent -> unit) : No
         | Medhavi.Contracts.Client.Density.Comfortable -> Radzen.Density.Default
         | Medhavi.Contracts.Client.Density.Compact -> Radzen.Density.Compact
 
-    div {
-        attr.style
-            "width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; gap: 8px; padding: 8px; box-sizing: border-box;"
+    let isLargeDataset = dynamicRows.Length > 100
 
-        // Compact Toolstrip (Filter badge + Selection + Actions + Refresh)
-        div {
-            attr.style "display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; padding: 2px 0;"
+    let allowGrouping =
+        match ctx.Configuration.Parameters |> Map.tryFind "AllowGrouping" with
+        | Some(ParameterValue.BooleanValue enabled) -> enabled && not isLargeDataset
+        | _ -> false
 
-            span {
-                attr.style(
-                    if isFiltered then
-                        "padding: 2px 8px; border-radius: 10px; background: var(--rz-warning-lighter); color: var(--rz-warning-dark); border: 1px solid var(--rz-warning); font-size: 11px; font-weight: 600;"
-                    else
-                        "padding: 2px 8px; border-radius: 10px; background: var(--rz-secondary-lighter); font-size: 11px;"
-                )
+    let columnPickerItems =
+        ctx.Schema.Columns
+        |> List.filter(fun c -> c.UserConfigurable)
+        |> List.sortBy(fun c -> c.DefaultOrder)
+        |> List.map(fun c -> { Id = c.ColumnId; Title = c.Title })
+        |> List.toArray
 
-                badgeText
-            }
+    let visibleColumnIds: IEnumerable<string> =
+        UniversalGridAdapter.getVisibleConfigurableColumnIds ctx.Configuration.Parameters ctx.Schema
+        :> IEnumerable<string>
+
+    let headerBarNode: Node =
+        comp<RadzenStack> {
+            "Orientation" => Orientation.Horizontal
+            "AlignItems" => AlignItems.Center
+            "Wrap" => FlexWrap.NoWrap
+            "Gap" => "0.5rem"
+            "Style" => "width: 100%; min-width: 0;"
+
+            Rz.badge(
+                badgeText,
+                style = badgeStyle,
+                variant = Variant.Flat,
+                isPill = true
+            )
 
             if isFiltered then
-                button {
-                    attr.style "cursor: pointer; background: transparent; border: none; color: var(--rz-primary); font-size: 11px; text-decoration: underline; padding: 0 4px;"
-                    attr.``type`` "button"
-                    on.click (fun (_: MouseEventArgs) ->
+                Rz.button(
+                    "Clear filter",
+                    onClick = (fun (_: MouseEventArgs) ->
                         let cleared = { ctx.Configuration with LocalFilters = [] }
                         dispatch (ConfigurationChangeRequested cleared)
-                        dispatch (SelectionChanged None))
-                    text "Clear filter"
-                }
+                        dispatch (SelectionChanged None)
+                        if ctx.Definition.SelectionMode = MultiSelection then
+                            dispatch (MultiSelectionChanged [])),
+                    style = ButtonStyle.Primary,
+                    size = ButtonSize.ExtraSmall,
+                    variant = Variant.Text
+                )
 
-            div {
-                attr.style "margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;"
+            comp<RadzenStack> {
+                "Orientation" => Orientation.Horizontal
+                "AlignItems" => AlignItems.Center
+                "Wrap" => FlexWrap.NoWrap
+                "Gap" => "0.25rem"
+                attr.``class`` "rz-ms-auto"
 
-                for action in ctx.Schema.Actions do
-                    let btnStyle = if action.IsPrimary then ButtonStyle.Primary else ButtonStyle.Light
+                if not (List.isEmpty ctx.Schema.Actions) then
+                    comp<RadzenMenu> {
+                        "Responsive" => false
+                        "Style" => "background: transparent; flex: 0 1 auto;"
 
-                    Rz.button(
-                        action.DisplayName,
-                        onClick =
-                            (fun (_: MouseEventArgs) ->
-                                let targetOpt = if selectedKey <> "" then Some selectedKey else None
-                                dispatch(ActionRequested(action.Id, targetOpt, NoPayload))),
-                        style = btnStyle,
-                        icon = action.Icon
-                    )
+                        for action in ctx.Schema.Actions do
+                            let isDisabled, labelText, invokeAction =
+                                match action.Scope with
+                                | GlobalScope ->
+                                    false,
+                                    action.DisplayName,
+                                    (fun () -> dispatch(ActionRequested(action.Id, [], NoPayload)))
+                                | SingleEntityScope ->
+                                    let targets = if selectedKey <> "" then [ selectedKey ] else []
+                                    List.isEmpty targets,
+                                    action.DisplayName,
+                                    (fun () -> dispatch(ActionRequested(action.Id, targets, NoPayload)))
+                                | MultiEntityScope ->
+                                    let targets =
+                                        if ctx.Definition.SelectionMode = MultiSelection then
+                                            ctx.SelectedKeys
+                                        elif selectedKey <> "" then
+                                            [ selectedKey ]
+                                        else
+                                            []
 
-                if selectedKey <> "" then
-                    span {
-                        attr.style "color: var(--rz-text-secondary-color); font-size: 12px; margin-left: 4px;"
-                        $"Selected: {selectedKey}"
+                                    let countSuffix =
+                                        if List.isEmpty targets then ""
+                                        else $" ({targets.Length})"
+
+                                    List.isEmpty targets,
+                                    $"{action.DisplayName}{countSuffix}",
+                                    (fun () -> dispatch(ActionRequested(action.Id, targets, NoPayload)))
+
+                            comp<RadzenMenuItem> {
+                                "Text" => labelText
+                                "Icon" => action.Icon
+                                "Disabled" => isDisabled
+                                if action.IsPrimary then "IconColor" => "var(--rz-primary)" else attr.empty()
+                                attr.callback "Click" (fun (_: MenuItemEventArgs) ->
+                                    if not isDisabled then
+                                        invokeAction())
+                            }
                     }
+                else
+                    empty()
+
+                Rz.iconButton(
+                    "workspaces",
+                    onClick = (fun (_: MouseEventArgs) ->
+                        let nextParams =
+                            ctx.Configuration.Parameters
+                            |> Map.add "AllowGrouping" (ParameterValue.BooleanValue(not allowGrouping))
+
+                        dispatch(ConfigurationChangeRequested { ctx.Configuration with Parameters = nextParams })),
+                    tooltip =
+                        (if isLargeDataset then "Grouping disabled on datasets over 100 rows"
+                         elif allowGrouping then "Hide grouping bar"
+                         else "Show grouping bar"),
+                    style = (if allowGrouping then ButtonStyle.Primary else ButtonStyle.Base),
+                    size = ButtonSize.Small,
+                    variant = (if allowGrouping then Variant.Flat else Variant.Text),
+                    disabled = isLargeDataset
+                )
+
+                if not (Array.isEmpty columnPickerItems) then
+                    comp<RadzenDropDown<IEnumerable<string>>> {
+                        attr.``class`` "rz-icon-col-picker"
+                        "Data" => columnPickerItems
+                        "TextProperty" => "Title"
+                        "ValueProperty" => "Id"
+                        "Multiple" => true
+                        "AllowSelectAll" => true
+                        "SelectAllText" => "All"
+                        "AllowFiltering" => (columnPickerItems.Length > 6)
+                        "FilterCaseSensitivity" => FilterCaseSensitivity.CaseInsensitive
+                        "AllowClear" => false
+                        "Placeholder" => "Columns"
+                        "Value" => visibleColumnIds
+                        "PopupStyle" => "min-width: 220px;"
+                        attr.title "Show or hide columns"
+
+                        attr.callback "ValueChanged" (fun (selected: IEnumerable<string>) ->
+                            let nextIds =
+                                if isNull (box selected) then []
+                                else selected |> Seq.distinct |> Seq.toList
+
+                            let nextParams =
+                                ctx.Configuration.Parameters
+                                |> Map.add "VisibleColumns" (StringListValue nextIds)
+
+                            dispatch(ConfigurationChangeRequested { ctx.Configuration with Parameters = nextParams }))
+                    }
+                else
+                    empty()
 
                 Rz.iconButton(
                     "refresh",
                     onClick = (fun (_: MouseEventArgs) -> dispatch RefreshRequested),
-                    tooltip = "Refresh data"
+                    tooltip = "Refresh data",
+                    style = ButtonStyle.Base,
+                    size = ButtonSize.Small,
+                    variant = Variant.Text
                 )
             }
         }
 
-        // Grid
+    div {
+        attr.style
+            "width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; padding: 4px 8px; box-sizing: border-box;"
+
+        // Grid with Unified HeaderTemplate (Badge + Actions Menu + Group Toggle + Refresh + Column Picker)
         div {
             attr.style "flex: 1; min-height: 0; width: 100%; height: 100%; overflow: hidden;"
 
@@ -158,34 +296,51 @@ let render (ctx: ComponentRenderContext) (dispatch: ComponentEvent -> unit) : No
                 "Density" => radzenDensity
                 "Rows" => (dynamicRows :> IReadOnlyList<Value>)
                 "Columns" => (dynamicColumns :> IReadOnlyList<Definition>)
-                let isLargeDataset = dynamicRows.Length > 100
-                "AllowPaging" => isLargeDataset
-                "PageSize" => 50
+                "HeaderContent" => Some headerBarNode
+                "AllowPaging" => false
                 "AllowSorting" => true
                 "AllowFiltering" => true
-                "AllowGrouping" => not isLargeDataset
+                "AllowGrouping" => allowGrouping
                 "AllowVirtualization" => isLargeDataset
                 "AllowColumnResize" => true
-                "AllowColumnPicking" => true
+                "AllowColumnPicking" => false
                 "SelectedValues" => selectedRowValues
+                "SelectedKeys" => selectedKeysSet
                 "SelectedKey" => ctx.Selection
                 "KeyColumnId" => keyColId
                 "ActiveSortField" => activeSortField
                 "ActiveSortDirection" => activeSortDirection
                 "SelectionMode" => selectionMode
-                "AllowRowSelectOnRowClick" => true
+                "AllowRowSelectOnRowClick" => (ctx.Definition.SelectionMode = SingleSelection)
                 "FormatProvider" => (ctx.Culture :> IFormatProvider)
                 "CellTemplates" => CellRenderers.templates
 
                 "OnRowSelected"
                 => Action<Value>(fun (row: Value) ->
-                    let mutable key: obj = null
+                    if ctx.Definition.SelectionMode <> NoSelection then
+                        let mutable key: obj = null
 
-                    match keyColumn with
-                    | Some kc ->
-                        if row.TryGetValue(kc.ColumnId, &key) then
-                            dispatch(SelectionChanged(Some(string key)))
-                    | None -> ())
+                        match keyColumn with
+                        | Some kc ->
+                            if row.TryGetValue(kc.ColumnId, &key) && not (isNull key) then
+                                dispatch(SelectionChanged(Some(string key)))
+                        | None -> ())
+
+                "OnMultiSelectionChanged"
+                => Action<string list>(fun (keys: string list) ->
+                    if ctx.Definition.SelectionMode = MultiSelection then
+                        dispatch(MultiSelectionChanged keys))
+
+                "OnFooterOptionSelected"
+                => Action<string * string>(fun (colId: string, optionKey: string) ->
+                    let paramKey = $"FooterAgg:{colId}"
+                    let nextParams =
+                        if optionKey = "Default" then
+                            ctx.Configuration.Parameters |> Map.remove paramKey
+                        else
+                            ctx.Configuration.Parameters |> Map.add paramKey (StringValue optionKey)
+                    let updatedConfig = { ctx.Configuration with Parameters = nextParams }
+                    dispatch(ConfigurationChangeRequested updatedConfig))
 
                 "OnSort"
                 => Action<DataGridColumnSortEventArgs<Value>>(fun (args: DataGridColumnSortEventArgs<Value>) ->

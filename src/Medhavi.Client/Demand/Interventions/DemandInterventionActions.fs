@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveImpact (ctx: ActionExecutionContext) : Task<DemandInterventionImpactDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.ModelDemandInterventions.Queries.GetById key
             return dtoOpt
@@ -33,7 +33,7 @@ let assessImpact: ActionHandler =
                     dto.TemporalValidityStart,
                     dto.TemporalValidityEnd
                 | None ->
-                    let id = ctx.TargetKey |> Option.defaultValue ($"IMP-{Guid.NewGuid().ToString().Substring(0, 8)}")
+                    let id = ActionHandler.trySingleTarget ctx |> Option.defaultValue ($"IMP-{Guid.NewGuid().ToString().Substring(0, 8)}")
                     let now = DateTimeOffset.UtcNow
                     id,
                     "SCENARIO-Q4-PROMO",
@@ -83,7 +83,7 @@ let publishImpact: ActionHandler =
             let impactId =
                 match existingOpt with
                 | Some dto -> dto.ImpactId
-                | None -> ctx.TargetKey |> Option.defaultValue "IMP-DEMO-001"
+                | None -> ActionHandler.trySingleTarget ctx |> Option.defaultValue "IMP-DEMO-001"
 
             let req: PublishInterventionImpactReq = { ImpactId = impactId }
 

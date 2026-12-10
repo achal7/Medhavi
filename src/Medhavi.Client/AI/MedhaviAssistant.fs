@@ -599,7 +599,7 @@ let private render (ctx: ComponentRenderContext) (dispatchEvent: ComponentEvent 
             saveMessages updated ""
 
     let onExecuteAction (act: ProposedAction) =
-        dispatchEvent(ActionRequested(act.ActionId, Some act.TargetKey, NoPayload))
+        dispatchEvent(ActionRequested(act.ActionId, [ act.TargetKey ], NoPayload))
 
         let receipt =
             ReceiptMessage(

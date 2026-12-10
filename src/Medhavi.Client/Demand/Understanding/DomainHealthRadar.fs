@@ -86,6 +86,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = true
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "VersionNumber"
@@ -105,6 +106,7 @@ let schema: SchemaDefinition =
                     CellType = NumberType
                     IsKey = false
                     FormatString = Some "N0"
+                    Footer = None
                 }
                 {
                     ColumnId = "State"
@@ -124,6 +126,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "LastPublishedTime"
@@ -143,6 +146,7 @@ let schema: SchemaDefinition =
                     CellType = DateTimeType
                     IsKey = false
                     FormatString = Some "yyyy-MM-dd HH:mm"
+                    Footer = None
                 }
                 {
                     ColumnId = "Interpretation"
@@ -162,6 +166,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
             ]
         DefaultSort =

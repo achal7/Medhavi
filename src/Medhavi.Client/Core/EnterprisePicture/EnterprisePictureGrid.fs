@@ -117,6 +117,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "VersionNumber"
@@ -136,6 +137,7 @@ let schema: SchemaDefinition =
                     CellType = NumberType
                     IsKey = false
                     FormatString = Some "#0"
+                    Footer = None
                 }
                 {
                     ColumnId = "PlanningScopeId"
@@ -155,6 +157,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "DemandCount"
@@ -174,6 +177,7 @@ let schema: SchemaDefinition =
                     CellType = NumberType
                     IsKey = false
                     FormatString = Some "#,##0"
+                    Footer = None
                 }
                 {
                     ColumnId = "SupplyCount"
@@ -193,6 +197,7 @@ let schema: SchemaDefinition =
                     CellType = NumberType
                     IsKey = false
                     FormatString = Some "#,##0"
+                    Footer = None
                 }
                 {
                     ColumnId = "InventoryCount"
@@ -212,6 +217,7 @@ let schema: SchemaDefinition =
                     CellType = NumberType
                     IsKey = false
                     FormatString = Some "#,##0"
+                    Footer = None
                 }
                 {
                     ColumnId = "PublicationTime"
@@ -231,6 +237,7 @@ let schema: SchemaDefinition =
                     CellType = DateTimeType
                     IsKey = false
                     FormatString = Some "yyyy-MM-dd HH:mm"
+                    Footer = None
                 }
                 {
                     ColumnId = "IsCurrentPublished"
@@ -250,6 +257,7 @@ let schema: SchemaDefinition =
                     CellType = BooleanType
                     IsKey = false
                     FormatString = None
+                    Footer = None
                 }
                 {
                     ColumnId = "VersionKey"
@@ -269,6 +277,7 @@ let schema: SchemaDefinition =
                     CellType = TextType
                     IsKey = true
                     FormatString = None
+                    Footer = None
                 }
             ]
         DefaultSort =

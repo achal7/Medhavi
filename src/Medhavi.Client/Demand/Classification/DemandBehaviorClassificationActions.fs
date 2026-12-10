@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveAssignment (ctx: ActionExecutionContext) : Task<DemandBehaviorAssignmentDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.ClassifyDemand.Queries.GetById key
             return dtoOpt
@@ -28,7 +28,7 @@ let classifyBehavior: ActionHandler =
                 | Some dto -> dto.ItemId, dto.LocationId, dto.Dimension
                 | None ->
                     let item, loc =
-                        match ctx.TargetKey with
+                        match ActionHandler.trySingleTarget ctx with
                         | Some key when key.Contains("@") ->
                             let parts = key.Split('@')
                             parts.[0], parts.[1]
@@ -79,7 +79,7 @@ let overrideBehavior: ActionHandler =
                 | Some dto -> dto.ItemId, dto.LocationId, dto.Dimension
                 | None ->
                     let item, loc =
-                        match ctx.TargetKey with
+                        match ActionHandler.trySingleTarget ctx with
                         | Some key when key.Contains("@") ->
                             let parts = key.Split('@')
                             parts.[0], parts.[1]

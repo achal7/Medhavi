@@ -9,63 +9,50 @@ open Medhavi.Client.Core.Demand
 
 /// Authoritative Application Command Handlers for Enterprise Demand Orders.
 let satisfyDemand: ActionHandler =
-    fun ctx ->
-        task {
-            let api = ctx.Domain.Core.DemandManagement.Commands
-            match ctx.TargetKey with
-            | Some demandId ->
-                let req: SatisfyDemandReq =
-                    {
-                        DemandId = demandId
-                        SatisfactionTime = DateTimeOffset.Now
-                    }
+    ActionHandler.forEachTarget
+        "No demand order selected to satisfy."
+        [ DemandOrdersGrid.storeId; DataStoreId.literal "core-exception-store" ]
+        (ActionHandler.defaultBatchSummary "demand order" "fulfilled and marked satisfied")
+        (fun demandId ctx ->
+            task {
+                let api = ctx.Domain.Core.DemandManagement.Commands
 
-                match! api.Satisfy req with
-                | Ok dto ->
-                    return
-                        Ok(
-                            ActionExecutionOutcome.Completed(
-                                $"Demand '{dto.Id}' fulfilled and marked satisfied.",
-                                [ DemandOrdersGrid.storeId; DataStoreId.literal "core-exception-store" ]
-                            )
-                        )
+                match!
+                    api.Satisfy
+                        {
+                            DemandId = demandId
+                            SatisfactionTime = DateTimeOffset.Now
+                        }
+                with
+                | Ok dto -> return Ok $"Demand '{dto.Id}' fulfilled and marked satisfied."
                 | Error err -> return Error err.Message
-            | None -> return Error "No demand order selected to satisfy."
-        }
+            })
 
 let cancelDemand: ActionHandler =
-    fun ctx ->
-        task {
-            let api = ctx.Domain.Core.DemandManagement.Commands
-            match ctx.TargetKey with
-            | Some demandId ->
-                let req: CancelDemandReq =
-                    {
-                        DemandId = demandId
-                        CancellationTime = DateTimeOffset.Now
-                        Reason = "Cancelled by planner"
-                    }
+    ActionHandler.forEachTarget
+        "No demand order selected to cancel."
+        [ DemandOrdersGrid.storeId; DataStoreId.literal "core-exception-store" ]
+        (ActionHandler.defaultBatchSummary "demand order" "cancelled in enterprise ledger")
+        (fun demandId ctx ->
+            task {
+                let api = ctx.Domain.Core.DemandManagement.Commands
 
-                match! api.Cancel req with
-                | Ok dto ->
-                    return
-                        Ok(
-                            ActionExecutionOutcome.Completed(
-                                $"Demand '{dto.Id}' cancelled in enterprise ledger.",
-                                [ DemandOrdersGrid.storeId; DataStoreId.literal "core-exception-store" ]
-                            )
-                        )
+                match!
+                    api.Cancel
+                        {
+                            DemandId = demandId
+                            CancellationTime = DateTimeOffset.Now
+                            Reason = "Cancelled by planner"
+                        }
+                with
+                | Ok dto -> return Ok $"Demand '{dto.Id}' cancelled in enterprise ledger."
                 | Error err -> return Error err.Message
-            | None -> return Error "No demand order selected to cancel."
-        }
+            })
 
 let explainShortage: ActionHandler =
-    fun ctx ->
-        task {
-            match ctx.TargetKey with
-            | Some demandId -> return Ok(ActionExecutionOutcome.ExplainRequested(demandId, "Demand"))
-            | None -> return Error "No demand order selected for shortage explanation."
-        }
+    ActionHandler.forSingleTarget
+        "No demand order selected for shortage explanation."
+        (fun demandId _ctx -> task { return Ok(ActionExecutionOutcome.ExplainRequested(demandId, "Demand")) })
 
 let all: (ActionDefId * ActionHandler) list =
     [

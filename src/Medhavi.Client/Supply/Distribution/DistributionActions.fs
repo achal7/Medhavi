@@ -12,7 +12,7 @@ let createRecommendation: ActionHandler =
         task {
             let apis = ctx.Domain.Supply.ManageDistribution.ManageDistributionApis
             let reqRef =
-                match ctx.TargetKey with
+                match ActionHandler.trySingleTarget ctx with
                 | Some k -> k
                 | None -> $"DIST-REQ-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}"
 

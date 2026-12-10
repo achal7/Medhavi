@@ -49,7 +49,7 @@ let ingestOrder: ActionHandler =
 let validateLine: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some snapId ->
                 let api = ctx.Domain.Promise.UnderstandOrders.OrderBook
                 let req: ValidateOrderLineReq =
@@ -73,7 +73,7 @@ let validateLine: ActionHandler =
 let evaluateAtp: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some snapId ->
                 return Ok(ActionExecutionOutcome.ExplainRequested(snapId, "PromiseATP"))
             | None -> return Error "No order snapshot selected for ATP evaluation."
@@ -82,7 +82,7 @@ let evaluateAtp: ActionHandler =
 let cancelOrder: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some snapId ->
                 let api = ctx.Domain.Promise.UnderstandOrders.OrderBook
                 let req: CancelOrderLineReq =

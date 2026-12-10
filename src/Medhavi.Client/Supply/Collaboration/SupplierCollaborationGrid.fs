@@ -92,6 +92,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.TextType
             IsKey = true
             FormatString = None
+            Footer = None
         }
         {
             ColumnId = "LifecycleState"
@@ -111,6 +112,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.TextType
             IsKey = false
             FormatString = None
+            Footer = None
         }
         {
             ColumnId = "AuthoritativeHealthState"
@@ -130,6 +132,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.TextType
             IsKey = false
             FormatString = None
+            Footer = None
         }
         {
             ColumnId = "OverallConfidence"
@@ -149,6 +152,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.TextType
             IsKey = false
             FormatString = None
+            Footer = None
         }
         {
             ColumnId = "OnTimeDeliveryRate"
@@ -168,6 +172,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.NumberType
             IsKey = false
             FormatString = Some "P1"
+            Footer = None
         }
         {
             ColumnId = "QuantityFulfillmentRate"
@@ -187,6 +192,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.NumberType
             IsKey = false
             FormatString = Some "P1"
+            Footer = None
         }
         {
             ColumnId = "AverageAcknowledgementDurationHours"
@@ -206,6 +212,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.NumberType
             IsKey = false
             FormatString = Some "N1"
+            Footer = None
         }
         {
             ColumnId = "AverageCommitmentDurationHours"
@@ -225,6 +232,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.NumberType
             IsKey = false
             FormatString = Some "N1"
+            Footer = None
         }
         {
             ColumnId = "ActiveRiskSignals"
@@ -244,6 +252,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.TextType
             IsKey = false
             FormatString = None
+            Footer = None
         }
         {
             ColumnId = "AssessmentTimestamp"
@@ -263,6 +272,7 @@ let columns: SchemaColumnDefinition list =
             CellType = CellType.DateTimeType
             IsKey = false
             FormatString = Some "yyyy-MM-dd HH:mm"
+            Footer = None
         }
     ]
 

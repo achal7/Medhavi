@@ -8,43 +8,50 @@ open Medhavi.Client
 
 /// Authoritative Application Command Handlers for Demand Observations.
 let confirmObservation: ActionHandler =
-    fun ctx ->
-        task {
-            let api = ctx.Domain.Demand.UnderstandDemand.Observation.Commands
-            match ctx.TargetKey with
-            | Some obsId ->
-                let req: EvaluateObservationReq =
-                    {
-                        ObservationId = obsId
-                        EvaluationTime = DateTimeOffset.UtcNow
-                    }
+    ActionHandler.forEachTarget
+        "No demand observation selected to accept."
+        [ DemandObservationGrid.storeId; DataStoreId.literal "demo-demand-store" ]
+        (ActionHandler.defaultBatchSummary "demand observation" "accepted")
+        (fun obsId ctx ->
+            task {
+                let api = ctx.Domain.Demand.UnderstandDemand.Observation.Commands
 
-                match! api.Evaluate req with
+                match! api.Accept { ObservationId = obsId; Reason = "Pending.." } with
+                | Ok dto -> return Ok $"Demand observation '{dto.ObservationId}' accepted"
+                | Error err -> return Error err.Message
+            })
+
+let evaluateObservation: ActionHandler =
+    ActionHandler.forEachTarget
+        "No demand observation selected to evaluate."
+        [ DemandObservationGrid.storeId; DataStoreId.literal "demo-demand-store" ]
+        (ActionHandler.defaultBatchSummary "demand observation" "evaluated against acceptance policy")
+        (fun obsId ctx ->
+            task {
+                let api = ctx.Domain.Demand.UnderstandDemand.Observation.Commands
+
+                match!
+                    api.Evaluate
+                        { ObservationId = obsId
+                          EvaluationTime = DateTimeOffset.UtcNow }
+                with
                 | Ok dto ->
                     return
-                        Ok(
-                            ActionExecutionOutcome.Completed(
-                                $"Demand observation '{dto.ObservationId}' evaluated against acceptance policy (Lifecycle: {dto.LifecycleState}).",
-                                [ DemandObservationGrid.storeId; DataStoreId.literal "demo-demand-store" ]
-                            )
-                        )
+                        Ok
+                            $"Demand observation '{dto.ObservationId}' evaluated against acceptance policy (Lifecycle: {dto.LifecycleState})."
                 | Error err -> return Error err.Message
-            | None -> return Error "No demand observation selected to confirm."
-        }
+            })
 
 let dismissNoise: ActionHandler =
-    fun ctx ->
-        task {
-            let api = ctx.Domain.Demand.UnderstandDemand.Observation.Commands
-            match ctx.TargetKey with
-            | Some obsId ->
-                let req: EvaluateObservationReq =
-                    {
-                        ObservationId = obsId
-                        EvaluationTime = DateTimeOffset.UtcNow
-                    }
+    ActionHandler.forEachTarget
+        "No demand observation selected to dismiss."
+        [ DemandObservationGrid.storeId ]
+        (ActionHandler.defaultBatchSummary "demand observation" "evaluated for noise dismissal")
+        (fun obsId ctx ->
+            task {
+                let api = ctx.Domain.Demand.UnderstandDemand.Observation.Commands
 
-                match! api.Evaluate req with
+                match! api.Reject { ObservationId = obsId; Reason = "Pending..." } with
                 | Ok dto ->
                     let outcomeSummary =
                         match dto.LifecycleState.ToLowerInvariant() with
@@ -57,22 +64,20 @@ let dismissNoise: ActionHandler =
                         | state ->
                             $"Observation '{dto.ObservationId}' evaluated; backend lifecycle state is '{state}'."
 
-                    return Ok(ActionExecutionOutcome.Completed(outcomeSummary, [ DemandObservationGrid.storeId ]))
+                    return Ok outcomeSummary
                 | Error err -> return Error err.Message
-            | None -> return Error "No demand observation selected to dismiss."
-        }
+            })
 
 let classifyPattern: ActionHandler =
-    fun ctx ->
-        task {
-            match ctx.TargetKey with
-            | Some obsId -> return Ok(ActionExecutionOutcome.ExplainRequested(obsId, "DemandObservationPattern"))
-            | None -> return Error "No demand observation selected for pattern classification."
-        }
+    ActionHandler.forSingleTarget
+        "No demand observation selected for pattern classification."
+        (fun obsId _ctx ->
+            task { return Ok(ActionExecutionOutcome.ExplainRequested(obsId, "DemandObservationPattern")) })
 
 let all: (ActionDefId * ActionHandler) list =
     [
         DemandObservationGrid.DemandObservationActions.confirmObservation.Id, confirmObservation
         DemandObservationGrid.DemandObservationActions.dismissNoise.Id, dismissNoise
+        DemandObservationGrid.DemandObservationActions.evaluateObservation.Id, evaluateObservation
         DemandObservationGrid.DemandObservationActions.classifyPattern.Id, classifyPattern
     ]

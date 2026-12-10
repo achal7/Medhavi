@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveEvidence (ctx: ActionExecutionContext) : Task<DemandExceptionEvidenceDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.DetectDemandExceptions.Queries.GetById key
             return dtoOpt
@@ -38,7 +38,7 @@ let evaluateException: ActionHandler =
                         ctx.PlanningContext.ScopeId
                         |> Option.defaultValue "PS-GLOBAL-SUPPLY-CHAIN"
 
-                    let entityId = ctx.TargetKey |> Option.defaultValue "SKU-DRIVE-500GB"
+                    let entityId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
 
                     let exType =
                         match ctx.Payload with

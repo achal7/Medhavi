@@ -59,7 +59,10 @@ type Rz =
             ?icon: string,
             ?isBusy: bool,
             ?disabled: bool,
-            ?class': string
+            ?class': string,
+            ?size: ButtonSize,
+            ?variant: Variant,
+            ?tooltip: string
         ) : Node =
         comp<RadzenButton> {
             "Text" => text
@@ -68,6 +71,9 @@ type Rz =
             if icon.IsSome then "Icon" => icon.Value else attr.empty()
             if isBusy.IsSome then "IsBusy" => isBusy.Value else attr.empty()
             if disabled.IsSome then "Disabled" => disabled.Value else attr.empty()
+            if size.IsSome then "Size" => size.Value else attr.empty()
+            if variant.IsSome then "Variant" => variant.Value else attr.empty()
+            if tooltip.IsSome then attr.title tooltip.Value else attr.empty()
             if class'.IsSome then attr.``class`` class'.Value else attr.empty()
         }
 
@@ -90,7 +96,9 @@ type Rz =
             onClick: MouseEventArgs -> unit,
             ?tooltip: string,
             ?style: ButtonStyle,
-            ?disabled: bool
+            ?disabled: bool,
+            ?size: ButtonSize,
+            ?variant: Variant
         ) : Node =
         Rz.button(
             "",
@@ -98,8 +106,26 @@ type Rz =
             icon = icon,
             style = defaultArg style ButtonStyle.Light,
             class' = "rz-button-icon-only",
-            disabled = (disabled |> Option.defaultValue false)
+            disabled = (disabled |> Option.defaultValue false),
+            ?size = size,
+            ?variant = variant,
+            ?tooltip = tooltip
         )
+
+    /// Creates a Radzen badge pill or label.
+    static member badge
+        (
+            text: string,
+            ?style: BadgeStyle,
+            ?variant: Variant,
+            ?isPill: bool
+        ) : Node =
+        comp<RadzenBadge> {
+            "Text" => text
+            if style.IsSome then "BadgeStyle" => style.Value else attr.empty()
+            if variant.IsSome then "Variant" => variant.Value else attr.empty()
+            if isPill.IsSome then "IsPill" => isPill.Value else attr.empty()
+        }
 
     // =========================================================================
     // Section 2: Typography & Icons

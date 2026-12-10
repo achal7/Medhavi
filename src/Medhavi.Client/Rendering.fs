@@ -17,7 +17,7 @@ type ComponentEvent =
     | ConfigurationChangeRequested of ComponentConfiguration
     | SortChanged of SortCriterion option
     | FilterChanged of columnId: string * FilterCriterion option
-    | ActionRequested of actionId: ActionDefId * targetKey: string option * payload: ActionPayload
+    | ActionRequested of actionId: ActionDefId * targetKeys: string list * payload: ActionPayload
     | ParameterizedActionRequested of actionId: ActionDefId * targetKey: string option
     | RefreshRequested
 
@@ -29,6 +29,7 @@ type ComponentRenderContext =
       DataState: DataState
       Data: DataPayload
       Selection: string option
+      SelectedKeys: string list
       Culture: CultureInfo
       Density: Density }
 

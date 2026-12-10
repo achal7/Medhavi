@@ -931,24 +931,17 @@ let capacityWorkbenchView: ViewDefinition =
 let capacityStudioView: ViewDefinition =
     {
         Id = ViewDefId.literal "view-capacity-studio"
-        Name = "Capacity Planning Studio (Gantt)"
+        Name = "Capacity Planning Studio (Gantt & Operations)"
         Version = 1
         State =
             {
-                Title = "Capacity Planning Studio — Gantt & Envelopes"
+                Title = "Capacity Planning Studio — Gantt & Operations Workbench"
                 Components =
                     Map.ofList
                         [
                             (idCapacityStudio, compCapacityStudio)
-                            (idCapacity, compCapacity)
                         ]
-                Layout =
-                    LayoutDefinition.Split(
-                        SplitDirection.Vertical,
-                        LayoutDefinition.Single idCapacityStudio,
-                        LayoutDefinition.Single idCapacity,
-                        SplitRatio.literal 0.62m
-                    )
+                Layout = LayoutDefinition.Single idCapacityStudio
                 SharedContext = None
             }
         Metadata = defaultMetadata "Capacity Planning Studio" workbenchViewCategory "precision_manufacturing"

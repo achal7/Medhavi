@@ -482,7 +482,7 @@ module TraceabilityStudio =
                                 Rz.button("Rules", onClick = (fun _ -> setTab TraceDetailTab.RuleInspectorTab), style = (if activeTab = TraceDetailTab.RuleInspectorTab then ButtonStyle.Primary else ButtonStyle.Light), icon = "gavel")
                                 Rz.button("Raw", onClick = (fun _ -> setTab TraceDetailTab.RawDossierTab), style = (if activeTab = TraceDetailTab.RawDossierTab then ButtonStyle.Primary else ButtonStyle.Light), icon = "code")
 
-                                Rz.iconButton("file_download", onClick = (fun _ -> dispatch (ActionRequested(ActionDefId.literal "traceability.exportTrace", Some corrId, NoPayload))), tooltip = "Export Trace Log")
+                                Rz.iconButton("file_download", onClick = (fun _ -> dispatch (ActionRequested(ActionDefId.literal "traceability.exportTrace", [ corrId ], NoPayload))), tooltip = "Export Trace Log")
                             }
                         }
 

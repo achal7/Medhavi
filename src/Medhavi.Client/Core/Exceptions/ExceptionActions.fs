@@ -16,7 +16,7 @@ let acknowledgeException: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ExceptionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 let! dtoOpt = getExceptionDto ctx exceptionId
                 match dtoOpt with
@@ -49,7 +49,7 @@ let resolveException: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ExceptionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 let! dtoOpt = getExceptionDto ctx exceptionId
                 match dtoOpt with
@@ -80,7 +80,7 @@ let overrideRule: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ExceptionManagement.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 let! dtoOpt = getExceptionDto ctx exceptionId
                 match dtoOpt with
@@ -110,7 +110,7 @@ let overrideRule: ActionHandler =
 let evaluateException: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
                 return Ok(ActionExecutionOutcome.ExplainRequested(exceptionId, "Exception"))
             | None ->

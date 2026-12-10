@@ -11,7 +11,7 @@ let publishForecast: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Demand.ForecastDemand.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some pubId ->
                 let req: PublishForecastPublicationReq = { PublicationId = pubId }
 
@@ -32,7 +32,7 @@ let selectChampionModel: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Demand.ForecastDemand.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some pubId ->
                 let modelId =
                     match ctx.Payload with

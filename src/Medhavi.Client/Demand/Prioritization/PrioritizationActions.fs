@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveAssignment (ctx: ActionExecutionContext) : Task<PlanningPriorityDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.PrioritizeDemand.Queries.GetById key
             return dtoOpt
@@ -35,7 +35,7 @@ let prioritizeEntity: ActionHandler =
                             | _ -> "Item"
                         | _ -> "Item"
 
-                    let eId = ctx.TargetKey |> Option.defaultValue "SKU-DRIVE-500GB"
+                    let eId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
                     eType, eId
 
             let rev =
@@ -100,7 +100,7 @@ let overridePriority: ActionHandler =
                 match existingOpt with
                 | Some dto -> dto.EntityType, dto.EntityId
                 | None ->
-                    let eId = ctx.TargetKey |> Option.defaultValue "SKU-DRIVE-500GB"
+                    let eId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
                     "Item", eId
 
             let newPriority =

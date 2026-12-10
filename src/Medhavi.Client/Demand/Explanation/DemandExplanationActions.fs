@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveExplanation (ctx: ActionExecutionContext) : Task<DemandExplanationDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.ExplainDemand.Queries.GetById key
             return dtoOpt
@@ -40,7 +40,7 @@ let establishExplanation: ActionHandler =
                             | _ -> "ForecastPublication"
                         | _ -> "ForecastPublication"
 
-                    let aId = ctx.TargetKey |> Option.defaultValue "PUB-DEMAND-2026-M11"
+                    let aId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "PUB-DEMAND-2026-M11"
 
                     let whatIf =
                         match ctx.Payload with

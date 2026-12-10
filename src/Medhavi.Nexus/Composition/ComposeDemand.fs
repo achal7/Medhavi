@@ -86,7 +86,7 @@ let composeUnderstandDemand
         DemandUnderstanding.Policies.defaultCadencePolicy
         publishKnowledge
         demandPorts
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
 
 let composeSenseDemand
     (store: EnvelopeStoreOps)
@@ -152,7 +152,7 @@ let composeForecastDemand
         ForecastDemand.ForecastPublication.Policies.ForecastOverrideAuthorizationPolicy.defaultPolicy
         ForecastDemand.ForecastPublication.Policies.ForecastModelParametersPolicy.defaultPolicy
         demandPorts
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
 
 let composeSegmentDemand
     (store: EnvelopeStoreOps)
@@ -213,7 +213,7 @@ let composeClassifyDemand
         createQry
         ClassifyDemand.DemandBehaviorAssignment.Policies.ClassificationPolicy.defaultPolicy
         ClassifyDemand.DemandBehaviorAssignment.Policies.ClassificationOverridePolicy.defaultPolicy
-        "LOC-CENTRAL-WH"
+        "FrankfurtDC"
 
 let composePrioritizeDemand
     (store: EnvelopeStoreOps)
@@ -389,8 +389,8 @@ let composeModelDemandInterventions
         createQry
         ModelDemandInterventions.DemandInterventionImpact.Policies.InterventionModelingGovernancePolicy.defaultPolicy
         demandPorts
-        "SKU-DRIVE-500GB"
-        "LOC-CENTRAL-WH"
+        "Drive-1TB"
+        "FrankfurtDC"
 
 let compose
     (store: EnvelopeStoreOps)

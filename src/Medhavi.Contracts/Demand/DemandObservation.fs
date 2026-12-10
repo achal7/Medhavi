@@ -35,10 +35,19 @@ type EvaluateObservationReq =
     { ObservationId: string
       EvaluationTime: DateTimeOffset }
 
+type AcceptObservationReq =
+    { ObservationId: string
+      Reason: string }
+type RejectObservationReq =
+    { ObservationId: string
+      Reason: string }
+
 /// Public API for Demand Observation (SE-D-001)
 type DemandObservationApi =
     { Receive: ReceiveObservationReq -> Task<Result<DemandObservationDto, ApiError>>
-      Evaluate: EvaluateObservationReq -> Task<Result<DemandObservationDto, ApiError>> }
+      Evaluate: EvaluateObservationReq -> Task<Result<DemandObservationDto, ApiError>>
+      Accept: AcceptObservationReq -> Task<Result<DemandObservationDto, ApiError>>
+      Reject: RejectObservationReq -> Task<Result<DemandObservationDto, ApiError>> }
 
 /// Query service alias
 type DemandObservationQueries = QueryService<DemandObservationDto, string>

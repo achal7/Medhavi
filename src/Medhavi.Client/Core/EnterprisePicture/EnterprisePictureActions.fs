@@ -21,7 +21,7 @@ let private parseTargetKey (key: string) : string * int =
 
 let private resolveScopeId (ctx: ActionExecutionContext) (queries: EnterprisePictureQueries) : Task<string> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key when key.Contains("#") ->
             return (key.Split('#')).[0]
         | Some key when not (String.IsNullOrWhiteSpace key) && not (fst (Int32.TryParse key)) ->
@@ -43,7 +43,7 @@ let freezeBaseline: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.EnterprisePicture.Commands
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some key ->
                 let scopeId, versionNum = parseTargetKey key
 

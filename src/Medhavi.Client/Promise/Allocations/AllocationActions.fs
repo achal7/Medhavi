@@ -48,7 +48,7 @@ let initializePool: ActionHandler =
 let rebalance: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some poolId ->
                 let api = ctx.Domain.Promise.AllocateSupply.Allocation
                 let req: RebalancePoolsReq =
@@ -76,7 +76,7 @@ let rebalance: ActionHandler =
 let calculatePriority: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some poolId ->
                 let api = ctx.Domain.Promise.AllocateSupply.Allocation
                 let req: CalculateDynamicPriorityReq =

@@ -7,9 +7,11 @@ open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
+open Medhavi.SemanticModel
 open Medhavi.Contracts.Supply
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
+open Medhavi.Supply.ExplainSupplyDecisions.SupplyExplanation.Model
 
 type SupplyExplanationWorkflowDependencies =
     {
@@ -76,22 +78,21 @@ let createNotificationNodeWorkflow
     task {
         let processEnvelope (envelope: Envelope) : Task<unit> =
             task {
-                let parts = if envelope.AggregateId.Contains("#") then envelope.AggregateId.Split('#') else [| envelope.AggregateId; envelope.AggregateId |]
-                let explanationId = parts.[0]
-                let explainedId = if parts.Length > 1 then parts.[1] else parts.[0]
+                match Medhavi.Foundation.Codec.json<SupplyExplanationEvent>.Decode envelope.DataJson with
+                | Ok (SupplyExplanationRecorded exp) ->
+                    let notification: SupplyExplanationNotification =
+                        {
+                            ExplanationId = SupplyExplanationId.value exp.Id
+                            ExplainedArtifactType = exp.ExplainedArtifactType
+                            ExplainedArtifactId = exp.ExplainedArtifactId
+                            ExplainedArtifactVersion = exp.ExplainedArtifactVersion
+                            IsNegativeExplanation = exp.IsNegativeExplanation
+                            ExplanationConfidence = exp.Confidence.ConfidenceLevel.AsString
+                            PublishedAt = Timestamp.value exp.CompositionTimestamp
+                        }
 
-                let notification: SupplyExplanationNotification =
-                    {
-                        ExplanationId = explanationId
-                        ExplainedArtifactType = envelope.AggregateType
-                        ExplainedArtifactId = explainedId
-                        ExplainedArtifactVersion = envelope.OccurrenceNumber
-                        IsNegativeExplanation = false
-                        ExplanationConfidence = "Assessed"
-                        PublishedAt = envelope.CreatedUtc
-                    }
-
-                do! deps.DispatchNotification notification
+                    do! deps.DispatchNotification notification
+                | _ -> ()
             }
 
         let filter = [ ArsIdentifiers.EnterpriseEvents.supplyExplanationRecorded.Id ] |> EnvelopeFilter.EventTypes

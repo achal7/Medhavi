@@ -84,7 +84,7 @@ let composeUnderstandSupply
         UnderstandSupply.SupplyUnderstanding.Policies.CadencePolicy.defaultPolicy
         publishKnowledge
         ports
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
 
 let composePlanSupply
     (store: EnvelopeStoreOps)
@@ -117,7 +117,7 @@ let composePlanSupply
         PlanSupply.SupplyPlan.Policies.SupplyPlanPublicationCadencePolicy.defaultPolicy
         publishKnowledge
         ports
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
         "HORIZON-90D"
 
 let composeManageInventory
@@ -169,9 +169,9 @@ let composeManageInventory
         ManageInventory.InventoryHealth.Policies.InventoryHealthAssessmentPolicy.defaultPolicy
         publishKnowledge
         ports
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
         "P-2026-09"
-        "LOC-CENTRAL-WH"
+        "FrankfurtDC"
 
 let composeManageCapacity
     (store: EnvelopeStoreOps)
@@ -211,7 +211,7 @@ let composeManageCapacity
         publishKnowledge
         ports
         "WC-ASSEMBLY-LINE-01"
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
         "P-2026-09"
 
 let composeCollaborateWithSuppliers
@@ -264,8 +264,8 @@ let composeCollaborateWithSuppliers
         publishKnowledge
         ports
         "SUP-ACME-COMPONENTS"
-        "SKU-DRIVE-500GB"
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "Drive-1TB"
+        "GlobalSupplyChain"
         "P-2026-09"
 
 let composeProcureMaterials
@@ -311,9 +311,9 @@ let composeProcureMaterials
         ports
         "PR-REQ-001"
         "PP-PLAN-001"
-        "SKU-DRIVE-500GB"
-        "LOC-CENTRAL-WH"
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "Drive-1TB"
+        "FrankfurtDC"
+        "GlobalSupplyChain"
         "CYCLE-2026-W37"
         "AUTOMATED-APS"
 
@@ -350,7 +350,7 @@ let composeScheduleProduction
         ports
         "WC-ASSEMBLY-LINE-01"
         "P-2026-09"
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
 
 
 let composeManageDistribution
@@ -386,7 +386,7 @@ let composeManageDistribution
         ManageDistribution.DistributionPlan.Policies.defaultDistributionPlanPublicationPolicy
         publishKnowledge
         ports
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
         "CYCLE-2026-W37"
 
 let composeSenseSupplyChanges
@@ -478,7 +478,7 @@ let composeDetectSupplyExceptions
         DetectSupplyExceptions.SupplyExceptionAssessment.Policies.defaultPolicy
         publishKnowledge
         ports
-        "PS-GLOBAL-SUPPLY-CHAIN"
+        "GlobalSupplyChain"
 
 let composeExplainSupplyDecisions
     (store: EnvelopeStoreOps)

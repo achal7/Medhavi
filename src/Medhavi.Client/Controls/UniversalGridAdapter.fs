@@ -1,6 +1,7 @@
 namespace Medhavi.Client.Controls
 
 open System
+open Medhavi.Client.ViewComposition.Component
 open Medhavi.Client.ViewComposition.Schema
 open Medhavi.Client.ViewComposition.Data
 open DynamicGridColumn
@@ -83,6 +84,107 @@ module UniversalGridAdapter =
     /// Convert full schema using default column visibility
     let toDynamicColumns (schema: SchemaDefinition) : DynamicGridColumn.Definition array =
         toDynamicColumnsWithVisibility Set.empty schema
+
+    let private tryExtractRowDecimal (columnId: string) (row: UniversalRow) : decimal option =
+        row.Cells
+        |> Map.tryFind columnId
+        |> Option.bind(function
+            | NumberValue n -> Some n
+            | _ -> None)
+
+    let buildFooterDefinition
+        (culture: IFormatProvider)
+        (parameters: Map<string, ParameterValue>)
+        (rows: UniversalRow list)
+        (col: SchemaColumnDefinition)
+        : FooterDefinition option =
+        col.Footer
+        |> Option.map(fun cfg ->
+            let paramKey = $"FooterAgg:{col.ColumnId}"
+
+            let isHidden, activeAgg =
+                match parameters |> Map.tryFind paramKey with
+                | Some(StringValue "Hidden") -> true, None
+                | Some(StringValue rawKey) ->
+                    false, GridAggregation.tryParseAggregation cfg.Allowed cfg.Default rawKey
+                | _ -> false, Some cfg.Default
+
+            let effectiveFormat = cfg.FormatString |> Option.orElse col.FormatString
+            let numericValues = rows |> List.choose(tryExtractRowDecimal col.ColumnId)
+
+            let optionAggs =
+                if List.isEmpty cfg.Allowed then []
+                else (cfg.Default :: cfg.Allowed) |> List.distinct
+
+            let options: FooterOptionItem list =
+                optionAggs
+                |> List.map(fun agg ->
+                    let rawVal =
+                        GridAggregation.computeRawValue culture effectiveFormat agg rows.Length numericValues
+
+                    { Key = GridAggregation.aggregationKey agg
+                      Label = GridAggregation.aggregationLabel agg
+                      Icon = GridAggregation.aggregationIcon agg
+                      FormattedValue = rawVal
+                      IsActive = not isHidden && activeAgg = Some agg })
+
+            let displayText =
+                match isHidden, activeAgg with
+                | true, _ -> ""
+                | false, Some agg ->
+                    GridAggregation.computeRawValue culture effectiveFormat agg rows.Length numericValues
+                    |> GridAggregation.formatDisplayText agg
+                | false, None -> ""
+
+            let tooltip =
+                if isHidden then
+                    "Click to restore column summary"
+                elif List.isEmpty options then
+                    displayText
+                else
+                    $"{displayText} (click to change aggregation)"
+
+            { DisplayText = displayText
+              Tooltip = tooltip
+              IsHidden = isHidden
+              Aggregation = activeAgg
+              FormatString = effectiveFormat
+              Options = options })
+
+    /// Resolve effective visibility for a schema column from persisted Parameters
+    let resolveColumnVisibility (parameters: Map<string, ParameterValue>) (col: SchemaColumnDefinition) : bool =
+        if not col.UserConfigurable then
+            col.DefaultVisible
+        else
+            match parameters |> Map.tryFind "VisibleColumns" with
+            | Some(StringListValue visibleIds) -> List.contains col.ColumnId visibleIds
+            | _ -> col.DefaultVisible
+
+    /// Return ordered IDs of visible UserConfigurable columns for the column picker
+    let getVisibleConfigurableColumnIds (parameters: Map<string, ParameterValue>) (schema: SchemaDefinition) : string list =
+        schema.Columns
+        |> List.filter(fun c -> c.UserConfigurable && resolveColumnVisibility parameters c)
+        |> List.sortBy(fun c -> c.DefaultOrder)
+        |> List.map(fun c -> c.ColumnId)
+
+    /// Convert full schema with computed column footers and persisted visibility
+    let toDynamicColumnsWithFooters
+        (culture: IFormatProvider)
+        (parameters: Map<string, ParameterValue>)
+        (rows: UniversalRow list)
+        (schema: SchemaDefinition)
+        : DynamicGridColumn.Definition array =
+        schema.Columns
+        |> List.sortBy(fun c -> c.DefaultOrder)
+        |> List.map(fun c ->
+            let baseCol = schemaColumnToDynamicColumn c
+            let footer = buildFooterDefinition culture parameters rows c
+            let isVisible = resolveColumnVisibility parameters c
+
+            { baseCol with
+                Visible = isVisible
+                Footer = footer })
+        |> List.toArray
 
 module UniversalGridPipeline =
 

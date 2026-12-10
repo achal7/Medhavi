@@ -18,6 +18,40 @@ type CellType =
     | EnumType of string list
     | ReferenceType
 
+type FooterAggregation =
+    | Sum
+    | Average
+    | Min
+    | Max
+    | Count
+    | Label of string
+
+type ColumnFooterConfig =
+    { Default: FooterAggregation
+      Allowed: FooterAggregation list
+      FormatString: string option }
+
+module ColumnFooterConfig =
+    let create (defaultAgg: FooterAggregation) (allowed: FooterAggregation list) : ColumnFooterConfig =
+        { Default = defaultAgg
+          Allowed = allowed
+          FormatString = None }
+
+    let numericDefault (defaultAgg: FooterAggregation) : ColumnFooterConfig =
+        create defaultAgg [ Sum; Average; Min; Max; Count ]
+
+    let sum: ColumnFooterConfig = numericDefault Sum
+    let average: ColumnFooterConfig = numericDefault Average
+    let min: ColumnFooterConfig = numericDefault Min
+    let max: ColumnFooterConfig = numericDefault Max
+    let count: ColumnFooterConfig = create Count [ Count ]
+
+    let label (text: string) : ColumnFooterConfig =
+        create (Label text) []
+
+    let withFormat (formatString: string) (cfg: ColumnFooterConfig) : ColumnFooterConfig =
+        { cfg with FormatString = Some formatString }
+
 type SchemaColumnDefinition =
     { ColumnId: string
       PropertyName: string option
@@ -35,7 +69,8 @@ type SchemaColumnDefinition =
       Alignment: TextAlignment
       CellType: CellType
       IsKey: bool
-      FormatString: string option }
+      FormatString: string option
+      Footer: ColumnFooterConfig option }
 
 type SchemaDefinition =
     { Id: SchemaDefId
@@ -79,8 +114,15 @@ type SchemaValidationError =
     | NoKeyColumn
     | MultipleKeyColumns of columnIds: string list
     | KeyColumnMissingPropertyName of columnId: string
+    | InvalidFooterAggregation of columnId: string * cellType: CellType * aggregation: FooterAggregation
 
 module SchemaValidation =
+    let private isAggregationCompatible (cellType: CellType) (agg: FooterAggregation) : bool =
+        match agg, cellType with
+        | (Sum | Average | Min | Max), NumberType -> true
+        | (Sum | Average | Min | Max), _ -> false
+        | (Count | Label _), _ -> true
+
     let validate (schema: SchemaDefinition) : Validation<SchemaDefinition, SchemaValidationError> =
         let columns = schema.Columns
 
@@ -123,7 +165,18 @@ module SchemaValidation =
                 | Some _ -> []
             | _ -> [ MultipleKeyColumns(keyColumns |> List.map(fun c -> c.ColumnId)) ]
 
-        match emptyIdErrors @ duplicateIdErrors @ duplicateOrderErrors @ duplicatePropertyErrors @ keyErrors with
+        let footerErrors =
+            columns
+            |> List.collect(fun col ->
+                match col.Footer with
+                | None -> []
+                | Some footerCfg ->
+                    footerCfg.Default :: footerCfg.Allowed
+                    |> List.distinct
+                    |> List.filter(fun agg -> not(isAggregationCompatible col.CellType agg))
+                    |> List.map(fun agg -> InvalidFooterAggregation(col.ColumnId, col.CellType, agg)))
+
+        match emptyIdErrors @ duplicateIdErrors @ duplicateOrderErrors @ duplicatePropertyErrors @ keyErrors @ footerErrors with
         | [] -> Valid schema
         | errors -> Invalid errors
 

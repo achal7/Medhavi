@@ -7,8 +7,11 @@ open Medhavi.Common
 open Medhavi.Contracts.Supply
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
+open Medhavi.SemanticModel
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
+open Medhavi.Supply.ScheduleProduction.ProductionSchedule.Model
+open Medhavi.Supply.ScheduleProduction.PublishedProductionSchedule.Model
 
 type ScheduleProductionWorkflowDependencies =
     { Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
@@ -122,35 +125,34 @@ module Workflows =
                                 notif
                         ()
                     elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.productionSchedulePublished.Id then
-                        let parts = if envelope.AggregateId.Contains("#") then envelope.AggregateId.Split('#') else [| envelope.AggregateId; deps.DefaultPlanningPeriodId |]
-                        let scopeId = parts.[0]
-                        let periodId = if parts.Length > 1 then parts.[1] else deps.DefaultPlanningPeriodId
+                        match Medhavi.Foundation.Codec.json<PublishedProductionScheduleEvent>.Decode envelope.DataJson with
+                        | Ok (PublishedProductionScheduleEvent.ProductionSchedulePublished(baseline, _)) ->
+                            let notif: ProductionSchedulePublishedNotification =
+                                { BaselineId = envelope.AggregateId
+                                  PlanningScopeId = PlanningScopeId.value baseline.PlanningScopeId
+                                  PlanningPeriodId = PlanningPeriodId.value baseline.PlanningPeriodId
+                                  PublishedVersionNumber = baseline.VersionNumber
+                                  FeasibleResourceCount = baseline.Feasibility.FeasibleCount
+                                  ConditionallyFeasibleResourceCount = baseline.Feasibility.ConditionallyFeasibleCount
+                                  InfeasibleResourceCount = baseline.Feasibility.InfeasibleCount
+                                  AverageStabilityScore = baseline.Stability.AverageStabilityScore
+                                  HighVolatilityResources = baseline.Stability.HighVolatilityResources |> List.map PhysicalResourceId.value
+                                  ResourcesAtRiskOfDelay = baseline.Risks.ResourcesAtRiskOfDelay |> List.map PhysicalResourceId.value
+                                  MaterialsAtRiskOfUnavailability = baseline.Risks.MaterialsAtRiskOfUnavailability |> List.map PhysicalResourceId.value
+                                  BottleneckResources = baseline.Risks.BottleneckResources |> List.map PhysicalResourceId.value
+                                  OvertimeDependentSchedules = baseline.Risks.OvertimeDependentSchedules |> List.map PhysicalResourceId.value
+                                  DeliveryGuarantee = "At-least-once, per scope-period, batch" }
 
-                        let notif: ProductionSchedulePublishedNotification =
-                            { BaselineId = envelope.AggregateId
-                              PlanningScopeId = scopeId
-                              PlanningPeriodId = periodId
-                              PublishedVersionNumber = int envelope.OccurrenceNumber
-                              FeasibleResourceCount = 1
-                              ConditionallyFeasibleResourceCount = 0
-                              InfeasibleResourceCount = 0
-                              AverageStabilityScore = 1.0m
-                              HighVolatilityResources = []
-                              ResourcesAtRiskOfDelay = []
-                              MaterialsAtRiskOfUnavailability = []
-                              BottleneckResources = []
-                              OvertimeDependentSchedules = []
-                              DeliveryGuarantee = "At-least-once, per scope-period, batch" }
-
-                        let! _ =
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.productionSchedulePublished.Id
-                                ArsIdentifiers.Capabilities.scheduleProduction.Id
-                                "PublishedProductionSchedule"
-                                envelope.AggregateId
-                                notif
-                        ()
+                            let! _ =
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.productionSchedulePublished.Id
+                                    ArsIdentifiers.Capabilities.scheduleProduction.Id
+                                    "PublishedProductionSchedule"
+                                    envelope.AggregateId
+                                    notif
+                            ()
+                        | _ -> ()
                 }
 
             let filter =

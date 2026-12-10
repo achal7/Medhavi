@@ -11,7 +11,7 @@ open Medhavi.Client.Core.Traceability
 let inspectDossier: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some targetKey ->
                 let queryService = ctx.Domain.Core.Traceability.Queries
 

@@ -15,7 +15,7 @@ let reviseUnderstanding: ActionHandler =
             let api = ctx.Domain.Demand.UnderstandDemand.Understanding.Commands
 
             let scopeIdOpt =
-                ctx.TargetKey
+                ActionHandler.trySingleTarget ctx
                 |> Option.map(fun k -> if k.Contains("#") then k.Split('#').[0] else k)
                 |> Option.filter(not << String.IsNullOrWhiteSpace)
                 |> Option.orElse ctx.PlanningContext.ScopeId
@@ -29,7 +29,7 @@ let reviseUnderstanding: ActionHandler =
                 let! pictureVersion =
                     task {
                         let keyVersionOpt =
-                            match ctx.TargetKey with
+                            match ActionHandler.trySingleTarget ctx with
                             | Some key when key.Contains("#") ->
                                 match Int64.TryParse(key.Split('#').[1]) with
                                 | true, v -> Some v
@@ -76,7 +76,7 @@ let publishUnderstanding: ActionHandler =
             let api = ctx.Domain.Demand.UnderstandDemand.Understanding.Commands
 
             let scopeIdOpt =
-                ctx.TargetKey
+                ActionHandler.trySingleTarget ctx
                 |> Option.map(fun k -> if k.Contains("#") then k.Split('#').[0] else k)
                 |> Option.filter(not << String.IsNullOrWhiteSpace)
                 |> Option.orElse ctx.PlanningContext.ScopeId
@@ -106,7 +106,7 @@ let explainUnderstanding: ActionHandler =
     fun ctx ->
         task {
             let scopeIdOpt =
-                ctx.TargetKey
+                ActionHandler.trySingleTarget ctx
                 |> Option.map(fun k -> if k.Contains("#") then k.Split('#').[0] else k)
                 |> Option.filter(not << String.IsNullOrWhiteSpace)
                 |> Option.orElse ctx.PlanningContext.ScopeId

@@ -88,7 +88,7 @@ let publishPlan: ActionHandler =
 let explainDelay: ActionHandler =
     fun ctx ->
         task {
-            match ctx.TargetKey with
+            match ActionHandler.trySingleTarget ctx with
             | Some orderId ->
                 return Ok(ActionExecutionOutcome.ExplainRequested(orderId, "SupplyOrderFeasibility"))
             | None -> return Error "No planned order selected to explain."

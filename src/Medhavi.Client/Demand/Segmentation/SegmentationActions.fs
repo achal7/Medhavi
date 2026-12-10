@@ -10,7 +10,7 @@ open Medhavi.Client
 
 let private resolveAssignment (ctx: ActionExecutionContext) : Task<PlanningClassificationDto option> =
     task {
-        match ctx.TargetKey with
+        match ActionHandler.trySingleTarget ctx with
         | Some key ->
             let! dtoOpt = ctx.Domain.Demand.SegmentDemand.Queries.GetById key
             return dtoOpt
@@ -35,7 +35,7 @@ let classifyEntity: ActionHandler =
                             | _ -> "Item"
                         | _ -> "Item"
 
-                    let eId = ctx.TargetKey |> Option.defaultValue "SKU-DRIVE-500GB"
+                    let eId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
 
                     let cType =
                         match ctx.Payload with
@@ -85,7 +85,7 @@ let overrideClassification: ActionHandler =
                 match existingOpt with
                 | Some dto -> dto.EntityType, dto.EntityId, dto.ClassificationType
                 | None ->
-                    let eId = ctx.TargetKey |> Option.defaultValue "SKU-DRIVE-500GB"
+                    let eId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
                     "Item", eId, "ABC"
 
             let newClass =
