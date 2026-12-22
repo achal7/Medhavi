@@ -144,7 +144,7 @@ type Application() =
                         End = DateTimeOffset.Now.AddDays(30)
                     }
                 PlantId = None
-                ScopeId = Some "PS-GLOBAL-SUPPLY-CHAIN"
+                ScopeId = Some "GlobalSupplyChain"
             }
 
         let pctx = Services.PlanningContextService.create baselinePlanningContext

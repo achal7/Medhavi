@@ -27,8 +27,8 @@ let private liftValidation validationResult =
 let create
     (repo: Repository<PlanningPriorityAssignment, PlanningPriorityAssignmentId, PlanningPriorityEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (policy: PrioritizationPolicy)
-    (overridePolicy: PrioritizationOverridePolicy)
+    (getPolicy: unit -> Task<PrioritizationPolicy>)
+    (getOverridePolicy: unit -> Task<PrioritizationOverridePolicy>)
     (deps: EnvelopeStoreDependencies<PlanningPriorityEvent>)
     (ports: DemandPorts)
     : AggregateApi =
@@ -36,6 +36,7 @@ let create
     let prioritize (req: PrioritizePlanningEntityReq) : Task<Result<PlanningPriorityAssignment, ApplicationError>> =
         taskResult {
             let! cmd = liftValidation(ACL.toPrioritizeCmd req)
+            let! policy = protect(getPolicy ())
 
             // Attempt to enrich missing dimensions via ports
             let! effectiveCmd =
@@ -84,6 +85,7 @@ let create
         : Task<Result<PlanningPriorityAssignment, ApplicationError>> =
         taskResult {
             let! cmd = liftValidation(ACL.toOverrideCmd req)
+            let! overridePolicy = protect(getOverridePolicy ())
 
             let pipeline =
                 CommandPipeline.create

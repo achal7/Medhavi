@@ -42,3 +42,13 @@ let toCreateRecommendationCmd (req: CreateProcurementRecommendationReq) : Valida
     <*> reqDateV
     <*> reqQtyV
     <*> evalTimestampV
+
+/// Maps ProcurementRecommendationEvent to ARS event ID.
+/// NOTE: Separate EV-S-* IDs for RecommendationSuperseded/Archived are not yet registered in ArsIdentifiers.fs;
+/// they remain mapped to procurementRecommendationCreated.Id pending Supply specification amendment.
+let toArsEventId (evt: ProcurementRecommendationEvent) : string =
+    match evt with
+    | ProcurementRecommendationEvent.RecommendationCreated _
+    | ProcurementRecommendationEvent.RecommendationSuperseded _
+    | ProcurementRecommendationEvent.RecommendationArchived _ ->
+        Medhavi.Supply.ArsIdentifiers.EnterpriseEvents.procurementRecommendationCreated.Id

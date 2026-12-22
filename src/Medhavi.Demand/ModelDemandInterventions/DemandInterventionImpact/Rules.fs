@@ -38,8 +38,8 @@ let interventionReferenceValidity: Rule<InterventionImpactRuleInput> =
 /// Publication confidence threshold rule (DE-D-014 / PO-D-050)
 let publicationConfidenceThreshold: Rule<InterventionImpactRuleInput> =
     Rule.create
-        "BR-D-416"
-        "Lift confidence must meet the minimum publication threshold governed by PO-D-050"
+        ArsIdentifiers.Policies.interventionModelingGovernance.Id
+        ArsIdentifiers.Policies.interventionModelingGovernance.Explanation
         (fun input -> input.Impact.LiftConfidence >= input.Policy.PublicationConfidenceThreshold)
         (fun input ->
             let confStr = (input.Impact.LiftConfidence * 100.0m).ToString("N1") + "%"

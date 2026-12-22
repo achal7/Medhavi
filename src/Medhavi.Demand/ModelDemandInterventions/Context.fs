@@ -3,6 +3,7 @@ module Medhavi.Demand.ModelDemandInterventions.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -27,7 +28,7 @@ let create
     (deps: EnvelopeStoreDependencies<DemandInterventionImpactEvent>)
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<DemandInterventionImpactEvent, DemandInterventionImpactDto, DemandInterventionImpactId>)
-    (policy: InterventionModelingGovernancePolicy)
+    (getPolicy: unit -> Task<InterventionModelingGovernancePolicy>)
     (ports: DemandPorts)
     (defaultItemId: string)
     (defaultLocationId: string)
@@ -55,19 +56,20 @@ let create
             DemandInterventionImpact.Capabilities.create
                 repo
                 publishKnowledge
-                policy
+                getPolicy
                 deps
                 ports
 
         // 4. Instantiate parent capability API
-        let commands = Medhavi.Demand.ModelDemandInterventions.Capabilities.create aggregateApi deps.DispatchEnvelope
+        let commands = Medhavi.Demand.ModelDemandInterventions.Capabilities.create aggregateApi
 
         // 5. Wire workflow dependencies
         let workflowDeps: DemandInterventionWorkflowDependencies =
-            { Subscribe = deps.Subscribe
-              CapabilityApi = commands
-              DefaultItemId = defaultItemId
-              DefaultLocationId = defaultLocationId }
+            { ScenarioAdjustmentCodec = Medhavi.Foundation.Codec.json
+              ImpactEventCodec = Medhavi.Foundation.Codec.json
+              Subscribe = deps.Subscribe
+              DispatchEnvelope = deps.DispatchEnvelope
+              CapabilityApi = commands }
 
         let! assessSub: IDisposable =
             createDemandInterventionAssessmentWorkflow workflowDeps CancellationToken.None
@@ -81,11 +83,18 @@ let create
             |> TaskResult.mapError (fun err ->
                 Infrastructure(EventStore($"Failed to create demand intervention publish workflow: {err}")))
 
+        let! notifSub: IDisposable =
+            createDemandInterventionNotificationNodeWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError (fun err ->
+                Infrastructure(EventStore($"Failed to create demand intervention notification workflow: {err}")))
+
         // 6. Combine lifecycle disposables
         let dispose () =
             queryCtx.Dispose ()
             assessSub.Dispose ()
             pubSub.Dispose ()
+            notifSub.Dispose ()
 
         return
             { Commands = commands

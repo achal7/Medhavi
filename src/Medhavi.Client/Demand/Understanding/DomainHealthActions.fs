@@ -1,7 +1,6 @@
 module Medhavi.Client.Demand.Understanding.DomainHealthActions
 
 open System
-open System.Threading.Tasks
 open Medhavi.Contracts.Core
 open Medhavi.Contracts.Demand
 open Medhavi.Client.ViewComposition.Identity
@@ -23,10 +22,9 @@ let reviseUnderstanding: ActionHandler =
             match scopeIdOpt with
             | None ->
                 return
-                    Error
-                        "No planning scope selected or configured in PlanningContext to revise demand understanding."
+                    Error "No planning scope selected or configured in PlanningContext to revise demand understanding."
             | Some scopeId ->
-                let! pictureVersion =
+                let! pictureVersionRes =
                     task {
                         let keyVersionOpt =
                             match ActionHandler.trySingleTarget ctx with
@@ -37,37 +35,39 @@ let reviseUnderstanding: ActionHandler =
                             | _ -> None
 
                         match keyVersionOpt with
-                        | Some v -> return v
+                        | Some v -> return Ok v
                         | None ->
-                            let! picOpt = ctx.Domain.Core.EnterprisePicture.Queries.GetById scopeId
-
-                            match picOpt with
-                            | Some pic ->
+                            match! ctx.Domain.Core.EnterprisePicture.Queries.GetById scopeId with
+                            | Error err -> return Error err.Message
+                            | Ok(Some pic) ->
                                 match pic.CurrentPublishedVersion with
-                                | Some v -> return int64 v
+                                | Some v -> return Ok(int64 v)
                                 | None ->
                                     match pic.Versions |> List.tryLast with
-                                    | Some v -> return int64 v.VersionNumber
-                                    | None -> return 1L
-                            | None -> return 1L
+                                    | Some v -> return Ok(int64 v.VersionNumber)
+                                    | None -> return Ok 1L
+                            | Ok None -> return Ok 1L
                     }
 
-                let req: ReviseDemandUnderstandingReq =
-                    {
-                        PlanningScopeId = scopeId
-                        EvidencePictureVersion = pictureVersion
-                    }
+                match pictureVersionRes with
+                | Error msg -> return Error msg
+                | Ok pictureVersion ->
+                    let req: ReviseDemandUnderstandingReq =
+                        {
+                            PlanningScopeId = scopeId
+                            EvidencePictureVersion = pictureVersion
+                        }
 
-                match! api.Revise req with
-                | Ok dto ->
-                    return
-                        Ok(
-                            ActionExecutionOutcome.Completed(
-                                $"Demand understanding revised for scope '{dto.PlanningScopeId}' against picture baseline v{pictureVersion} (Understanding v{dto.VersionNumber}).",
-                                [ DomainHealthRadar.storeId ]
+                    match! api.Revise req with
+                    | Ok dto ->
+                        return
+                            Ok(
+                                ActionExecutionOutcome.Completed(
+                                    $"Demand understanding revised for scope '{dto.PlanningScopeId}' against picture baseline v{pictureVersion} (Understanding v{dto.VersionNumber}).",
+                                    [ DomainHealthRadar.storeId ]
+                                )
                             )
-                        )
-                | Error err -> return Error err.Message
+                    | Error err -> return Error err.Message
         }
 
 let publishUnderstanding: ActionHandler =
@@ -95,7 +95,14 @@ let publishUnderstanding: ActionHandler =
                         Ok(
                             ActionExecutionOutcome.Completed(
                                 $"Demand understanding published for scope '{dto.PlanningScopeId}' (v{dto.VersionNumber}).",
-                                [ DomainHealthRadar.storeId ]
+                                [
+                                    DomainHealthRadar.storeId
+                                    DataStoreId.literal "demand-sensing-store"
+                                    DataStoreId.literal "forecast-publication-store"
+                                    DataStoreId.literal "demand-segmentation-store"
+                                    DataStoreId.literal "demand-classification-store"
+                                    DataStoreId.literal "demand-prioritization-store"
+                                ]
                             )
                         )
                 | Error err -> return Error err.Message

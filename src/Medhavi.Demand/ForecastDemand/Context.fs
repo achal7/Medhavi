@@ -3,6 +3,7 @@ module Medhavi.Demand.ForecastDemand.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -27,11 +28,12 @@ let create
     (deps: EnvelopeStoreDependencies<ForecastPublicationEvent>)
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<ForecastPublicationEvent, ForecastPublicationDto, ForecastPublicationId>)
-    (modelGovernancePolicy: ForecastModelGovernancePolicy)
-    (unforecastablePolicy: UnforecastableSeriesPolicy)
-    (publicationGovernancePolicy: ForecastPublicationGovernancePolicy)
-    (overridePolicy: ForecastOverrideAuthorizationPolicy)
-    (modelParamsPolicy: ForecastModelParametersPolicy)
+    (getModelGovernancePolicy: unit -> Task<ForecastModelGovernancePolicy>)
+    (getUnforecastablePolicy: unit -> Task<UnforecastableSeriesPolicy>)
+    (getPublicationGovernancePolicy: unit -> Task<ForecastPublicationGovernancePolicy>)
+    (getOverridePolicy: unit -> Task<ForecastOverrideAuthorizationPolicy>)
+    (getModelParamsPolicy: unit -> Task<ForecastModelParametersPolicy>)
+    (demandQueries: DemandManagement.Projections.DemandQueries)
     (ports: DemandPorts)
     (defaultScopeId: string)
     : TaskResult<ForecastDemandContext, ApplicationError> =
@@ -62,21 +64,24 @@ let create
             ForecastPublication.Capabilities.create
                 repo
                 publishKnowledge
-                modelGovernancePolicy
-                unforecastablePolicy
-                publicationGovernancePolicy
-                overridePolicy
-                modelParamsPolicy
+                getModelGovernancePolicy
+                getUnforecastablePolicy
+                getPublicationGovernancePolicy
+                getOverridePolicy
+                getModelParamsPolicy
                 deps
+                demandQueries
                 ports
 
         // 4. Instantiate parent capability API
-        let commands = Capabilities.create aggregateApi deps.DispatchEnvelope
+        let commands = Capabilities.create aggregateApi
 
         // 5. Wire workflow dependencies
-        let workflowDeps: CriticalDemandForecastWorkflowDependencies =
-            { Codec = Medhavi.Foundation.Codec.json
+        let workflowDeps: ForecastDemandWorkflowDependencies =
+            { CriticalBehaviorCodec = Medhavi.Foundation.Codec.json
+              PublicationEventCodec = Medhavi.Foundation.Codec.json
               Subscribe = deps.Subscribe
+              DispatchEnvelope = deps.DispatchEnvelope
               ForecastApi = commands
               DefaultScopeId = defaultScopeId }
 
@@ -92,11 +97,18 @@ let create
             |> TaskResult.mapError (fun err ->
                 Infrastructure(EventStore($"Failed to create forecast auto-publish workflow: {err}")))
 
+        let! notifSub: IDisposable =
+            createForecastNotificationNodeWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError (fun err ->
+                Infrastructure(EventStore($"Failed to create forecast notification workflow: {err}")))
+
         // 6. Combine lifecycle disposables
         let dispose () =
             queryCtx.Dispose()
             critSub.Dispose()
             autoPubSub.Dispose()
+            notifSub.Dispose()
 
         return
             { Commands = commands

@@ -58,7 +58,7 @@ let toComposeCmd (req: ComposePictureVersionReq) : Validation<ComposePictureVers
     let validateInventoryReferences =
         req.InventoryReferences
         |> List.map(fun id ->
-            match InventoryIdentity.parse id with
+            match InventoryId.parse id with
             | Ok invId -> Valid invId
             | Error err -> Invalid [ DomainError.validation(sprintf "InventoryId: %A" err) ])
         |> sequence

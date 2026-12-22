@@ -34,9 +34,9 @@ let create
         taskResult {
             let! cmd: InitializeAllocationPoolCmd = liftValidation (ACL.toInitializeCmd req)
 
-            do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
+            do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+            do! requireEntityExistsOfTask ports.ItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExistsOfTask ports.LocationExists cmd.Location "Location" LocationId.value
 
             let decideFn = Behaviors.initialize govPolicy true true true
             let pipeline = CommandPipeline.create repo (fun (c: InitializeAllocationPoolCmd) -> c.PoolId) decideFn deps
@@ -67,10 +67,21 @@ let create
             let! itemExists = protect (ports.ItemExists cmd.Item)
             let! customerProfile = protect (ports.GetCustomerProfileFact cmd.CustomerId)
             let! itemCost = protect (ports.GetItemCostFact cmd.Item)
+            let! planningPriority = protect (ports.GetItemPlanningPriority cmd.Item)
 
             let customerTier = customerProfile |> Option.map (fun p -> p.CustomerTier) |> Option.defaultValue "Tier 3"
             let penaltyRate = customerProfile |> Option.map (fun p -> p.DailyPenaltyRatePct) |> Option.defaultValue 0.0m
             let standardCogs = itemCost |> Option.map (fun c -> c.StandardCogs) |> Option.defaultValue 0.0m
+            let itemCriticalityOpt =
+                planningPriority
+                |> Option.map (fun pp ->
+                    if pp.PriorityScore > 0m then pp.PriorityScore
+                    else
+                        match pp.PriorityTier.Trim().ToLowerInvariant() with
+                        | "critical" -> 100.0m
+                        | "high" -> 85.0m
+                        | "medium" -> 55.0m
+                        | _ -> 30.0m)
 
             let priorityResult =
                 Behaviors.calculatePriority
@@ -80,6 +91,7 @@ let create
                     customerTier
                     standardCogs
                     penaltyRate
+                    itemCriticalityOpt
                     cmd
 
             return! priorityResult |> Result.mapError ApplicationError.fromDomainError |> TaskResult.ofResult

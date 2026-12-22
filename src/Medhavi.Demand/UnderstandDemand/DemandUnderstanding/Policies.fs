@@ -15,7 +15,13 @@ type MaterialityPolicy =
       InterpretationCompletenessThreshold: decimal
       /// PO-D-011 — magnitude threshold (%) for Stable <-> Increasing/Declining continuity transitions.
       /// None = threshold not ratified in PO-D-011; BA-D-001 reports the condition NotApplicable.
-      ContinuityMagnitudeThresholdPercent: decimal option }
+      ContinuityMagnitudeThresholdPercent: decimal option
+      /// Trailing day window ending at the picture's demand horizon used to evaluate data completeness (governed default: 30).
+      HealthEvaluationWindowDays: int
+      /// Trailing completeness ratio below which Demand Health is classified Critical (governed default: 0.50).
+      CriticalCompletenessThreshold: decimal
+      /// Trailing completeness ratio below which Demand Health is classified AtRisk (governed default: 0.80).
+      AtRiskCompletenessThreshold: decimal }
 
 /// PO-D-012 — Demand Understanding Publication Cadence Policy.
 type CadencePolicy =
@@ -31,7 +37,10 @@ let defaultMaterialityPolicy: MaterialityPolicy =
     { PolicyId = "PO-D-011"
       Version = 1
       InterpretationCompletenessThreshold = 1.0m
-      ContinuityMagnitudeThresholdPercent = None }
+      ContinuityMagnitudeThresholdPercent = None
+      HealthEvaluationWindowDays = 30
+      CriticalCompletenessThreshold = 0.50m
+      AtRiskCompletenessThreshold = 0.80m }
 
 /// PO-D-012 — initial governed configuration.
 let defaultCadencePolicy: CadencePolicy =

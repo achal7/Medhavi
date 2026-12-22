@@ -21,10 +21,10 @@ let private buildDecisionTrace policyId policyVersion decisionId decisionOutcome
         decisionOutcome
         policyId
         policyVersion
-        [ "SE-D-010" ]
+        [ ArsIdentifiers.SemanticObjects.demandExplanation.Id ]
         (Some summary)
 
-/// AB-D-016: Establish Demand Explanation Decider (DE-D-014)
+/// AB-D-016: Establish Demand Explanation Decider (CA-D-009 deterministic; BA-D-012 / BR-D-124 / PO-D-047)
 let establishExplanation
     (policy: ExplanationGovernancePolicy)
     : Decide<DemandExplanation, EstablishExplanationCmd, DemandExplanationEvent> =
@@ -69,7 +69,7 @@ let establishExplanation
                 buildDecisionTrace
                     (Some policy.PolicyId)
                     (Some policy.Version)
-                    ArsIdentifiers.Decisions.approveDemandExplanation.Id
+                    ArsIdentifiers.Capabilities.explainDemand.Id
                     decision
                     state
                     events

@@ -8,7 +8,7 @@ open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
-open Medhavi.Contracts.Core
+open Medhavi.Contracts.SemanticModel
 open Medhavi.SemanticModel
 open Medhavi.Core
 open Model
@@ -18,8 +18,8 @@ open Medhavi.Core.ExceptionManagement.Workflows
 
 /// Public context exposing commands and queries
 type ExceptionManagementContext =
-    { Commands: Exception.ExceptionApi
-      Queries: QueryService<Exception.ExceptionDto, ExceptionId>
+    { Commands: ExceptionApi
+      Queries: QueryService<ExceptionDto, ExceptionId>
       Dispose: unit -> unit }
 
 /// Creates the complete context with all dependencies wired
@@ -27,7 +27,7 @@ let create
     (repo: Repository<CoreException, ExceptionId, ExceptionEvent>)
     (deps: EnvelopeStoreDependencies<ExceptionEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (createQueryService: CreateQueryService<ExceptionEvent, Exception.ExceptionDto, ExceptionId>)
+    (createQueryService: CreateQueryService<ExceptionEvent, ExceptionDto, ExceptionId>)
     (policy: ExceptionManagementPolicy)
     : TaskResult<ExceptionManagementContext, ApplicationError> =
     taskResult {
@@ -46,8 +46,8 @@ let create
               ArsIdentifiers.EnterpriseEvents.exceptionResolved.Id ]
             |> EnvelopeFilter.EventTypes
 
-        let! queryCtx:ProjectionContext<Exception.ExceptionDto, ExceptionId> =
-            createQueryService Projections.apply validEventTypes state "Exception"
+        let! queryCtx:ProjectionContext<ExceptionDto, ExceptionId> =
+            createQueryService apply validEventTypes state "Exception"
 
         // Helper to query current severity from projection
         let getCurrentSeverity (id: ExceptionId) : Task<VocabularyEntryId option> =

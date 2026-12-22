@@ -1,8 +1,7 @@
 module Medhavi.Client.Supply.Exceptions.SupplyExceptionActions
 
 open System
-open System.Threading.Tasks
-open Medhavi.Contracts.Core.Exception
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Contracts.Supply
 open Medhavi.Client.ViewComposition.Identity
 open Medhavi.Client.ActionExecution
@@ -24,9 +23,9 @@ let confirm: ActionHandler =
             | Some exceptionId ->
                 let api = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionApi
                 let queries = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionQueries
-                let! dtoOpt = queries.GetById exceptionId
-                match dtoOpt with
-                | Some dto ->
+                match! queries.GetById exceptionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: EvaluateSupplyExceptionReq =
                         { GovernedPolicyReference = dto.GovernedPolicyReference
                           ScopeEntityType = dto.ScopeEntityType
@@ -47,7 +46,7 @@ let confirm: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Supply exception '{exceptionId}' not found in query projection."
+                | Ok None -> return Error $"Supply exception '{exceptionId}' not found in query projection."
             | None -> return Error "No supply exception selected to confirm."
         }
 
@@ -58,9 +57,9 @@ let resolve: ActionHandler =
             | Some exceptionId ->
                 let api = ctx.Domain.Core.ExceptionManagement.Commands
                 let queries = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionQueries
-                let! dtoOpt = queries.GetById exceptionId
-                match dtoOpt with
-                | Some dto ->
+                match! queries.GetById exceptionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: ResolveExceptionReq =
                         { ConstraintReference = dto.GovernedPolicyReference
                           AffectedScopeType = dto.ScopeEntityType
@@ -81,7 +80,7 @@ let resolve: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Supply exception '{exceptionId}' not found in query projection."
+                | Ok None -> return Error $"Supply exception '{exceptionId}' not found in query projection."
             | None -> return Error "No supply exception selected to resolve."
         }
 
@@ -92,9 +91,9 @@ let escalate: ActionHandler =
             | Some exceptionId ->
                 let api = ctx.Domain.Core.ExceptionManagement.Commands
                 let queries = ctx.Domain.Supply.DetectSupplyExceptions.SupplyExceptionQueries
-                let! dtoOpt = queries.GetById exceptionId
-                match dtoOpt with
-                | Some dto ->
+                match! queries.GetById exceptionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: ExceptionEvidenceReq =
                         { ConstraintReference = dto.GovernedPolicyReference
                           Classification = dto.ExceptionType
@@ -119,7 +118,7 @@ let escalate: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Supply exception '{exceptionId}' not found in query projection."
+                | Ok None -> return Error $"Supply exception '{exceptionId}' not found in query projection."
             | None -> return Error "No supply exception selected to escalate."
         }
 

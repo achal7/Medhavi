@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -6,7 +6,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="BusinessNotifications.fs" />
+    <Compile Include="Notifications\Metadata.fs" />
+    <Compile Include="Notifications\MasterData.fs" />
+    <Compile Include="Notifications\Core.fs" />
+    <Compile Include="Notifications\Demand.fs" />
+    <Compile Include="Notifications\Supply.fs" />
+    <Compile Include="Notifications\Inventory.fs" />
+    <Compile Include="Notifications\Scenario.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -242,14 +242,14 @@
         "SSR-5001"
       ],
       "SupplyReferences": [
-        "SUP-PO-2001",
-        "SUP-WO-2002",
-        "SUP-TRF-2003"
+        "PO-CHIPS-801",
+        "WO-DRV-901",
+        "TRF-SHUTTLE-701"
       ],
       "InventoryReferences": [
-        "INV-DRV-001",
-        "INV-BAT-002",
-        "INV-PSU-003"
+        "INV-DRV-101",
+        "INV-BAT-201",
+        "INV-PSU-301"
       ],
       "CompositionTime": "2026-11-02T09:00:00Z",
       "Publish": true,

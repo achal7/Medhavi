@@ -3,18 +3,62 @@ module Medhavi.Core.ItemTransitionManagement.Capabilities
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Common.Validation
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
-open Medhavi.Contracts
-open Medhavi.Contracts.Core.ItemTransition
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Core
 open Medhavi.Core.ArsIdentifiers
 open Model
 open Policies
+
+let private hasActiveTransitionForItem
+    (repo: Repository<ItemTransition, TransitionId, ItemTransitionEvent>)
+    (itemId: ItemId)
+    : TaskResult<bool, ApplicationError> =
+    repo.GetAll()
+    |> TaskResult.ofTask
+    |> TaskResult.mapError(fun repoErr -> Infrastructure(Database $"%A{repoErr}"))
+    |> TaskResult.map(
+        List.exists(fun transition ->
+            transition.SupersededItem = itemId
+            && transition.LifecycleState = ItemTransitionLifecycleState.Active)
+    )
+
+let private requireItem
+    (getItem: GetItemById)
+    (itemId: ItemId)
+    : TaskResult<Medhavi.SemanticModel.Item, ApplicationError> =
+    getItem itemId
+    |> TaskResult.requireSome(DomainError.notFound("Item", ItemId.value itemId) |> ApplicationError.fromDomainError)
+
+let private loadRecognitionFacts
+    (getItem: GetItemById)
+    (hasActiveTransition: ItemId -> TaskResult<bool, ApplicationError>)
+    (intent: RecognizeItemTransitionIntent)
+    : TaskResult<ItemTransitionRecognitionFacts, ApplicationError> =
+    // Start all three independent TaskResults eagerly so they execute concurrently.
+    let supersededTr = requireItem getItem intent.SupersededItem
+    let supersedingTr = requireItem getItem intent.SupersedingItem
+    let hasActiveTr = hasActiveTransition intent.SupersededItem
+
+    let toFacts
+        (superseded: Medhavi.SemanticModel.Item)
+        (superseding: Medhavi.SemanticModel.Item)
+        (hasActive: bool)
+        : ItemTransitionRecognitionFacts =
+        {
+            SupersededItemState = superseded.LifecycleState
+            SupersedingItemState = superseding.LifecycleState
+            HasActiveTransitionForSupersededItem = hasActive
+        }
+
+    TaskResult.return' toFacts
+    |> fun f -> TaskResult.apply f supersededTr
+    |> fun f -> TaskResult.apply f supersedingTr
+    |> fun f -> TaskResult.apply f hasActiveTr
 
 /// Creates the public API for Item Transition Management.
 let create
@@ -22,100 +66,55 @@ let create
     (publishKnowledge: KnowledgeRepresentation)
     (policy: ItemTransitionPolicy)
     (deps: AggregateStages.EnvelopeStoreDependencies<ItemTransitionEvent>)
-    (getItemState: ItemId -> Task<ReferenceLifecycleState option>)
-    (getActiveTransitionForItem: ItemId -> Task<ItemTransitionDto option>)
+    (getItem: GetItemById)
     : ItemTransitionApi =
 
     let decider = Behaviors.decide policy
     let pipeline = CommandPipeline.create repo ItemTransitionCmd.GetId decider deps
 
-    /// FIRST GATE: BR-C-014, BR-C-015, BR-C-016.
-    /// Validates item states and conflicting transitions before pipeline execution.
-    let validateRecognitionPreConditions (cmd: RecognizeItemTransitionCmd) : Task<Result<unit, ApiError>> =
-        task {
-            let! supersededState = getItemState cmd.SupersededItem
-            let! supersedingState = getItemState cmd.SupersedingItem
-            let! existingTransition = getActiveTransitionForItem cmd.SupersededItem
+    {
+        Recognize =
+            fun req ->
+                taskResult {
+                    let! intent = ACL.toRecognizeIntent req |> CommandCapabilities.liftValidation
+                    let! facts = loadRecognitionFacts getItem (hasActiveTransitionForItem repo) intent
+                    let cmd = ItemTransitionCmd.Recognize { Intent = intent; Facts = facts }
 
-            match supersededState with
-            | None -> return Error(ApiError.notFound "Item" (ItemId.value cmd.SupersededItem))
-            | Some ReferenceLifecycleState.Retired ->
-                return Error(ApiError.businessRule $"{Rules.supersededItemValidity.Id}: Superseded Item is Retired")
-            | Some _ ->
-                match supersedingState with
-                | None -> return Error(ApiError.notFound "Item" (ItemId.value cmd.SupersedingItem))
-                | Some ReferenceLifecycleState.Active ->
-                    match existingTransition with
-                    | Some _ ->
-                        return
-                            Error(
-                                ApiError.conflict
-                                    $"{Rules.singleActiveTransitionPerItem.Id}: Active transition already exists"
-                            )
-                    | None -> return Ok()
-                | Some _ ->
-                    return
-                        Error(
-                            ApiError.businessRule $"{Rules.supersedingItemValidity.Id}: Superseding Item must be Active"
-                        )
-        }
+                    return! CommandCapabilities.runPipeline pipeline publishKnowledge Projections.mapToDto cmd
+                }
+                |> TaskResult.mapError mapAppErrorToApiError
 
-    { Recognize =
-        fun req ->
-            task {
-                match ACL.toRecognizeCmd req with
-                | Invalid errs ->
-                    return
-                        Error(
-                            DomainError.combineValidationErrors errs
-                            |> ApplicationError.fromDomainError
-                            |> mapAppErrorToApiError
-                        )
-                | Valid cmd ->
-                    let! preConditionResult = validateRecognitionPreConditions cmd
+        Suspend =
+            let cmd = ACL.toSuspendCmd >> Validation.map ItemTransitionCmd.Suspend
 
-                    match preConditionResult with
-                    | Error apiErr -> return Error apiErr
-                    | Ok() ->
-                        return!
-                            CommandCapabilities.runCapability
-                                (fun c -> Valid(ItemTransitionCmd.Recognize c))
-                                pipeline
-                                publishKnowledge
-                                Projections.mapToDto
-                                mapAppErrorToApiError
-                                cmd
-            }
-      Suspend =
-        let cmd = ACL.toSuspendCmd >> Validation.map ItemTransitionCmd.Suspend
+            fun req ->
+                CommandCapabilities.runCapability
+                    cmd
+                    pipeline
+                    publishKnowledge
+                    Projections.mapToDto
+                    mapAppErrorToApiError
+                    req
+        Reinstate =
+            let cmd = ACL.toReinstateCmd >> Validation.map ItemTransitionCmd.Reinstate
 
-        fun req ->
-            CommandCapabilities.runCapability
-                cmd
-                pipeline
-                publishKnowledge
-                Projections.mapToDto
-                mapAppErrorToApiError
-                req
-      Reinstate =
-        let cmd = ACL.toReinstateCmd >> Validation.map ItemTransitionCmd.Reinstate
+            fun req ->
+                CommandCapabilities.runCapability
+                    cmd
+                    pipeline
+                    publishKnowledge
+                    Projections.mapToDto
+                    mapAppErrorToApiError
+                    req
+        Retire =
+            let cmd = ACL.toRetireCmd >> Validation.map ItemTransitionCmd.Retire
 
-        fun req ->
-            CommandCapabilities.runCapability
-                cmd
-                pipeline
-                publishKnowledge
-                Projections.mapToDto
-                mapAppErrorToApiError
-                req
-      Retire =
-        let cmd = ACL.toRetireCmd >> Validation.map ItemTransitionCmd.Retire
-
-        fun req ->
-            CommandCapabilities.runCapability
-                cmd
-                pipeline
-                publishKnowledge
-                Projections.mapToDto
-                mapAppErrorToApiError
-                req }
+            fun req ->
+                CommandCapabilities.runCapability
+                    cmd
+                    pipeline
+                    publishKnowledge
+                    Projections.mapToDto
+                    mapAppErrorToApiError
+                    req
+    }

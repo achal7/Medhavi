@@ -376,6 +376,15 @@ type GetQualityEvidencePort = PlanningScopeId -> Task<QualityEvidenceFact option
 type GetOperationalEvidencePort = PlanningScopeId -> Task<OperationalPositionEvidenceFact list>
 type GetActiveExceptionsForScopePort = PlanningScopeId -> Task<ActiveExceptionFact list>
 
+// ---------- Cross-Domain Trigger Provenance Port (BR-S-022) ----------
+
+type PlanTriggerVersionsFact =
+    { SupplyUnderstandingVersion: int option
+      ForecastPublicationVersion: int option
+      EnterprisePictureVersion: int64 option }
+
+type GetPlanTriggerVersionsPort = PlanningScopeId -> Task<PlanTriggerVersionsFact>
+
 /// Clean Supply Domain Query Ports (Zero Notification Ports; all events dispatched via Envelope Store)
 type SupplyPorts =
     { ItemExists: ItemExistsPort
@@ -389,6 +398,7 @@ type SupplyPorts =
       GetPictureSupplyFacts: GetPictureSupplyFactsPort
       GetSupplyChangeAssessments: GetSupplyChangeAssessmentsPort
       GetDemandForecast: GetDemandForecastPort
+      GetPlanTriggerVersions: GetPlanTriggerVersionsPort
       GetBomComponents: GetBomComponentsPort
       GetResourceCapacity: GetResourceCapacityPort
       GetSourcingAllocations: GetSourcingAllocationsPort

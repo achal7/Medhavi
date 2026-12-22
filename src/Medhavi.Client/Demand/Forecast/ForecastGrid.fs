@@ -17,6 +17,42 @@ open Medhavi.Client.Components.Shared
 /// Declarative metadata descriptors for Forecast Publication actions.
 module ForecastActions =
 
+    let initiateCycle: ActionDescriptor =
+        { Id = ActionDefId.literal "forecast_publication.initiate_cycle"
+          DisplayName = "Initiate Cycle"
+          Icon = "add_circle_outline"
+          Scope = GlobalScope
+          ExecutionMode = Parameterized("forecast-initiate-cycle-form", "Initiate Forecast Cycle")
+          RequiredRoles = [ "Planner"; "DemandAnalyst" ]
+          IsPrimary = false }
+
+    let selectChampionModel: ActionDescriptor =
+        { Id = ActionDefId.literal "forecast_publication.select_champion"
+          DisplayName = "Select Champion Model"
+          Icon = "model_training"
+          Scope = SingleEntityScope
+          ExecutionMode = Parameterized("forecast-select-champion-form", "Select Champion Forecast Model")
+          RequiredRoles = [ "Planner"; "DemandAnalyst" ]
+          IsPrimary = false }
+
+    let produceProjection: ActionDescriptor =
+        { Id = ActionDefId.literal "forecast_publication.produce_projection"
+          DisplayName = "Produce Projection"
+          Icon = "timeline"
+          Scope = SingleEntityScope
+          ExecutionMode = Direct
+          RequiredRoles = [ "Planner"; "DemandAnalyst" ]
+          IsPrimary = false }
+
+    let applyOverride: ActionDescriptor =
+        { Id = ActionDefId.literal "forecast_publication.apply_override"
+          DisplayName = "Apply Override"
+          Icon = "edit"
+          Scope = SingleEntityScope
+          ExecutionMode = Parameterized("forecast-apply-override-form", "Apply Planner Forecast Override")
+          RequiredRoles = [ "Planner"; "LeadPlanner" ]
+          IsPrimary = false }
+
     let publishForecast: ActionDescriptor =
         { Id = ActionDefId.literal "forecast_publication.publish"
           DisplayName = "Publish Forecast"
@@ -26,16 +62,8 @@ module ForecastActions =
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = true }
 
-    let selectChampionModel: ActionDescriptor =
-        { Id = ActionDefId.literal "forecast_publication.select_champion"
-          DisplayName = "Select Champion Model"
-          Icon = "model_training"
-          Scope = SingleEntityScope
-          ExecutionMode = Direct
-          RequiredRoles = [ "Planner"; "DemandAnalyst" ]
-          IsPrimary = false }
-
-    let all: ActionDescriptor list = [ publishForecast; selectChampionModel ]
+    let all: ActionDescriptor list =
+        [ publishForecast; initiateCycle; produceProjection; applyOverride; selectChampionModel ]
 
 let schemaId = SchemaDefId.literal "forecast-publication-schema"
 let storeId = DataStoreId.literal "forecast-publication-store"

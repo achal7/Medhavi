@@ -10,7 +10,9 @@ open Radzen
 open Radzen.Blazor
 open Medhavi.Client
 open Medhavi.Client.Controls
+open Medhavi.Contracts
 open Medhavi.Contracts.Client
+open Medhavi.Contracts.Demand
 open Medhavi.Client.Components
 open Medhavi.Client.Core.Demand
 open Medhavi.Client.Supply.Capacity
@@ -43,6 +45,16 @@ type SaveViewModalState =
         IsSaveAs: bool
     }
 
+type ActionParameterModalState =
+    {
+        Form: ActionFormSpec
+        ViewComponentId: ViewComponentId
+        ActionId: ActionDefId
+        TargetKeys: string list
+        Values: Map<string, ParameterValue>
+        ErrorMessage: string option
+    }
+
 type Model =
     {
         ApplicationBar: ApplicationBar.Model
@@ -52,7 +64,9 @@ type Model =
         CommandPalette: CommandPalette.Model
         SavedViews: ViewDefinition list
         SaveViewModal: SaveViewModalState option
+        ActionParameterModal: ActionParameterModalState option
         SettingsModal: SettingsDialog.Model option
+        DemandPoliciesModal: DemandPoliciesDialog.Model option
         Appearance: AppearancePreferences
         Cultural: CulturalPreferences
         Planning: PlanningContext
@@ -91,8 +105,18 @@ type Msg =
     | OpenSettingsModal
     | CloseSettingsModal
     | SettingsDialogMsg of SettingsDialog.Msg
+    | OpenDemandPoliciesModal
+    | DemandPolicyCatalogLoaded of DemandPolicyCatalogDto
+    | DemandPolicyCatalogLoadFailed of string
+    | DemandPolicyActionCompleted of policyId: string * Result<DemandPolicyCatalogDto, ApiError>
+    | DemandPoliciesDialogMsg of DemandPoliciesDialog.Msg
 
     | ToggleCommandPalette
+
+    | UpdateActionParameterValue of key: string * value: ParameterValue
+    | ClearActionParameterValue of key: string
+    | SubmitActionParameterModal
+    | CloseActionParameterModal
 
     | ActionExecutionCompleted of Result<ActionExecutionOutcome, string>
 
@@ -136,7 +160,7 @@ let private pushBreadcrumb
 
 let init ctx : Model * Cmd<Msg> =
     let planning = ctx.PlanningContextService.Get()
-    let initialViews = ViewCatalog.defaultViews
+    let initialViews = ViewCatalog.allViews
 
     let applicationBarModel, applicationBarCmd = ApplicationBar.init planning
     let navigationModel, navigationCmd = NavigationBar.init ctx.ComponentRegistry initialViews
@@ -157,7 +181,9 @@ let init ctx : Model * Cmd<Msg> =
         CommandPalette = commandPaletteModel
         SavedViews = initialViews
         SaveViewModal = None
+        ActionParameterModal = None
         SettingsModal = None
+        DemandPoliciesModal = None
         Appearance = Formatting.defaultAppearancePreferences
         Cultural = Formatting.defaultCulturalPreferences
         Planning = planning
@@ -195,6 +221,7 @@ let private handleApplicationBarOutput
     | ApplicationBar.Output.HorizonChanged hz -> model, Cmd.ofMsg(SetHorizon hz), None
     | ApplicationBar.Output.PlantChanged pl -> model, Cmd.ofMsg(SetPlant pl), None
     | ApplicationBar.Output.OpenCommandPalette -> model, Cmd.ofMsg ToggleCommandPalette, None
+    | ApplicationBar.Output.DemandPoliciesRequested -> model, Cmd.ofMsg OpenDemandPoliciesModal, None
     | ApplicationBar.Output.SettingsRequested -> model, Cmd.ofMsg OpenSettingsModal, None
     | ApplicationBar.Output.AboutRequested ->
         let req =
@@ -252,21 +279,55 @@ let private executeComponentAction
         }
 
     if ActionRegistry.contains actionId ctx.ActionRegistry then
-        let actionCtx: ActionExecutionContext =
-            {
-                DomainServices = ctx.Domain
-                OriginComponentId = viewComponentId
-                TargetKeys = targetKeys
-                Payload = payload
-                PlanningContext = model.Planning
-            }
+        let promptFormOpt =
+            match payload with
+            | NoPayload ->
+                ComponentCatalog.tryFindAction actionId
+                |> Option.bind(fun desc ->
+                    match desc.ExecutionMode with
+                    | Parameterized(schemaId, _) ->
+                        ActionParameterSchemas.tryFindForm schemaId targetKeys model.Planning.ScopeId
+                    | _ -> None)
+            | _ -> None
 
-        let executeTask () = ActionRouter.execute ctx.ActionRegistry actionCtx actionId
+        match promptFormOpt with
+        | Some formSpec ->
+            let initialValues =
+                formSpec.Fields
+                |> List.choose(fun f -> f.InitialValue |> Option.map(fun v -> f.Key, v))
+                |> Map.ofList
 
-        updatedModel,
-        Cmd.OfTask.either executeTask () ActionExecutionCompleted (fun ex ->
-            ActionExecutionCompleted(Error ex.Message)),
-        None
+            let modalState: ActionParameterModalState =
+                {
+                    Form = formSpec
+                    ViewComponentId = viewComponentId
+                    ActionId = actionId
+                    TargetKeys = targetKeys
+                    Values = initialValues
+                    ErrorMessage = None
+                }
+
+            { updatedModel with
+                ActionParameterModal = Some modalState
+            },
+            Cmd.none,
+            None
+        | None ->
+            let actionCtx: ActionExecutionContext =
+                {
+                    DomainServices = ctx.Domain
+                    OriginComponentId = viewComponentId
+                    TargetKeys = targetKeys
+                    Payload = payload
+                    PlanningContext = model.Planning
+                }
+
+            let executeTask () = ActionRouter.execute ctx.ActionRegistry actionCtx actionId
+
+            updatedModel,
+            Cmd.OfTask.either executeTask () ActionExecutionCompleted (fun ex ->
+                ActionExecutionCompleted(Error ex.Message)),
+            None
     else
         let primaryTargetOpt = List.tryHead targetKeys
 
@@ -830,6 +891,116 @@ let rec update (ctx: ApplicationContext) (msg: Msg) (model: Model) : Model * Cmd
                 None
         | None -> model, Cmd.none, None
 
+    | OpenDemandPoliciesModal ->
+        match ctx.DomainServices with
+        | Some ds ->
+            let loadCmd =
+                Cmd.OfTask.either
+                    ds.Demand.Policies.GetCatalog
+                    ()
+                    DemandPolicyCatalogLoaded
+                    (fun ex -> DemandPolicyCatalogLoadFailed ex.Message)
+
+            model, loadCmd, None
+        | None ->
+            let notify =
+                Services.NotificationRequest.Create(
+                    "Demand Policies Unavailable",
+                    "DomainServices is not initialized.",
+                    Services.NotificationType.Error'
+                )
+
+            model, Cmd.none, Some(Output.Notify notify)
+
+    | DemandPolicyCatalogLoaded catalog ->
+        { model with
+            DemandPoliciesModal = Some(DemandPoliciesDialog.init catalog) },
+        Cmd.none,
+        None
+
+    | DemandPolicyCatalogLoadFailed errMsg ->
+        let notify =
+            Services.NotificationRequest.Create(
+                "Failed to Load Demand Policies",
+                errMsg,
+                Services.NotificationType.Error'
+            )
+
+        model, Cmd.none, Some(Output.Notify notify)
+
+    | DemandPolicyActionCompleted(policyId, result) ->
+        let modalUpdated, notifyOpt =
+            match model.DemandPoliciesModal, result with
+            | Some pModel, Ok updatedCatalog ->
+                let nextModel, _ =
+                    DemandPoliciesDialog.update
+                        (DemandPoliciesDialog.Msg.PolicySaveSucceeded(
+                            policyId,
+                            updatedCatalog,
+                            $"{policyId} saved, activated, and persisted to DemandPolicies.json."
+                        ))
+                        pModel
+
+                let notify =
+                    Services.NotificationRequest.Create(
+                        "Policy Activated",
+                        $"{policyId} updated and persisted.",
+                        Services.NotificationType.Success
+                    )
+
+                Some nextModel, Some(Output.Notify notify)
+            | Some pModel, Error err ->
+                let nextModel, _ =
+                    DemandPoliciesDialog.update
+                        (DemandPoliciesDialog.Msg.PolicySaveFailed(policyId, err.Message))
+                        pModel
+
+                Some nextModel, None
+            | None, _ -> None, None
+
+        { model with DemandPoliciesModal = modalUpdated }, Cmd.none, notifyOpt
+
+    | DemandPoliciesDialogMsg dMsg ->
+        match model.DemandPoliciesModal with
+        | Some pModel ->
+            let updatedModel, outputOpt = DemandPoliciesDialog.update dMsg pModel
+
+            match outputOpt with
+            | Some(DemandPoliciesDialog.Output.SavePolicy(policyId, req)) ->
+                match ctx.DomainServices with
+                | Some ds ->
+                    let cmd =
+                        Cmd.OfTask.either
+                            ds.Demand.Policies.SavePolicy
+                            req
+                            (fun res -> DemandPolicyActionCompleted(policyId, res))
+                            (fun ex -> DemandPolicyActionCompleted(policyId, Error(ApiError.infrastructureError ex.Message)))
+
+                    { model with DemandPoliciesModal = Some updatedModel }, cmd, None
+                | None ->
+                    model, Cmd.none, None
+
+            | Some(DemandPoliciesDialog.Output.ResetPolicy policyId) ->
+                match ctx.DomainServices with
+                | Some ds ->
+                    let cmd =
+                        Cmd.OfTask.either
+                            ds.Demand.Policies.ResetPolicy
+                            policyId
+                            (fun res -> DemandPolicyActionCompleted(policyId, res))
+                            (fun ex -> DemandPolicyActionCompleted(policyId, Error(ApiError.infrastructureError ex.Message)))
+
+                    { model with DemandPoliciesModal = Some updatedModel }, cmd, None
+                | None ->
+                    model, Cmd.none, None
+
+            | Some DemandPoliciesDialog.Output.CloseModal ->
+                { model with DemandPoliciesModal = None }, Cmd.none, None
+
+            | None ->
+                { model with DemandPoliciesModal = Some updatedModel }, Cmd.none, None
+        | None -> model, Cmd.none, None
+
     | ConfirmSaveViewModal ->
         match model.SaveViewModal, ViewSpace.activeTab model.ViewSpace with
         | Some modalState, Some tab ->
@@ -976,6 +1147,72 @@ let rec update (ctx: ApplicationContext) (msg: Msg) (model: Model) : Model * Cmd
         },
         Cmd.map CommandPaletteMsg childCmd,
         None
+
+    // ------------------------------------------------------------
+    // Action parameter modal handling
+    // ------------------------------------------------------------
+
+    | UpdateActionParameterValue(key, paramVal) ->
+        { model with
+            ActionParameterModal =
+                model.ActionParameterModal
+                |> Option.map(fun m ->
+                    { m with
+                        Values = Map.add key paramVal m.Values
+                        ErrorMessage = None
+                    })
+        },
+        Cmd.none,
+        None
+
+    | ClearActionParameterValue key ->
+        { model with
+            ActionParameterModal =
+                model.ActionParameterModal
+                |> Option.map(fun m ->
+                    { m with
+                        Values = Map.remove key m.Values
+                        ErrorMessage = None
+                    })
+        },
+        Cmd.none,
+        None
+
+    | CloseActionParameterModal -> { model with ActionParameterModal = None }, Cmd.none, None
+
+    | SubmitActionParameterModal ->
+        match model.ActionParameterModal with
+        | None -> model, Cmd.none, None
+        | Some modalState ->
+            let missingRequired =
+                modalState.Form.Fields
+                |> List.choose(fun f ->
+                    if not f.Required then
+                        None
+                    else
+                        match Map.tryFind f.Key modalState.Values with
+                        | None -> Some f.Label
+                        | Some(StringValue s) when String.IsNullOrWhiteSpace s -> Some f.Label
+                        | _ -> None)
+
+            if not(List.isEmpty missingRequired) then
+                let errMsg = "Required inputs missing: " + (String.concat ", " missingRequired)
+
+                { model with
+                    ActionParameterModal = Some { modalState with ErrorMessage = Some errMsg }
+                },
+                Cmd.none,
+                None
+            else
+                let clearedModel = { model with ActionParameterModal = None }
+
+                executeComponentAction
+                    ctx
+                    modalState.ViewComponentId
+                    modalState.ActionId
+                    modalState.TargetKeys
+                    (CustomParameters modalState.Values)
+                    clearedModel
 
     // ------------------------------------------------------------
     // Action execution outcome handling
@@ -1349,6 +1586,246 @@ let private renderSaveViewModal (modalState: SaveViewModalState) (dispatch: Msg 
         }
     }
 
+let private renderActionParameterModal (modalState: ActionParameterModalState) (dispatch: Msg -> unit) : Node =
+    let getStringVal key =
+        match Map.tryFind key modalState.Values with
+        | Some(StringValue s) -> s
+        | _ -> ""
+
+    div {
+        attr.style
+            """
+                position: fixed;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.55);
+                backdrop-filter: blur(4px);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                z-index: 100001;
+                """
+
+        div {
+            attr.style
+                """
+                    background: var(--rz-base-background-color);
+                    border: 1px solid var(--rz-border-color);
+                    border-radius: 12px;
+                    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+                    width: 480px;
+                    max-width: 92vw;
+                    max-height: 88vh;
+                    overflow-y: auto;
+                    padding: 1.5rem;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 1rem;
+                    """
+
+            div {
+                attr.style
+                    "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rz-border-color); padding-bottom: 0.75rem;"
+
+                div {
+                    attr.style "display: flex; align-items: center; gap: 0.5rem;"
+
+                    span {
+                        attr.``class`` "rzi"
+                        attr.style "font-size: 1.35rem; color: var(--rz-primary);"
+                        "tune"
+                    }
+
+                    span {
+                        attr.style "font-size: 16px; font-weight: 700; color: var(--rz-text-color);"
+                        modalState.Form.Title
+                    }
+                }
+
+                button {
+                    attr.``type`` "button"
+                    attr.style "border: none; background: transparent; color: var(--rz-text-secondary-color); font-size: 16px; cursor: pointer;"
+                    attr.callback "onclick" (fun (_: MouseEventArgs) -> dispatch CloseActionParameterModal)
+                    "✕"
+                }
+            }
+
+            if not(List.isEmpty modalState.TargetKeys) then
+                div {
+                    attr.style
+                        "font-size: 12px; color: var(--rz-text-secondary-color); background: rgba(0,0,0,0.03); padding: 0.45rem 0.65rem; border-radius: 6px; border: 1px solid var(--rz-border-color);"
+                    "Target(s): " + (String.concat ", " modalState.TargetKeys)
+                }
+            else
+                empty()
+
+            match modalState.ErrorMessage with
+            | Some err ->
+                div {
+                    attr.style
+                        "font-size: 12px; font-weight: 600; color: var(--rz-danger); background: var(--rz-danger-lighter); padding: 0.5rem 0.75rem; border-radius: 6px; border: 1px solid var(--rz-danger-light);"
+                    err
+                }
+            | None -> empty()
+
+            div {
+                attr.style "display: flex; flex-direction: column; gap: 0.85rem;"
+
+                forEach modalState.Form.Fields (fun field ->
+                    div {
+                        attr.style "display: flex; flex-direction: column; gap: 0.25rem;"
+
+                        if field.Kind <> FieldKind.BoolField then
+                            span {
+                                attr.style "font-size: 12px; font-weight: 600; color: var(--rz-text-secondary-color);"
+                                if field.Required then $"{field.Label} *" else field.Label
+                            }
+                        else
+                            empty()
+
+                        match field.Kind with
+                        | FieldKind.TextField ->
+                            comp<RadzenTextBox> {
+                                "Value" => getStringVal field.Key
+                                "Placeholder" => field.Placeholder
+                                "Style" => "width: 100%;"
+                                attr.callback "Change" (fun (v: string) ->
+                                    dispatch(UpdateActionParameterValue(field.Key, StringValue v)))
+                            }
+                        | FieldKind.TextAreaField ->
+                            textarea {
+                                attr.``class`` "rz-textarea"
+                                attr.style "width: 100%; min-height: 74px; padding: 0.5rem; box-sizing: border-box;"
+                                attr.placeholder field.Placeholder
+                                attr.value (getStringVal field.Key)
+                                on.change (fun e ->
+                                    dispatch(UpdateActionParameterValue(field.Key, StringValue(string e.Value))))
+                            }
+                        | FieldKind.DecimalField(minVal, step) ->
+                            let curStr =
+                                match Map.tryFind field.Key modalState.Values with
+                                | Some(DecimalValue d) -> d.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                | _ -> ""
+
+                            input {
+                                attr.``class`` "rz-inputtext"
+                                attr.``type`` "number"
+                                attr.style "width: 100%; padding: 0.45rem 0.65rem; box-sizing: border-box;"
+                                attr.min (minVal.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                attr.step (step.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                attr.placeholder field.Placeholder
+                                attr.value curStr
+                                on.change (fun e ->
+                                    let raw = string e.Value
+
+                                    if String.IsNullOrWhiteSpace raw then
+                                        dispatch(ClearActionParameterValue field.Key)
+                                    else
+                                        match Decimal.TryParse(raw, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture) with
+                                        | true, v -> dispatch(UpdateActionParameterValue(field.Key, DecimalValue v))
+                                        | false, _ -> ())
+                            }
+                        | FieldKind.IntField minVal ->
+                            let curStr =
+                                match Map.tryFind field.Key modalState.Values with
+                                | Some(IntValue i) -> string i
+                                | _ -> ""
+
+                            input {
+                                attr.``class`` "rz-inputtext"
+                                attr.``type`` "number"
+                                attr.style "width: 100%; padding: 0.45rem 0.65rem; box-sizing: border-box;"
+                                attr.min (string minVal)
+                                attr.step "1"
+                                attr.placeholder field.Placeholder
+                                attr.value curStr
+                                on.change (fun e ->
+                                    let raw = string e.Value
+
+                                    if String.IsNullOrWhiteSpace raw then
+                                        dispatch(ClearActionParameterValue field.Key)
+                                    else
+                                        match Int32.TryParse raw with
+                                        | true, v -> dispatch(UpdateActionParameterValue(field.Key, IntValue v))
+                                        | false, _ -> ())
+                            }
+                        | FieldKind.SelectField options ->
+                            comp<RadzenDropDown<string>> {
+                                "Data" => options
+                                "Value" => getStringVal field.Key
+                                "Style" => "width: 100%;"
+                                "PopupStyle" => "z-index: 100005;"
+                                attr.callback "Change" (fun (v: obj) ->
+                                    dispatch(UpdateActionParameterValue(field.Key, StringValue(string v))))
+                            }
+                        | FieldKind.DateTimeField ->
+                            let curDateStr =
+                                match Map.tryFind field.Key modalState.Values with
+                                | Some(DateTimeValue dt) -> dt.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                                | _ -> ""
+
+                            input {
+                                attr.``class`` "rz-inputtext"
+                                attr.``type`` "date"
+                                attr.style "width: 100%; padding: 0.45rem 0.65rem; box-sizing: border-box;"
+                                attr.value curDateStr
+                                on.change (fun e ->
+                                    let raw = string e.Value
+
+                                    match DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal) with
+                                    | true, dt -> dispatch(UpdateActionParameterValue(field.Key, DateTimeValue dt))
+                                    | false, _ -> ())
+                            }
+                        | FieldKind.BoolField ->
+                            let curBool =
+                                match Map.tryFind field.Key modalState.Values with
+                                | Some(BooleanValue b) -> b
+                                | _ -> false
+
+                            label {
+                                attr.style "display: flex; align-items: center; gap: 0.5rem; font-size: 13px; cursor: pointer;"
+
+                                input {
+                                    attr.``type`` "checkbox"
+                                    attr.``checked`` curBool
+                                    on.change (fun e ->
+                                        let nextBool =
+                                            match e.Value with
+                                            | :? bool as b -> b
+                                            | other ->
+                                                match Boolean.TryParse(string other) with
+                                                | true, parsed -> parsed
+                                                | false, _ -> not curBool
+
+                                        dispatch(UpdateActionParameterValue(field.Key, BooleanValue nextBool)))
+                                }
+
+                                span { field.Label }
+                            }
+                    })
+            }
+
+            div {
+                attr.style
+                    "display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem;"
+
+                comp<RadzenButton> {
+                    "Text" => "Cancel"
+                    "ButtonStyle" => ButtonStyle.Light
+                    "Size" => ButtonSize.Small
+                    attr.callback "Click" (fun (_: MouseEventArgs) -> dispatch CloseActionParameterModal)
+                }
+
+                comp<RadzenButton> {
+                    "Text" => modalState.Form.SubmitLabel
+                    "Icon" => "check"
+                    "ButtonStyle" => ButtonStyle.Primary
+                    "Size" => ButtonSize.Small
+                    attr.callback "Click" (fun (_: MouseEventArgs) -> dispatch SubmitActionParameterModal)
+                }
+            }
+        }
+    }
+
 let view (ctx: ApplicationContext) (model: Model) (dispatch: Msg -> unit) : Node =
     let dep =
         {
@@ -1388,8 +1865,16 @@ let view (ctx: ApplicationContext) (model: Model) (dispatch: Msg -> unit) : Node
         | Some modalState -> renderSaveViewModal modalState dispatch
         | None -> empty()
 
+        match model.ActionParameterModal with
+        | Some modalState -> renderActionParameterModal modalState dispatch
+        | None -> empty()
+
         match model.SettingsModal with
         | Some settingsModel -> SettingsDialog.view settingsModel (SettingsDialogMsg >> dispatch)
+        | None -> empty()
+
+        match model.DemandPoliciesModal with
+        | Some policyModel -> DemandPoliciesDialog.view policyModel (DemandPoliciesDialogMsg >> dispatch)
         | None -> empty()
     }
 

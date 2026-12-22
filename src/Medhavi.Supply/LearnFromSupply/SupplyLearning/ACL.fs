@@ -248,3 +248,14 @@ module ACL =
         <*> validateTemporalWindow
                 (Timestamp.ofUtc req.WindowStart)
                 (Timestamp.ofUtc req.WindowEnd)
+
+    /// Maps SupplyLearningEvent to ARS event ID.
+    /// NOTE: A separate EV-S-* ID for SupplyLearningSuperseded is not yet registered in ArsIdentifiers.fs;
+    /// it remains mapped to supplyLearningRecorded.Id pending Supply specification amendment.
+    let toArsEventId (evt: SupplyLearningEvent) : string =
+        match evt with
+        | SupplyLearningRecorded _
+        | SupplyLearningSuperseded _ ->
+            Medhavi.Supply.ArsIdentifiers.EnterpriseEvents.supplyLearningRecorded.Id
+        | SupplyLearningOutcomeRecorded _ ->
+            Medhavi.Supply.ArsIdentifiers.EnterpriseEvents.supplyLearningOutcomeRecorded.Id

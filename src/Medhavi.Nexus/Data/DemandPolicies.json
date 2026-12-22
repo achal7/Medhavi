@@ -1,0 +1,492 @@
+{
+  "DataAcceptance": {
+    "PolicyId": "PO-D-001",
+    "Title": "Demand Data Acceptance Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-001:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MaxDataLatencyMinutes": 60,
+          "MinSourceReliability": 0.90,
+          "DuplicateDetectionWindowHours": 24,
+          "CompletenessWeight": 0.40,
+          "TimelinessWeight": 0.30,
+          "SourceReliabilityWeight": 0.30,
+          "ConsistencyWeight": 0.00
+        }
+      }
+    ]
+  },
+  "Materiality": {
+    "PolicyId": "PO-D-011",
+    "Title": "Demand Understanding Materiality \u0026 Health Policy",
+    "ActiveVersion": 3,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-011:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "InterpretationCompletenessThreshold": 1.0,
+          "ContinuityMagnitudeThresholdPercent": null,
+          "HealthEvaluationWindowDays": 30,
+          "CriticalCompletenessThreshold": 0.50,
+          "AtRiskCompletenessThreshold": 0.80
+        }
+      },
+      {
+        "Version": 2,
+        "PolicyVersionLabel": "PO-D-011:v2.0",
+        "UpdatedAt": "2026-12-11T09:13:58.067721+00:00",
+        "ChangeNote": null,
+        "Policy": {
+          "Version": 2,
+          "InterpretationCompletenessThreshold": 1.0,
+          "ContinuityMagnitudeThresholdPercent": null,
+          "HealthEvaluationWindowDays": 7,
+          "CriticalCompletenessThreshold": 0.50,
+          "AtRiskCompletenessThreshold": 0.80
+        }
+      },
+      {
+        "Version": 3,
+        "PolicyVersionLabel": "PO-D-011:v3.0",
+        "UpdatedAt": "2026-12-11T09:26:09.0192505+00:00",
+        "ChangeNote": null,
+        "Policy": {
+          "Version": 3,
+          "InterpretationCompletenessThreshold": 1.0,
+          "ContinuityMagnitudeThresholdPercent": null,
+          "HealthEvaluationWindowDays": 7,
+          "CriticalCompletenessThreshold": 0.20,
+          "AtRiskCompletenessThreshold": 0.80
+        }
+      }
+    ]
+  },
+  "Cadence": {
+    "PolicyId": "PO-D-012",
+    "Title": "Demand Understanding Publication Cadence Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-012:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MaxPublicationIntervalHours": 24,
+          "StalenessWarningThresholdHours": 12
+        }
+      }
+    ]
+  },
+  "DemandSensing": {
+    "PolicyId": "PO-D-031",
+    "Title": "Demand Sensing Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-031:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "SignificantThreshold": 2.5,
+          "CriticalThreshold": 4.0,
+          "NoiseThreshold": 1.0,
+          "CorroborationMinimum": 2,
+          "HighPrioritySignificantThreshold": 2.0
+        }
+      }
+    ]
+  },
+  "ForecastRefreshTrigger": {
+    "PolicyId": "PO-D-032",
+    "Title": "Forecast Refresh Trigger Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-032:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "ForecastFreshnessThresholdHours": 4,
+          "MinExpectedAccuracyImprovementWape": 0.02
+        }
+      }
+    ]
+  },
+  "ForecastModelGovernance": {
+    "PolicyId": "PO-D-017",
+    "Title": "Forecast Model Governance Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-017:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MinWapeImprovementPercentage": 2.0,
+          "MinEvaluationPeriods": 6,
+          "AllowedChampionModels": [
+            "HoltWinters",
+            "CrostonSba",
+            "LinearTrend",
+            "SES",
+            "AutoSelect"
+          ]
+        }
+      }
+    ]
+  },
+  "UnforecastableSeries": {
+    "PolicyId": "PO-D-019",
+    "Title": "Unforecastable Series Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-019:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MinHistoricalPeriods": 4,
+          "MaxSparsityZeroPercentage": 80.0,
+          "DefaultFallbackMethod": "SimpleMovingAverage"
+        }
+      }
+    ]
+  },
+  "ForecastPublicationGovernance": {
+    "PolicyId": "PO-D-020",
+    "Title": "Forecast Publication Governance Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-020:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MinCompletenessPercentage": 95.0,
+          "MinOverallConfidenceIndex": 0.50
+        }
+      }
+    ]
+  },
+  "ForecastOverrideAuthorization": {
+    "PolicyId": "PO-D-022",
+    "Title": "Forecast Override Authorization Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-022:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MaxPlannerDeviationPercentage": 30.0,
+          "CriticalDeviationThresholdPercentage": 50.0,
+          "MinJustificationLength": 10
+        }
+      }
+    ]
+  },
+  "ForecastModelParameters": {
+    "PolicyId": "PO-D-023",
+    "Title": "Forecast Model Parameters Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-023:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "SesAlpha": 0.3,
+          "HoltWintersAlpha": 0.3,
+          "HoltWintersBeta": 0.1,
+          "HoltWintersGamma": 0.2,
+          "DefaultSeasonLength": 4,
+          "PredictionIntervalConfidence": 0.95,
+          "DefaultZScore": 1.96
+        }
+      }
+    ]
+  },
+  "Segmentation": {
+    "PolicyId": "PO-D-035",
+    "Title": "Planning Segmentation Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-035:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "AbcClassACutoff": 80.0,
+          "AbcClassBCutoff": 95.0,
+          "XyzClassXCutoff": 0.50,
+          "XyzClassYCutoff": 1.00,
+          "MinimumHistoryPeriods": 6
+        }
+      }
+    ]
+  },
+  "SegmentationOverride": {
+    "PolicyId": "PO-D-036",
+    "Title": "Segmentation Override Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-036:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "RequireJustification": true,
+          "MinimumJustificationLength": 10
+        }
+      }
+    ]
+  },
+  "Classification": {
+    "PolicyId": "PO-D-037",
+    "Title": "Demand Behavior Classification Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-037:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "IntermittentAdiThreshold": 1.34,
+          "LumpyCv2Threshold": 0.49,
+          "SeasonalAutocorrelationLag": 7,
+          "SeasonalAutocorrelationThreshold": 0.40,
+          "TrendPValueThreshold": 0.05,
+          "MinimumHistoryDataPoints": 12
+        }
+      }
+    ]
+  },
+  "ClassificationOverride": {
+    "PolicyId": "PO-D-038",
+    "Title": "Classification Override Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-038:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "AllowPlannerOverride": true,
+          "RequireJustification": true,
+          "AuditRetentionDays": 365
+        }
+      }
+    ]
+  },
+  "Prioritization": {
+    "PolicyId": "PO-D-039",
+    "Title": "Planning Prioritization Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-039:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "RevenueWeight": 0.30,
+          "StrategyWeight": 0.25,
+          "RiskWeight": 0.20,
+          "ContractualWeight": 0.25,
+          "CriticalThreshold": 80.0,
+          "HighThreshold": 60.0,
+          "MediumThreshold": 40.0,
+          "LowThreshold": 0.0,
+          "MaxRevenueBaseline": 20000000.0
+        }
+      }
+    ]
+  },
+  "PrioritizationOverride": {
+    "PolicyId": "PO-D-040",
+    "Title": "Prioritization Override Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-040:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "AllowPlannerOverride": true,
+          "RequireJustification": true,
+          "AuditRetentionDays": 365
+        }
+      }
+    ]
+  },
+  "ForecastMeasurement": {
+    "PolicyId": "PO-D-041",
+    "Title": "Forecast Measurement Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-041:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "WapeExcellentThreshold": 15.0,
+          "WapeGoodThreshold": 25.0,
+          "WapeWarningThreshold": 40.0,
+          "BiasExcellentThreshold": 5.0,
+          "BiasGoodThreshold": 10.0,
+          "BiasWarningThreshold": 20.0,
+          "AccuracyExcellentThreshold": 85.0,
+          "AccuracyGoodThreshold": 75.0,
+          "AccuracyWarningThreshold": 60.0,
+          "TrackingSignalLimit": 4.0,
+          "MinCompletenessThreshold": 80.0,
+          "MinEvaluationPeriodDays": 7.0
+        }
+      }
+    ]
+  },
+  "DemandExceptionEvidence": {
+    "PolicyId": "PO-D-044",
+    "Title": "Demand Exception Evidence Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-044:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "ForecastBiasCriticalThreshold": 25.0,
+          "ForecastBiasHighThreshold": 15.0,
+          "ForecastBiasMediumThreshold": 10.0,
+          "WapeCriticalThreshold": 50.0,
+          "WapeHighThreshold": 35.0,
+          "WapeMediumThreshold": 25.0,
+          "CompletenessCriticalThreshold": 50.0,
+          "CompletenessHighThreshold": 70.0,
+          "CompletenessMediumThreshold": 85.0,
+          "TrackingSignalCriticalLimit": 5.0,
+          "TrackingSignalHighLimit": 4.0,
+          "NegativeFvaCriticalThreshold": -15.0,
+          "NegativeFvaHighThreshold": -5.0,
+          "HysteresisRecoveryFactor": 0.80
+        }
+      }
+    ]
+  },
+  "ExplanationGovernance": {
+    "PolicyId": "PO-D-047",
+    "Title": "Explanation Governance Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-047:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MinimumCompletenessThreshold": 80.0,
+          "RequireStructuredReasoningGraph": true,
+          "RequireMultiLevelRenderings": true,
+          "RequireFactorWaterfall": true,
+          "RequireAiConsumableJsonLd": true,
+          "DefaultTemplateVersion": "v1.0"
+        }
+      }
+    ]
+  },
+  "LearningAnalysis": {
+    "PolicyId": "PO-D-048",
+    "Title": "Learning Analysis Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-048:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "MinRecurrencePeriods": 3,
+          "MinSampleSize": 12,
+          "PatternConfidenceHigh": 0.80,
+          "PatternConfidenceMedium": 0.60,
+          "InterventionConfidenceHigh": 0.75,
+          "InterventionConfidenceMedium": 0.50,
+          "StatisticalSignificanceThreshold": 0.05,
+          "TrendMinSlopeForDegradation": 0.10,
+          "MaxOverrideNegativeFvaRatio": 0.60,
+          "MinAccuracyLiftForClassification": 2.0,
+          "MaxRecurrentExceptionCount": 3
+        }
+      }
+    ]
+  },
+  "InterventionModelingGovernance": {
+    "PolicyId": "PO-D-050",
+    "Title": "Intervention Modeling Governance Policy",
+    "ActiveVersion": 1,
+    "Versions": [
+      {
+        "Version": 1,
+        "PolicyVersionLabel": "PO-D-050:v1.0",
+        "UpdatedAt": "2026-12-11T08:42:27.9431752+00:00",
+        "ChangeNote": "Initial governed baseline",
+        "Policy": {
+          "Version": 1,
+          "PublicationConfidenceThreshold": 0.70,
+          "MinHistoricalPeriodsForElasticity": 12,
+          "ModelingApproachPreferenceOrder": [
+            "HistoricalElasticity",
+            "AnalogBased",
+            "ExpertJudgment"
+          ],
+          "MaxTemporalValidityDays": 90,
+          "DefaultPriceElasticity": -1.5,
+          "DefaultPromotionLiftMultiplier": 1.35
+        }
+      }
+    ]
+  }
+}

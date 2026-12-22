@@ -5,7 +5,7 @@ open Medhavi.SemanticModel
 open Medhavi.Common.Validation
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.IdsFactory
-open Medhavi.Contracts.Core.Exception
+open Medhavi.Contracts.SemanticModel
 open Model
 open Medhavi.Core
 

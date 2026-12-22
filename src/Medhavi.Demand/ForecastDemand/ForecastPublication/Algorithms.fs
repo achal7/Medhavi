@@ -214,3 +214,45 @@ let disaggregateTopDown
     (proportions: Map<ItemId * LocationId, decimal>)
     : Map<ItemId * LocationId, decimal list> =
     proportions |> Map.map(fun _ weight -> aggregateForecast |> List.map(fun totalQty -> totalQty * weight))
+
+/// Out-of-sample holdout backtest comparing challenger vs current champion over trailing actuals.
+/// Returns Some (wapeImprovementPct, evaluationPeriods) when history is sufficient; None otherwise.
+let evaluateChallengerHoldout
+    (currentChampionId: string)
+    (candidateModelId: string)
+    (historicalSeries: decimal list list)
+    (minEvalPeriods: int)
+    (policy: ForecastModelParametersPolicy)
+    : (decimal * int) option =
+    let eligible =
+        historicalSeries
+        |> List.filter(fun s -> s.Length >= minEvalPeriods + 4)
+
+    if eligible.IsEmpty || minEvalPeriods <= 0 then
+        None
+    else
+        let computeWape (modelId: string) =
+            let (absErrSum, actualSum) =
+                eligible
+                |> List.fold
+                    (fun (errAcc, actAcc) series ->
+                        let splitIdx = series.Length - minEvalPeriods
+                        let train = series |> List.take splitIdx
+                        let actuals = series |> List.skip splitIdx
+                        let preds = forecastSeries train minEvalPeriods modelId policy |> List.map(fun (m, _, _) -> m)
+
+                        let pairErr =
+                            List.zip actuals preds
+                            |> List.sumBy(fun (a, p) -> abs(a - p))
+
+                        let pairActual = List.sumBy abs actuals
+                        (errAcc + pairErr, actAcc + pairActual))
+                    (0.0m, 0.0m)
+
+            if actualSum <= 0.0m then None else Some(absErrSum / actualSum)
+
+        match computeWape currentChampionId, computeWape candidateModelId with
+        | Some champWape, Some candWape when champWape > 0.0m ->
+            let improvementPct = ((champWape - candWape) / champWape) * 100.0m
+            Some(improvementPct, minEvalPeriods)
+        | _ -> None

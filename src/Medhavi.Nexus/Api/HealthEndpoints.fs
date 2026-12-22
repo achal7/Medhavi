@@ -5,43 +5,95 @@ open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Routing
 open Microsoft.Extensions.DependencyInjection
-open Medhavi.Nexus.Composition.ComposeNexus
+open Medhavi.Foundation.Observation
+open Medhavi.Nexus.Composition.ComposeHost
+
+let private formatStatus (status: HealthStatus) : string =
+    match status with
+    | Healthy -> "healthy"
+    | Degraded reason -> $"degraded: {reason}"
+    | Unhealthy reason -> $"unhealthy: {reason}"
 
 let mapHealthEndpoints (app: IEndpointRouteBuilder) : IEndpointRouteBuilder =
     app.MapGet(
         "/health",
-        Func<HttpContext, IResult>(fun ctx ->
-            let nexus = ctx.RequestServices.GetService<NexusContext>()
+        Func<HttpContext, System.Threading.Tasks.Task<IResult>>(fun ctx ->
+            task {
+                let host = ctx.RequestServices.GetService<NexusHost>()
 
-            match box nexus with
-            | null -> Results.StatusCode(503)
-            | _ ->
-                Results.Ok
-                    {| status = "healthy"
-                       timestamp = DateTimeOffset.UtcNow |})
+                if isNull(box host) then
+                    return Results.StatusCode(503)
+                else
+                    let! components = host.Health()
+
+                    let hasUnhealthy =
+                        components
+                        |> List.exists(fun c ->
+                            match c.Status with
+                            | Unhealthy _ -> true
+                            | _ -> false)
+
+                    let summary =
+                        components
+                        |> List.map(fun c ->
+                            {| name = c.ComponentName
+                               status = formatStatus c.Status
+                               lastChecked = c.LastChecked |})
+
+                    let overall =
+                        if hasUnhealthy then "unhealthy"
+                        elif components |> List.exists(fun c -> match c.Status with Degraded _ -> true | _ -> false) then "degraded"
+                        else "healthy"
+
+                    let payload =
+                        {| status = overall
+                           timestamp = DateTimeOffset.UtcNow
+                           modules = summary |}
+
+                    return
+                        if hasUnhealthy then
+                            Results.Json(payload, statusCode = 503)
+                        else
+                            Results.Ok payload
+            })
     )
     |> ignore
 
     app.MapGet(
         "/ready",
-        Func<HttpContext, IResult>(fun ctx ->
-            let nexus = ctx.RequestServices.GetService<NexusContext>()
+        Func<HttpContext, System.Threading.Tasks.Task<IResult>>(fun ctx ->
+            task {
+                let host = ctx.RequestServices.GetService<NexusHost>()
 
-            match box nexus with
-            | null -> Results.StatusCode(503)
-            | _ ->
-                let isReady = not(isNull (box nexus.Core)) && not(isNull (box nexus.Demand)) && not(isNull (box nexus.Store))
-
-                if isReady then
-                    Results.Ok
-                        {| status = "ready"
-                           timestamp = DateTimeOffset.UtcNow
-                           components =
-                            {| core = "healthy"
-                               demand = "healthy"
-                               store = "healthy" |} |}
+                if isNull(box host) then
+                    return Results.StatusCode(503)
                 else
-                    Results.StatusCode(503))
+                    let! components = host.Health()
+
+                    let allReady =
+                        not(List.isEmpty components)
+                        && components
+                           |> List.forall(fun c ->
+                               match c.Status with
+                               | Healthy
+                               | Degraded _ -> true
+                               | Unhealthy _ -> false)
+
+                    let payload =
+                        {| status = if allReady then "ready" else "not_ready"
+                           timestamp = DateTimeOffset.UtcNow
+                           modules =
+                            components
+                            |> List.map(fun c ->
+                                {| name = c.ComponentName
+                                   status = formatStatus c.Status |}) |}
+
+                    return
+                        if allReady then
+                            Results.Ok payload
+                        else
+                            Results.Json(payload, statusCode = 503)
+            })
     )
     |> ignore
 

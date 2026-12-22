@@ -1,14 +1,15 @@
 namespace Medhavi.Contracts
 
 open System
-open System.Text.Json.Serialization
 open System.Threading.Tasks
 
 type UIEventLogItem =
-    { EventId: string
-      EventType: string
-      Stream: string
-      Timestamp: DateTimeOffset }
+    {
+        EventId: string
+        EventType: string
+        Stream: string
+        Timestamp: DateTimeOffset
+    }
 
 type Role =
     | Planner
@@ -19,16 +20,20 @@ type Role =
 type User = { Name: string; Role: Role }
 
 type ApiError =
-    { Code: string
-      Message: string
-      Details: Map<string, string> }
+    {
+        Code: string
+        Message: string
+        Details: Map<string, string>
+    }
 
 module ApiError =
 
     let create code message details =
-        { Code = code
-          Message = message
-          Details = details }
+        {
+            Code = code
+            Message = message
+            Details = details
+        }
 
     let notFound entityName entityId = create "NOT_FOUND" (sprintf "%s '%s' not found" entityName entityId) Map.empty
 
@@ -49,11 +54,13 @@ module ApiError =
     let cancelled () = create "CANCELLED" "Operation was cancelled" Map.empty
 
 type QueryService<'Entity, 'Id> =
-    { GetAll: unit -> Task<'Entity list>
-      GetById: 'Id -> Task<'Entity option>
-      Exists: 'Id -> Task<bool>
-      Filter: ('Entity -> bool) -> Task<'Entity list>
-      SubscribeApiEvents: (obj -> unit) -> IDisposable }
+    {
+        GetAll: unit -> Task<'Entity list>
+        GetById: 'Id -> Task<Result<'Entity option, ApiError>>
+        Exists: 'Id -> Task<Result<bool, ApiError>>
+        Filter: ('Entity -> bool) -> Task<'Entity list>
+        SubscribeApiEvents: (obj -> unit) -> IDisposable
+    }
 
 // =============================================================================
 // Planning Time Bucket — the fundamental time bucketing type for all projections

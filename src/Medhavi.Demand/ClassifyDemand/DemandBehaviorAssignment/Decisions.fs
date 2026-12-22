@@ -95,7 +95,7 @@ let evaluateOverride
                 |> List.map(fun e -> e.Evidence |> String.concat "; ")
                 |> String.concat " | "
 
-            return! Error(DomainError.rule(failureMsg, rule = "BR-D-308-OVR"))
+            return! Error(DomainError.rule(failureMsg, rule = ArsIdentifiers.Policies.classificationOverridePolicy.Id))
         else
             return
                 { Outcome = newClassification

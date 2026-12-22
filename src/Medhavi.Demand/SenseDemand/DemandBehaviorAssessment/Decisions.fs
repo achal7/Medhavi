@@ -6,6 +6,7 @@ open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
+open Medhavi.Demand
 open Model
 open Policies
 open Algorithms
@@ -76,6 +77,7 @@ let evaluateSignalStateChange
 type ForecastRefreshAlternative =
     | TriggerRefresh
     | DeferToNextScheduledCycle
+    | NotApplicable
 
 /// DE-D-007 Decision Result payload
 type ForecastRefreshDecision =
@@ -88,25 +90,54 @@ let evaluateForecastRefresh
     (input: RefreshEvaluationInput)
     : Result<DecisionOutcome<ForecastRefreshDecision>, DomainError> =
     result {
-        let! evaluations = Rule.evaluateAll rules input
-        let passed = evaluations |> List.forall(fun e -> e.Passed)
+        match input.ForecastAgeHours with
+        | None ->
+            let evaluations: RuleEvaluation list =
+                [ { RuleId = ArsIdentifiers.Rules.forecastRefreshEvaluation.Id
+                    Passed = false
+                    Evidence = [ "SE-D-003 ForecastPublication: Absent" ]
+                    ReasonCode = Some "SE_D_003_NOT_FOUND" } ]
 
-        let alternative = if passed then TriggerRefresh else DeferToNextScheduledCycle
+            let decision =
+                { SelectedAlternative = NotApplicable
+                  Rationale =
+                    "DE-D-007 not applicable: no current Forecast Publication (SE-D-003) exists for this Item-Location." }
 
-        let rationale =
-            if passed then
-                sprintf
-                    "Forecast age (%d hrs) and expected WAPE improvement (%.2f%%) warrant out-of-cycle forecast refresh per PO-D-032."
-                    input.ForecastAgeHours
-                    (input.ExpectedAccuracyImprovementWape * 100m)
-            else
-                "Criteria for out-of-cycle forecast refresh not met; deferring to next scheduled cycle."
+            return
+                { Outcome = decision
+                  Evaluations = evaluations }
+        | Some ageHours ->
+            let! evaluations = Rule.evaluateAll rules input
+            let passed = evaluations |> List.forall(fun e -> e.Passed)
 
-        let decision =
-            { SelectedAlternative = alternative
-              Rationale = rationale }
+            let alternative = if passed then TriggerRefresh else DeferToNextScheduledCycle
 
-        return
-            { Outcome = decision
-              Evaluations = evaluations }
+            let rationale =
+                if passed then
+                    match input.ExpectedAccuracyImprovementWape with
+                    | Some wape ->
+                        sprintf
+                            "Forecast age (%d hrs) and expected WAPE improvement (%.2f%%) warrant out-of-cycle forecast refresh per PO-D-032."
+                            ageHours
+                            (wape * 100m)
+                    | None ->
+                        sprintf
+                            "Forecast age (%d hrs) exceeds freshness threshold (%d hrs); expected WAPE improvement unknown, defaulting to Trigger Refresh for Critical item per PO-D-032 / DE-D-007."
+                            ageHours
+                            input.Policy.ForecastFreshnessThresholdHours
+                elif ageHours <= input.Policy.ForecastFreshnessThresholdHours then
+                    sprintf
+                        "Current forecast age (%d hrs) is within PO-D-032 freshness threshold (%d hrs); deferring to next scheduled cycle."
+                        ageHours
+                        input.Policy.ForecastFreshnessThresholdHours
+                else
+                    "Criteria for out-of-cycle forecast refresh not met under PO-D-032; deferring to next scheduled cycle."
+
+            let decision =
+                { SelectedAlternative = alternative
+                  Rationale = rationale }
+
+            return
+                { Outcome = decision
+                  Evaluations = evaluations }
     }

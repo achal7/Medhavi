@@ -1,9 +1,8 @@
 // =============================================================================
-// Medhavi.Contracts.Core.PlanningPeriod
 // Traceability: SE‑C‑034 Planning Period contracts
 // Contains: DTO, Commands, Notifications, API gateway record, Queries alias
 // =============================================================================
-namespace Medhavi.Contracts.Core
+namespace Medhavi.Contracts.SemanticModel
 
 open System.Threading.Tasks
 open Medhavi.Contracts

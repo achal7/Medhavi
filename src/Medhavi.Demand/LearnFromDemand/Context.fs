@@ -3,6 +3,7 @@ module Medhavi.Demand.LearnFromDemand.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -27,8 +28,12 @@ let create
     (deps: EnvelopeStoreDependencies<DemandLearningEvent>)
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<DemandLearningEvent, DemandLearningDto, DemandLearningId>)
-    (policy: LearningAnalysisPolicy)
+    (getPolicy: unit -> Task<LearningAnalysisPolicy>)
     (ports: DemandPorts)
+    (listQualityAssessments: unit -> Task<ForecastQualityAssessmentDto list>)
+    (listDemandExceptions: unit -> Task<DemandExceptionEvidenceDto list>)
+    (listPlanningClassifications: unit -> Task<PlanningClassificationDto list>)
+    (listForecastPublications: unit -> Task<ForecastPublicationDto list>)
     : TaskResult<DemandLearningContext, ApplicationError> =
     taskResult {
 
@@ -53,16 +58,24 @@ let create
             DemandLearning.Capabilities.create
                 repo
                 publishKnowledge
-                policy
+                getPolicy
                 deps
                 ports
 
         // 4. Instantiate parent capability API
-        let commands = Medhavi.Demand.LearnFromDemand.Capabilities.create aggregateApi deps.DispatchEnvelope
+        let commands = Medhavi.Demand.LearnFromDemand.Capabilities.create aggregateApi
 
-        // 5. Wire FS-D-017: Establish Demand Learning workflow
+        // 5. Wire FS-D-017: Establish Demand Learning workflow & Notification Node
         let workflowDeps: DemandLearningWorkflowDependencies =
-            { Subscribe = deps.Subscribe
+            { QualityAlertCodec = Medhavi.Foundation.Codec.json
+              ExceptionDetectionCodec = Medhavi.Foundation.Codec.json
+              LearningEventCodec = Medhavi.Foundation.Codec.json
+              Subscribe = deps.Subscribe
+              DispatchEnvelope = deps.DispatchEnvelope
+              ListQualityAssessments = listQualityAssessments
+              ListDemandExceptions = listDemandExceptions
+              ListPlanningClassifications = listPlanningClassifications
+              ListForecastPublications = listForecastPublications
               LearningApi = commands }
 
         let! workflowSubscription: IDisposable =
@@ -71,10 +84,17 @@ let create
             |> TaskResult.mapError (fun err ->
                 Infrastructure(EventStore($"Failed to create demand learning workflow: {err}")))
 
+        let! notifSub: IDisposable =
+            createDemandLearningNotificationNodeWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError (fun err ->
+                Infrastructure(EventStore($"Failed to create demand learning notification workflow: {err}")))
+
         // 6. Combine lifecycle disposables
         let dispose () =
             queryCtx.Dispose ()
             workflowSubscription.Dispose ()
+            notifSub.Dispose ()
 
         return
             { Commands = commands

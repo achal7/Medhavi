@@ -32,9 +32,9 @@ let create
         taskResult {
             let! cmd: CreateTemporaryHoldCmd = liftValidation (ACL.toCreateCmd req)
 
-            do! requireEntityExists ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
+            do! requireEntityExistsOfTask ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
+            do! requireEntityExistsOfTask ports.ItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExistsOfTask ports.LocationExists cmd.Location "Location" LocationId.value
 
             let! customerProfile = protect (ports.GetCustomerProfileFact cmd.CustomerId)
             let creditHoldActive = customerProfile |> Option.map (fun p -> p.CreditHoldActive) |> Option.defaultValue false

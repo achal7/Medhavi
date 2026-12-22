@@ -3,29 +3,53 @@ module Medhavi.Core.ItemTransitionManagement.Model
 
 open Medhavi.SemanticModel
 
-/// AB-C-005 input. TransitionId is DERIVED by the ACL from business identity (BR-C-013).
+/// AB-C-005 validated user intent. TransitionId is DERIVED by the ACL from business identity (BR-C-013).
+/// Contains NO cross-aggregate lifecycle state — those are loaded separately as Facts.
+type RecognizeItemTransitionIntent =
+    {
+        TransitionId: TransitionId
+        SupersededItem: ItemId
+        SupersedingItem: ItemId
+        TransitionType: VocabularyEntryId
+        EffectiveDate: Timestamp
+        EndDate: Timestamp option
+    }
+
+/// Cross-aggregate facts required to evaluate DE-C-005 (BR-C-014, BR-C-015, BR-C-016).
+type ItemTransitionRecognitionFacts =
+    {
+        SupersededItemState: ReferenceLifecycleState
+        SupersedingItemState: ReferenceLifecycleState
+        HasActiveTransitionForSupersededItem: bool
+    }
+
+/// AB-C-005 input. Composed strictly from validated user intent and observed cross-aggregate facts.
 type RecognizeItemTransitionCmd =
-    { TransitionId: TransitionId
-      SupersededItem: ItemId
-      SupersedingItem: ItemId
-      TransitionType: VocabularyEntryId
-      EffectiveDate: Timestamp
-      EndDate: Timestamp option }
+    {
+        Intent: RecognizeItemTransitionIntent
+        Facts: ItemTransitionRecognitionFacts
+    }
 
 /// AB-C-006 input
 type SuspendItemTransitionCmd =
-    { TransitionId: TransitionId
-      SuspensionTime: Timestamp }
+    {
+        TransitionId: TransitionId
+        SuspensionTime: Timestamp
+    }
 
 /// AB-C-007 input
 type ReinstateItemTransitionCmd =
-    { TransitionId: TransitionId
-      ReinstatementTime: Timestamp }
+    {
+        TransitionId: TransitionId
+        ReinstatementTime: Timestamp
+    }
 
 /// AB-C-008 input
 type RetireItemTransitionCmd =
-    { TransitionId: TransitionId
-      RetirementTime: Timestamp }
+    {
+        TransitionId: TransitionId
+        RetirementTime: Timestamp
+    }
 
 type ItemTransitionCmd =
     | Recognize of RecognizeItemTransitionCmd
@@ -35,7 +59,7 @@ type ItemTransitionCmd =
 
     static member GetId(cmd: ItemTransitionCmd) =
         match cmd with
-        | Recognize c -> c.TransitionId
+        | Recognize c -> c.Intent.TransitionId
         | Suspend c -> c.TransitionId
         | Reinstate c -> c.TransitionId
         | Retire c -> c.TransitionId
@@ -56,7 +80,8 @@ let evolve (state: ItemTransition option) (event: ItemTransitionEvent) : ItemTra
         |> Option.map(fun t ->
             if t.TransitionIdentifier = transitionId then
                 { t with
-                    LifecycleState = ItemTransitionLifecycleState.Inactive }
+                    LifecycleState = ItemTransitionLifecycleState.Inactive
+                }
             else
                 t)
     | ItemTransitionReinstated(transitionId, _) ->
@@ -64,7 +89,8 @@ let evolve (state: ItemTransition option) (event: ItemTransitionEvent) : ItemTra
         |> Option.map(fun t ->
             if t.TransitionIdentifier = transitionId then
                 { t with
-                    LifecycleState = ItemTransitionLifecycleState.Active }
+                    LifecycleState = ItemTransitionLifecycleState.Active
+                }
             else
                 t)
     | ItemTransitionRetired(transitionId, _) ->
@@ -72,7 +98,8 @@ let evolve (state: ItemTransition option) (event: ItemTransitionEvent) : ItemTra
         |> Option.map(fun t ->
             if t.TransitionIdentifier = transitionId then
                 { t with
-                    LifecycleState = ItemTransitionLifecycleState.Retired }
+                    LifecycleState = ItemTransitionLifecycleState.Retired
+                }
             else
                 t)
 

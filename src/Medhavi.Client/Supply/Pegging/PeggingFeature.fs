@@ -1,7 +1,7 @@
 module Medhavi.Client.Supply.Pegging.PeggingFeature
 
 open System
-open Medhavi.Contracts.Core.Demand
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Contracts.Supply
 open Medhavi.Client
 

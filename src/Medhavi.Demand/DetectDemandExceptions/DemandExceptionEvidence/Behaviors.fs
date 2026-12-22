@@ -22,7 +22,7 @@ let private buildDecisionTrace policyId policyVersion decisionId decisionOutcome
         decisionOutcome
         policyId
         policyVersion
-        [ "SE-D-009" ]
+        [ ArsIdentifiers.ExternalSemanticObjects.coreException.Id ]
         (Some summary)
 
 /// AB-D-015: Evaluate Demand Exception Evidence Decider (DE-D-012)

@@ -9,6 +9,7 @@ open Medhavi.Foundation.Validations
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Demand
 open Medhavi.Demand
+open Medhavi.Demand.Helpers
 open Model
 
 let private validateOptionalAnalogItem (analogIdOpt: string option) : Validation<ItemId option, DomainError> =

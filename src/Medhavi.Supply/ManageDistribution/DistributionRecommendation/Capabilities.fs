@@ -31,7 +31,7 @@ let create
         taskResult {
             let! cmd: CreateRecommendationCmd = liftValidation (ACL.toCreateCmd req)
 
-            do! requireEntityExists ports.DistributionRequirementExists cmd.RequirementId "DistributionRequirement" DistributionRequirementId.value
+            do! requireEntityExistsOfTask ports.DistributionRequirementExists cmd.RequirementId "DistributionRequirement" DistributionRequirementId.value
 
             let! (reqFactOpt: TransferRequirementFact option) = protect (ports.GetTransferRequirement cmd.RequirementId)
 

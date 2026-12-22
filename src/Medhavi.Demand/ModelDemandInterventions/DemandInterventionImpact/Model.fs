@@ -61,12 +61,17 @@ type ModelingApproach =
         | AnalogBased -> "AnalogBased"
         | ExpertJudgment -> "ExpertJudgment"
 
-    static member FromString(s: string) : ModelingApproach =
+    static member TryFromString(s: string) : Result<ModelingApproach, string> =
         match s with
-        | "HistoricalElasticity" -> HistoricalElasticity
-        | "AnalogBased" -> AnalogBased
-        | "ExpertJudgment" -> ExpertJudgment
-        | _ -> ExpertJudgment
+        | "HistoricalElasticity" -> Ok HistoricalElasticity
+        | "AnalogBased" -> Ok AnalogBased
+        | "ExpertJudgment" -> Ok ExpertJudgment
+        | other -> Error $"Unknown ModelingApproach '{other}'. Allowed: HistoricalElasticity, AnalogBased, ExpertJudgment."
+
+    static member FromString(s: string) : ModelingApproach =
+        match ModelingApproach.TryFromString s with
+        | Ok m -> m
+        | Error msg -> invalidArg (nameof s) msg
 
 /// Temporal interval during which the intervention applies
 type TemporalWindow = { Start: Timestamp; End: Timestamp }
@@ -100,6 +105,8 @@ type AssessInterventionImpactCmd =
       TemporalValidity: TemporalWindow
       HistoricalPairs: (decimal * decimal) list
       BaselineDemand: decimal option
+      AnalogHistoricalPairs: (decimal * decimal) list
+      AnalogBaselineDemand: decimal option
       Timestamp: Timestamp }
 
 /// AB-D-019 Command: Publish Demand Intervention Impact (transitions Draft to Published)

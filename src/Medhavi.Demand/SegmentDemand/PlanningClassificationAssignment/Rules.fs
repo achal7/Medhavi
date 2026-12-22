@@ -78,8 +78,8 @@ let minimumEvidenceRule: Rule<ClassificationRuleInput> =
 /// PO-D-036: Manual Override Justification Rule
 let overrideJustificationRule: Rule<OverrideRuleInput> =
     Rule.create
-        "BR-D-306-OVR"
-        "Planner override requires a valid business justification meeting length criteria"
+        Medhavi.Demand.ArsIdentifiers.Policies.segmentationOverridePolicy.Id
+        Medhavi.Demand.ArsIdentifiers.Policies.segmentationOverridePolicy.Explanation
         (fun input ->
             if not input.Policy.RequireJustification then
                 true

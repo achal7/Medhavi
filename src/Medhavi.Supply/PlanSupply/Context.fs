@@ -74,6 +74,7 @@ let create
               Subscribe = deps.Subscribe
               DispatchEnvelope = deps.DispatchEnvelope
               Apis = apis
+              GetPlanTriggerVersions = ports.GetPlanTriggerVersions
               DefaultScopeId = defaultScopeId
               DefaultHorizonId = defaultHorizonId }
 

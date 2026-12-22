@@ -9,40 +9,6 @@ open Medhavi.SemanticModel
 open Medhavi.Promise
 open Medhavi.Promise.ArsIdentifiers
 
-type PromiseOptionCategory =
-    | DirectShip
-    | SplitShipment
-    | Substitution
-    | CrossDock
-
-type SourcingLeg =
-    { LegId: string
-      OriginLocation: LocationId
-      Item: ItemId
-      SourcedQuantity: Quantity
-      FulfillmentMode: FulfillmentMode
-      EstimatedShipDate: Timestamp
-      EstimatedDeliveryDate: Timestamp
-      FreightCost: decimal
-      CarbonEmissionsKg: decimal }
-
-type CandidatePromiseOption =
-    { OptionId: string
-      Category: PromiseOptionCategory
-      EarliestDeliveryDate: Timestamp
-      PromisedQuantity: Quantity
-      TotalLandedCost: decimal
-      GrossMarginPct: decimal
-      CarbonEmissionsKg: decimal
-      SpeedScore: decimal
-      CostScore: decimal
-      MarginScore: decimal
-      SustainabilityScore: decimal
-      CompositeRankScore: decimal
-      SourcingLegs: SourcingLeg list
-      FeasibilityPassed: bool
-      RejectionReasons: string list }
-
 type ATPFeasibilityAssessment =
     { OrderLineId: OrderLineId
       Item: ItemId

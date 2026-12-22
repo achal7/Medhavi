@@ -34,8 +34,8 @@ let create
         taskResult {
             let! cmd: PublishCapacityHealthCmd = liftValidation (ACL.toPublishCmd req)
 
-            do! requireEntityExists ports.PlanningScopeExists cmd.AssessmentScopeId "PlanningScope" PlanningScopeId.value
-            do! requireEntityExists ports.EvaluationPeriodExists cmd.EvaluationPeriodId "EvaluationPeriod" EvaluationPeriodId.value
+            do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.AssessmentScopeId "PlanningScope" PlanningScopeId.value
+            do! requireEntityExistsOfTask ports.EvaluationPeriodExists cmd.EvaluationPeriodId "EvaluationPeriod" EvaluationPeriodId.value
 
             let! positions = protect (positionsProvider cmd.AssessmentScopeId)
 

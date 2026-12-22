@@ -21,8 +21,8 @@ module DemandInterventionActions =
         { Id = ActionDefId.literal "demand_intervention.assess"
           DisplayName = "Assess Lift Impact"
           Icon = "calculate"
-          Scope = SingleEntityScope
-          ExecutionMode = Direct
+          Scope = GlobalScope
+          ExecutionMode = Parameterized("demand-intervention-assess-form", "Assess Commercial Intervention Impact")
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = true }
 

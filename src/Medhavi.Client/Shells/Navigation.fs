@@ -12,6 +12,7 @@ open Medhavi.Client.ViewComposition.View
 type NavigationSection =
     | Assistant
     | Workbenches
+    | Capabilities
     | Governance
     | Components
     | Tools
@@ -69,6 +70,7 @@ let private sectionMetadata =
     [
         Assistant, "AI Intelligence", "auto_awesome"
         Workbenches, "Operational Workbenches", "dashboard"
+        Capabilities, "Capability Workbenches", "apps"
         Governance, "Enterprise Governance", "account_balance"
         Components, "Component Explorer", "grid_view"
         Tools, "Tools", "construction"
@@ -80,6 +82,8 @@ let fromViewDefinition (view: ViewDefinition) : NavigationLink =
             Assistant
         elif view.Metadata.Category = Medhavi.Client.Components.ViewCatalog.governanceViewCategory then
             Governance
+        elif view.Metadata.Category = Medhavi.Client.Components.ViewCatalog.atomicComponentViewCategory then
+            Capabilities
         else
             Workbenches
 
@@ -135,6 +139,7 @@ let private buildSections
 
     let aiViews = assistantLink :: (links |> List.filter(fun l -> l.Section = Assistant))
     let workbenchViews = links |> List.filter(fun l -> l.Section = Workbenches)
+    let capabilityViews = links |> List.filter(fun l -> l.Section = Capabilities)
     let governanceViews = links |> List.filter(fun l -> l.Section = Governance)
 
     let componentLinks =
@@ -153,6 +158,13 @@ let private buildSections
             Label = "Operational Workbenches"
             Icon = "dashboard"
             Links = workbenchViews
+            Collapsed = false
+        }
+        {
+            Section = Capabilities
+            Label = "Capability Workbenches"
+            Icon = "apps"
+            Links = capabilityViews
             Collapsed = false
         }
         {
@@ -224,6 +236,7 @@ let private replaceViews (views: ViewDefinition list) (model: Model) : Model =
 
     let aiViews = assistantLink :: (links |> List.filter(fun l -> l.Section = Assistant))
     let workbenchViews = links |> List.filter(fun l -> l.Section = Workbenches)
+    let capabilityViews = links |> List.filter(fun l -> l.Section = Capabilities)
     let governanceViews = links |> List.filter(fun l -> l.Section = Governance)
 
     { model with
@@ -233,6 +246,7 @@ let private replaceViews (views: ViewDefinition list) (model: Model) : Model =
                 match s.Section with
                 | Assistant -> { s with Links = aiViews }
                 | Workbenches -> { s with Links = workbenchViews }
+                | Capabilities -> { s with Links = capabilityViews }
                 | Governance -> { s with Links = governanceViews }
                 | _ -> s)
     }

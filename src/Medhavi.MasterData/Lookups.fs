@@ -1,45 +1,25 @@
-﻿module Medhavi.SharedKernel.Lookups
+module Medhavi.MasterData.Lookups
 
 open System.Threading.Tasks
+open Medhavi.Foundation.Contracts
 open Medhavi.SemanticModel
 
-let sourceReliability (source: string) : Task<decimal> =
-    task {
-        match source with
-        | "SAP-ERP-EMEA" -> return 0.98m
-        | "WMS-WEST" -> return 0.96m
-        | "EDI-GATEWAY-01" -> return 0.95m
-        | "PORTAL-B2B" -> return 0.92m
-        | _ -> return 0.90m
-    }
+/// Queries an explicit SourceReliability map; returns PortFailure.NotFound for unregistered sources (BR-M-007).
+let trySourceReliability (registry: Map<string, decimal>) (source: string) : Result<decimal, PortFailure> =
+    match Map.tryFind source registry with
+    | Some score -> Ok score
+    | None -> Error(PortFailure.NotFound("DataSource", source))
 
-let getRevenueContribution (_entityType: string) (entityId: string) : Task<decimal option> =
-    task {
-        if entityId.Contains("ACME") || entityId.Contains("GLOBAL") || entityId.Contains("1TB") then
-            return Some 0.85m
-        else
-            return Some 0.50m
-    }
+/// Commercial weights require explicit governed ERP/CRM analytics records (no .Contains heuristics).
+let getRevenueContribution (_entityType: string) (_entityId: string) : Task<decimal option> = Task.FromResult None
 
-let getStrategicImportance (_entityType: string) (entityId: string) : Task<decimal option> =
-    task {
-        if entityId.Contains("NORDIC") || entityId.Contains("POWER") then
-            return Some 0.90m
-        else
-            return Some 0.60m
-    }
+let getStrategicImportance (_entityType: string) (_entityId: string) : Task<decimal option> = Task.FromResult None
 
-let getRiskExposure (_entityType: string) (entityId: string) : Task<decimal option> =
-    task { if entityId.Contains("BATTERY") then return Some 0.75m else return Some 0.30m }
+let getRiskExposure (_entityType: string) (_entityId: string) : Task<decimal option> = Task.FromResult None
 
-let getContractualObligation (_entityType: string) (entityId: string) : Task<decimal option> =
-    task {
-        if entityId.Contains("ORD") || entityId.Contains("GLOBAL") then
-            return Some 0.95m
-        else
-            return Some 0.40m
-    }
+let getContractualObligation (_entityType: string) (_entityId: string) : Task<decimal option> = Task.FromResult None
 
+/// Tier 4 pure temporal span calculation (not stored reference data).
 let getExpectedDataCount (_seriesKey: string) (fromTime: Timestamp) (toTime: Timestamp) : Task<int> =
     task {
         let span = (Timestamp.value toTime) - (Timestamp.value fromTime)

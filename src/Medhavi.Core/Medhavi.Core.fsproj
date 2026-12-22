@@ -9,6 +9,7 @@
   
     <Compile Include="ArsIdentifiers.fs" />
     <Compile Include="Helpers.fs" />
+    <Compile Include="Ports.fs" />
     
     <!-- Enterprise Picture Management (CA-C-019) -->
     <Compile Include="EnterprisePictureManagement\Model.fs" />
@@ -45,18 +46,7 @@
     <Compile Include="ItemTransitionManagement\ACL.fs" />
     <Compile Include="ItemTransitionManagement\Capabilities.fs" />
     <Compile Include="ItemTransitionManagement\Context.fs" />
-
-    <!-- Demand Management (CA-C-022) -->
-    <Compile Include="DemandManagement\Model.fs" />
-    <Compile Include="DemandManagement\Policies.fs" />
-    <Compile Include="DemandManagement\Rules.fs" />
-    <Compile Include="DemandManagement\Decisions.fs" />
-    <Compile Include="DemandManagement\Behaviors.fs" />
-    <Compile Include="DemandManagement\ACL.fs" />
-    <Compile Include="DemandManagement\Projections.fs" />
-    <Compile Include="DemandManagement\Capabilities.fs" />
-    <Compile Include="DemandManagement\Workflows.fs" />
-    <Compile Include="DemandManagement\Context.fs" />
+    <Compile Include="Module.fs" />
 
   </ItemGroup>
 

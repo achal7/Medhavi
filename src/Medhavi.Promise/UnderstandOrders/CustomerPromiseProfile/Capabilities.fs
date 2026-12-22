@@ -30,7 +30,7 @@ let create
         taskResult {
             let! cmd: ConfigureCustomerPromiseProfileCmd = liftValidation (ACL.toConfigureCmd req)
 
-            do! requireEntityExists ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
+            do! requireEntityExistsOfTask ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
 
             let decideFn = Behaviors.configure policy true
             let pipeline = CommandPipeline.create repo (fun (c: ConfigureCustomerPromiseProfileCmd) -> c.CustomerId) decideFn deps

@@ -8,7 +8,6 @@ open Medhavi.Foundation.Contracts
 open Medhavi.SemanticModel
 open Medhavi.Promise
 open Medhavi.Promise.ArsIdentifiers
-open Medhavi.Promise.EvaluateATP.Model
 
 type CTPFeasibilityAssessment =
     { OrderLineId: OrderLineId
@@ -28,6 +27,7 @@ type EvaluateCTPOptionsCmd =
       Item: ItemId
       DestinationLocation: LocationId
       PlantLocation: LocationId
+      ResourceId: PhysicalResourceId
       RequestedQuantity: Quantity
       RequestedDeliveryDate: Timestamp }
 

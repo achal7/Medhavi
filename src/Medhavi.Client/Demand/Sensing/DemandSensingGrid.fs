@@ -17,12 +17,30 @@ open Medhavi.Client.Components.Shared
 /// Declarative metadata descriptors for Demand Behavior Sensing actions.
 module DemandSensingActions =
 
+    let initializeBaseline: ActionDescriptor =
+        { Id = ActionDefId.literal "demand_sensing.initialize_baseline"
+          DisplayName = "Initialize Baseline"
+          Icon = "add_chart"
+          Scope = GlobalScope
+          ExecutionMode = Parameterized("demand-sensing-baseline-form", "Initialize Demand Sensing Baseline")
+          RequiredRoles = [ "Planner"; "DemandAnalyst" ]
+          IsPrimary = false }
+
+    let refreshBaseline: ActionDescriptor =
+        { Id = ActionDefId.literal "demand_sensing.refresh_baseline"
+          DisplayName = "Refresh Baseline"
+          Icon = "sync"
+          Scope = SingleEntityScope
+          ExecutionMode = RequiresConfirmation "Recalculate baseline mean & std-dev from latest Accepted Demand Observations?"
+          RequiredRoles = [ "Planner"; "DemandAnalyst" ]
+          IsPrimary = false }
+
     let evaluateSignal: ActionDescriptor =
         { Id = ActionDefId.literal "demand_sensing.evaluate_signal"
           DisplayName = "Evaluate Signal"
           Icon = "sensors"
           Scope = SingleEntityScope
-          ExecutionMode = Direct
+          ExecutionMode = Parameterized("demand-sensing-signal-form", "Evaluate Demand Signal")
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = true }
 
@@ -36,7 +54,8 @@ module DemandSensingActions =
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = false }
 
-    let all: ActionDescriptor list = [ evaluateSignal; evaluateRefresh ]
+    let all: ActionDescriptor list =
+        [ evaluateSignal; evaluateRefresh; initializeBaseline; refreshBaseline ]
 
 let schemaId = SchemaDefId.literal "demand-sensing-schema"
 let storeId = DataStoreId.literal "demand-sensing-store"

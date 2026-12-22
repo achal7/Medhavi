@@ -26,13 +26,16 @@ let evaluateObservation
         else
             let reasons = failed |> List.map(fun e -> sprintf "[%s] %s" e.RuleId (e.Evidence |> String.concat ", "))
 
-            // Prerequisite failures result in hard Reject. Quality failures result in Quarantine.
-            let prerequisiteRuleIds =
+            // Prerequisite, range validity (BR-D-201), and duplicate detection (BR-D-203) failures result in Reject.
+            // Marginal quality failures (BR-D-200 timeliness, BR-D-202 source reliability) result in Quarantine.
+            let hardRejectRuleIds =
                 Set.ofList
                     [ Rules.observationExistencePrerequisite.Id
-                      Rules.receivedStatePrerequisite.Id ]
+                      Rules.receivedStatePrerequisite.Id
+                      Rules.demandQuantityRangeValidity.Id
+                      Rules.duplicateDataDetection.Id ]
 
-            let hasHardFailure = failed |> List.exists(fun e -> Set.contains e.RuleId prerequisiteRuleIds)
+            let hasHardFailure = failed |> List.exists(fun e -> Set.contains e.RuleId hardRejectRuleIds)
 
             if hasHardFailure then
                 return

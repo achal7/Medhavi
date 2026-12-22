@@ -38,6 +38,13 @@ type FulfillmentMode =
         | "dropship" | "dropshipment" | "supplierdropshipment" -> SupplierDropShipment
         | _ -> WarehouseGroundFreight
 
+/// Fulfillment option category for ATP/CTP promise evaluation (shared across EvaluateATP, EvaluateCTP, EstablishCommitments)
+type PromiseOptionCategory =
+    | DirectShip
+    | SplitShipment
+    | Substitution
+    | CrossDock
+
 /// Feasible sourcing leg within a promise option or commitment revision
 type SourcingLeg =
     { LegId: string
@@ -53,7 +60,7 @@ type SourcingLeg =
 /// Candidate promise option evaluated across fulfillment alternatives
 type CandidatePromiseOption =
     { OptionId: string
-      Category: string
+      Category: PromiseOptionCategory
       EarliestDeliveryDate: Timestamp
       PromisedQuantity: Quantity
       TotalLandedCost: decimal

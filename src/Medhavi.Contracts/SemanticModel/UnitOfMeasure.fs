@@ -1,9 +1,8 @@
 // =============================================================================
-// Medhavi.Contracts.Core.UnitOfMeasure
 // Traceability: SE‑C‑032 Unit of Measure (UoM) contracts
 // Contains: DTO, Commands, Notifications, API gateway record, Queries alias
 // =============================================================================
-namespace Medhavi.Contracts.Core
+namespace Medhavi.Contracts.SemanticModel
 
 open System.Threading.Tasks
 open Medhavi.Contracts

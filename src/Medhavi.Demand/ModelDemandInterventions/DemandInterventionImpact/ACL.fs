@@ -8,6 +8,7 @@ open Medhavi.Foundation.Validations
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Demand
 open Medhavi.Demand
+open Medhavi.Demand.Helpers
 open Model
 
 /// Translates AssessInterventionImpactReq into AssessInterventionImpactCmd using Applicative validation
@@ -24,6 +25,8 @@ let toAssessImpactCmd (req: AssessInterventionImpactReq) : Validation<AssessInte
           TemporalValidity = window
           HistoricalPairs = req.HistoricalPairs
           BaselineDemand = req.BaselineDemand
+          AnalogHistoricalPairs = []
+          AnalogBaselineDemand = None
           Timestamp = Timestamp.now() }
 
     create <!> validateDemandInterventionImpactId req.ImpactId

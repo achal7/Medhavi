@@ -150,6 +150,7 @@ let calculatePriority
     (customerTier: string)
     (standardCogs: decimal)
     (dailyPenaltyRatePct: decimal)
+    (itemCriticalityOpt: decimal option)
     (cmd: CalculateDynamicPriorityCmd)
     : Result<DynamicOrderPriority, DomainError> =
     result {
@@ -167,6 +168,7 @@ let calculatePriority
                 cmd.UnitSellingPrice
                 standardCogs
                 dailyPenaltyRatePct
+                itemCriticalityOpt
                 cmd.OrderSubmissionTime
                 cmd.RequestedDeliveryDate
 

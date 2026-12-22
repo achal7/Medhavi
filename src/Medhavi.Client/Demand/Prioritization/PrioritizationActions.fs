@@ -8,136 +8,124 @@ open Medhavi.Client.ViewComposition.Component
 open Medhavi.Client.ActionExecution
 open Medhavi.Client
 
-let private resolveAssignment (ctx: ActionExecutionContext) : Task<PlanningPriorityDto option> =
+let private resolveAssignment (ctx: ActionExecutionContext) : Task<Result<PlanningPriorityDto option, string>> =
     task {
         match ActionHandler.trySingleTarget ctx with
         | Some key ->
-            let! dtoOpt = ctx.Domain.Demand.PrioritizeDemand.Queries.GetById key
-            return dtoOpt
-        | None -> return None
+            match! ctx.Domain.Demand.PrioritizeDemand.Queries.GetById key with
+            | Ok dtoOpt -> return Ok dtoOpt
+            | Error err -> return Error err.Message
+        | None -> return Ok None
     }
 
 let prioritizeEntity: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Demand.PrioritizeDemand.Commands
-            let! existingOpt = resolveAssignment ctx
+            match! resolveAssignment ctx with
+            | Error msg -> return Error msg
+            | Ok existingOpt ->
 
-            let entityType, entityId =
+            let targetOpt =
                 match existingOpt with
-                | Some dto -> dto.EntityType, dto.EntityId
+                | Some dto -> Some(dto.EntityType, dto.EntityId)
                 | None ->
-                    let eType =
-                        match ctx.Payload with
-                        | CustomParameters p ->
-                            match Map.tryFind "EntityType" p with
-                            | Some (StringValue t) -> t
+                    ActionHandler.trySingleTarget ctx
+                    |> Option.map(fun eId ->
+                        let eType =
+                            match ctx.Payload with
+                            | CustomParameters p ->
+                                match Map.tryFind "EntityType" p with
+                                | Some(StringValue t) when not(String.IsNullOrWhiteSpace t) -> t
+                                | _ -> "Item"
                             | _ -> "Item"
-                        | _ -> "Item"
 
-                    let eId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
-                    eType, eId
+                        (eType, eId))
 
-            let rev =
-                match ctx.Payload with
-                | CustomParameters p ->
-                    match Map.tryFind "RevenueContribution" p with
-                    | Some (DecimalValue d) -> Some d
-                    | _ -> Some 0.85m
-                | _ -> Some 0.85m
+            match targetOpt with
+            | None -> return Error "Select a planning priority row to prioritize."
+            | Some(entityType, entityId) ->
+                let tryDecimal key =
+                    match ctx.Payload with
+                    | CustomParameters p ->
+                        match Map.tryFind key p with
+                        | Some(DecimalValue d) -> Some d
+                        | _ -> None
+                    | _ -> None
 
-            let strat =
-                match ctx.Payload with
-                | CustomParameters p ->
-                    match Map.tryFind "StrategicImportance" p with
-                    | Some (DecimalValue d) -> Some d
-                    | _ -> Some 0.90m
-                | _ -> Some 0.90m
+                let req: PrioritizePlanningEntityReq =
+                    { EntityType = entityType
+                      EntityId = entityId
+                      RevenueContribution = tryDecimal "RevenueContribution"
+                      StrategicImportance = tryDecimal "StrategicImportance"
+                      RiskExposure = tryDecimal "RiskExposure"
+                      ContractualObligation = tryDecimal "ContractualObligation" }
 
-            let risk =
-                match ctx.Payload with
-                | CustomParameters p ->
-                    match Map.tryFind "RiskExposure" p with
-                    | Some (DecimalValue d) -> Some d
-                    | _ -> Some 0.20m
-                | _ -> Some 0.20m
-
-            let contract =
-                match ctx.Payload with
-                | CustomParameters p ->
-                    match Map.tryFind "ContractualObligation" p with
-                    | Some (DecimalValue d) -> Some d
-                    | _ -> Some 0.95m
-                | _ -> Some 0.95m
-
-            let req: PrioritizePlanningEntityReq =
-                { EntityType = entityType
-                  EntityId = entityId
-                  RevenueContribution = rev
-                  StrategicImportance = strat
-                  RiskExposure = risk
-                  ContractualObligation = contract }
-
-            match! api.PrioritizeEntity req with
-            | Ok dto ->
-                return
-                    Ok(
-                        ActionExecutionOutcome.Completed(
-                            $"Planning entity '{dto.EntityId}' prioritized as '{dto.CurrentPriority}' (Composite Score: {dto.PriorityScore:F2}).",
-                            [ PrioritizationGrid.storeId ]
+                match! api.PrioritizeEntity req with
+                | Ok dto ->
+                    return
+                        Ok(
+                            ActionExecutionOutcome.Completed(
+                                $"Planning entity '{dto.EntityId}' prioritized as '{dto.CurrentPriority}' (Composite Score: {dto.PriorityScore:F2}).",
+                                [ PrioritizationGrid.storeId ]
+                            )
                         )
-                    )
-            | Error err -> return Error err.Message
+                | Error err -> return Error err.Message
         }
 
 let overridePriority: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Demand.PrioritizeDemand.Commands
-            let! existingOpt = resolveAssignment ctx
+            match! resolveAssignment ctx with
+            | Error msg -> return Error msg
+            | Ok existingOpt ->
 
-            let entityType, entityId =
+            let targetOpt =
                 match existingOpt with
-                | Some dto -> dto.EntityType, dto.EntityId
-                | None ->
-                    let eId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
-                    "Item", eId
+                | Some dto -> Some(dto.EntityType, dto.EntityId)
+                | None -> ActionHandler.trySingleTarget ctx |> Option.map(fun eId -> ("Item", eId))
 
-            let newPriority =
+            let newPriorityOpt =
                 match ctx.Payload with
                 | CustomParameters p ->
                     match Map.tryFind "NewPriority" p with
-                    | Some (StringValue pri) -> pri
-                    | _ -> "Tier-1-Critical"
-                | ReasonedAction(code, _) when not (String.IsNullOrWhiteSpace code) -> code
-                | _ -> "Tier-1-Critical"
+                    | Some(StringValue pri) when not(String.IsNullOrWhiteSpace pri) -> Some(pri.Trim())
+                    | _ -> None
+                | ReasonedAction(code, _) when not(String.IsNullOrWhiteSpace code) -> Some(code.Trim())
+                | _ -> None
 
-            let justification =
+            let justOpt =
                 match ctx.Payload with
                 | CustomParameters p ->
                     match Map.tryFind "Justification" p with
-                    | Some (StringValue j) -> j
-                    | _ -> "Executive escalation SLA override"
-                | ReasonedAction(_, Some comment) -> comment
-                | _ -> "Executive escalation SLA override"
+                    | Some(StringValue j) when not(String.IsNullOrWhiteSpace j) -> Some(j.Trim())
+                    | _ -> None
+                | ReasonedAction(_, Some comment) when not(String.IsNullOrWhiteSpace comment) -> Some(comment.Trim())
+                | _ -> None
 
-            let req: OverridePlanningPriorityReq =
-                { EntityType = entityType
-                  EntityId = entityId
-                  NewPriority = newPriority
-                  Justification = justification
-                  PlannerId = "Planner-Live" }
+            match targetOpt, newPriorityOpt, justOpt with
+            | None, _, _ -> return Error "Select a planning priority row to override."
+            | _, None, _ -> return Error "NewPriority level is required for priority override."
+            | _, _, None -> return Error "Justification is required for priority override."
+            | Some(entityType, entityId), Some newPriority, Some justification ->
+                let req: OverridePlanningPriorityReq =
+                    { EntityType = entityType
+                      EntityId = entityId
+                      NewPriority = newPriority
+                      Justification = justification
+                      PlannerId = "Planner-UI" }
 
-            match! api.OverridePriority req with
-            | Ok dto ->
-                return
-                    Ok(
-                        ActionExecutionOutcome.Completed(
-                            $"Priority for '{dto.EntityId}' overridden to '{dto.CurrentPriority}'.",
-                            [ PrioritizationGrid.storeId ]
+                match! api.OverridePriority req with
+                | Ok dto ->
+                    return
+                        Ok(
+                            ActionExecutionOutcome.Completed(
+                                $"Priority for '{dto.EntityId}' overridden to '{dto.CurrentPriority}'.",
+                                [ PrioritizationGrid.storeId ]
+                            )
                         )
-                    )
-            | Error err -> return Error err.Message
+                | Error err -> return Error err.Message
         }
 
 let all: (ActionDefId * ActionHandler) list =

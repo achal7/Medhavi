@@ -8,7 +8,6 @@ open Medhavi.Foundation.Contracts
 open Medhavi.SemanticModel
 open Medhavi.Promise
 open Medhavi.Promise.ArsIdentifiers
-open Medhavi.Promise.EvaluateATP.Model
 
 type CommitmentLifecycleState =
     | Draft

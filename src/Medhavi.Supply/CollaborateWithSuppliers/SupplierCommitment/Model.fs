@@ -96,10 +96,10 @@ type RecordSupplierResponseCmd =
     }
 
 type SupplierCommitmentEvent =
-    | SupplierCommitmentChanged of commitment: SupplierCommitment * appendedEvent: CollaborationEvent
+    | SupplierCommitmentChanged of commitment: SupplierCommitment * appendedEvent: CollaborationEvent * previousState: SupplierCommitmentState option
 
 let evolve (stateOpt: SupplierCommitment option) (event: SupplierCommitmentEvent) : SupplierCommitment option =
     match event with
-    | SupplierCommitmentChanged(commitment, _) -> Some commitment
+    | SupplierCommitmentChanged(commitment, _, _) -> Some commitment
 
 let replay (events: SupplierCommitmentEvent seq) : SupplierCommitment option = Seq.fold evolve None events

@@ -66,21 +66,26 @@ let create
         // 3. Instantiate Capability Parent API
         let apis = Capabilities.create aggApi
 
-        // 4. Wire workflow dependencies
+        // 4. Wire workflow dependencies (A4 Option 1: BN-P-006/007 emitters + BN-S-020 shortfall compensation)
         let workflowDeps: AllocateSupplyWorkflowDependencies =
             { PoolCodec = Medhavi.Foundation.Codec.json
               Subscribe = deps.Subscribe
               DispatchEnvelope = deps.DispatchEnvelope
               Apis = apis
+              GetAllPools = queryCtx.QueryService.GetAll
               DefaultScopeId = defaultScopeId }
 
         let! workflowSub: IDisposable =
             createAllocationWorkflow workflowDeps CancellationToken.None
 
+        let! shortfallSub: IDisposable =
+            createInventoryShortfallWorkflow workflowDeps CancellationToken.None
+
         // 5. Lifecycle management
         let dispose () =
             queryCtx.Dispose ()
             workflowSub.Dispose ()
+            shortfallSub.Dispose ()
 
         return
             { Commands = apis

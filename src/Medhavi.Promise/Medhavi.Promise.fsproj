@@ -176,6 +176,7 @@
 
     <!-- Root Bounded Context Composition -->
     <Compile Include="Context.fs" />
+    <Compile Include="Module.fs" />
   </ItemGroup>
 
   <ItemGroup>

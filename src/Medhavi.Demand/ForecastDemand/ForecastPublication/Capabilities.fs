@@ -16,92 +16,88 @@ open Model
 open Policies
 
 type AggregateApi =
-    { InitiateCycle: InitiateForecastCycleReq -> Task<Result<ForecastPublication, ApplicationError>>
-      SelectChampionModel: SelectChampionModelReq -> Task<Result<ForecastPublication, ApplicationError>>
-      ProduceProjection: ProduceForecastProjectionReq -> Task<Result<ForecastPublication, ApplicationError>>
-      ApplyOverride: ApplyPlannerOverrideReq -> Task<Result<ForecastPublication, ApplicationError>>
-      Publish: PublishForecastPublicationReq -> Task<Result<ForecastPublication, ApplicationError>> }
+    {
+        InitiateCycle: InitiateForecastCycleReq -> Task<Result<ForecastPublication, ApplicationError>>
+        SelectChampionModel: SelectChampionModelReq -> Task<Result<ForecastPublication, ApplicationError>>
+        ProduceProjection: ProduceForecastProjectionReq -> Task<Result<ForecastPublication, ApplicationError>>
+        ApplyOverride: ApplyPlannerOverrideReq -> Task<Result<ForecastPublication, ApplicationError>>
+        Publish: PublishForecastPublicationReq -> Task<Result<ForecastPublication, ApplicationError>>
+    }
 
 let create
     (repo: Repository<ForecastPublication, ForecastPublicationId, ForecastPublicationEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (modelGovernancePolicy: ForecastModelGovernancePolicy)
-    (unforecastablePolicy: UnforecastableSeriesPolicy)
-    (publicationGovernancePolicy: ForecastPublicationGovernancePolicy)
-    (overridePolicy: ForecastOverrideAuthorizationPolicy)
-    (modelParamsPolicy: ForecastModelParametersPolicy)
+    (getModelGovernancePolicy: unit -> Task<ForecastModelGovernancePolicy>)
+    (getUnforecastablePolicy: unit -> Task<UnforecastableSeriesPolicy>)
+    (getPublicationGovernancePolicy: unit -> Task<ForecastPublicationGovernancePolicy>)
+    (getOverridePolicy: unit -> Task<ForecastOverrideAuthorizationPolicy>)
+    (getModelParamsPolicy: unit -> Task<ForecastModelParametersPolicy>)
     (deps: AggregateStages.EnvelopeStoreDependencies<ForecastPublicationEvent>)
+    (demandQueries: DemandManagement.Projections.DemandQueries)
     (ports: DemandPorts)
     : AggregateApi =
 
+    let runPublicationCmd getId behavior cmd =
+        let pipeline = CommandPipeline.create repo getId behavior deps
+        runPipeline pipeline publishKnowledge id cmd
+
+    let loadPublication (rawPubId: string) : Task<Result<ForecastPublication, ApplicationError>> =
+        taskResult {
+            let! pubId =
+                ForecastPublicationId.create rawPubId
+                |> Result.mapError ApplicationError.fromDomainError
+                |> TaskResult.ofResult
+
+            return!
+                repo.Get pubId
+                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                |> TaskResult.ofOption(
+                    ApplicationError.fromDomainError(DomainError.notFound("ForecastPublication", rawPubId))
+                )
+        }
+
     let initiateCycle (req: InitiateForecastCycleReq) : Task<Result<ForecastPublication, ApplicationError>> =
         taskResult {
-            // Step 1: Lift applicative validation
-            let! cmd: InitiateForecastCycleCmd = liftValidation (ACL.toInitiateCycleCmd req)
-
-            // Step 2: Ensure Planning Scope exists
-            do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScope "PlanningScope" PlanningScopeId.value
-
-            // Step 3: Execute pipeline
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: InitiateForecastCycleCmd) -> c.PublicationId)
-                    Behaviors.initiateCycle
-                    deps
-
-            return! runPipeline pipeline publishKnowledge id cmd
+            let! cmd: InitiateForecastCycleCmd = liftValidation(ACL.toInitiateCycleCmd req)
+            do! requireEntityExists ports.IsPlanningScopeExists cmd.PlanningScope "PlanningScope" PlanningScopeId.value
+            return! runPublicationCmd (fun (c: InitiateForecastCycleCmd) -> c.PublicationId) Behaviors.initiateCycle cmd
         }
 
     let selectChampionModel (req: SelectChampionModelReq) : Task<Result<ForecastPublication, ApplicationError>> =
         taskResult {
-            let! cmd: SelectChampionModelCmd = liftValidation (ACL.toSelectChampionCmd req)
+            let! pub = loadPublication req.PublicationId
+            let! cmd: SelectChampionModelCmd = ACL.toSelectChampionCmd ports demandQueries pub req
+            let! modelGovernancePolicy = protect(getModelGovernancePolicy())
+            let! modelParamsPolicy = protect(getModelParamsPolicy())
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
+            return!
+                runPublicationCmd
                     (fun (c: SelectChampionModelCmd) -> c.PublicationId)
-                    (Behaviors.selectChampionModel modelGovernancePolicy)
-                    deps
-
-            return! runPipeline pipeline publishKnowledge id cmd
+                    (Behaviors.selectChampionModel modelGovernancePolicy modelParamsPolicy)
+                    cmd
         }
 
     let produceProjection (req: ProduceForecastProjectionReq) : Task<Result<ForecastPublication, ApplicationError>> =
-        let decider = Behaviors.produceProjection unforecastablePolicy modelParamsPolicy
-
-        let pipeline =
-            CommandPipeline.create
-                repo
-                (fun (c: ProduceForecastProjectionCmd) -> c.PublicationId)
-                decider
-                deps
         taskResult {
-            let! pubId =
-                ForecastPublicationId.create req.PublicationId
-                |> Result.mapError ApplicationError.fromDomainError
+            let! pub = loadPublication req.PublicationId
+            let! cmd: ProduceForecastProjectionCmd = ACL.toProduceProjectionCmd ports demandQueries pub req
+            let! unforecastablePolicy = protect(getUnforecastablePolicy())
+            let! modelParamsPolicy = protect(getModelParamsPolicy())
 
-            // Fetch aggregate root to extract scope and horizon
-            let! pub:ForecastPublication = 
-                repo.Get pubId 
-                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
-                |> TaskResult.ofOption (
-                    ApplicationError.fromDomainError(
-                        DomainError.notFound("ForecastPublication", req.PublicationId)
-                    )
-                )
-
-            // Build projection command with historical data
-            let! cmd:ProduceForecastProjectionCmd = ACL.toProduceProjectionCmd ports pub req
-            return! runPipeline pipeline publishKnowledge id cmd
+            return!
+                runPublicationCmd
+                    (fun (c: ProduceForecastProjectionCmd) -> c.PublicationId)
+                    (Behaviors.produceProjection unforecastablePolicy modelParamsPolicy)
+                    cmd
         }
 
     let applyOverride (req: ApplyPlannerOverrideReq) : Task<Result<ForecastPublication, ApplicationError>> =
         taskResult {
-            let! cmd: ApplyPlannerOverrideCmd = liftValidation (ACL.toApplyOverrideCmd req)
+            let! cmd: ApplyPlannerOverrideCmd = liftValidation(ACL.toApplyOverrideCmd req)
 
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
+            do! requireEntityExists ports.IsItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExists ports.IsLocationExists cmd.Location "Location" LocationId.value
+            let! overridePolicy = protect(getOverridePolicy())
 
             let pipeline =
                 CommandPipeline.create
@@ -113,22 +109,70 @@ let create
             return! runPipeline pipeline publishKnowledge id cmd
         }
 
-    let publish (req: PublishForecastPublicationReq) : Task<Result<ForecastPublication, ApplicationError>> =
+    let rec supersedePriors
+        (supersededById: ForecastPublicationId)
+        (supersessionTime: Timestamp)
+        (priors: ForecastPublication list)
+        : Task<Result<unit, ApplicationError>> =
         taskResult {
-            let! cmd: PublishForecastPublicationCmd = liftValidation (ACL.toPublishCmd req)
+            match priors with
+            | [] -> return ()
+            | prior :: rest ->
+                let supCmd: SupersedeForecastPublicationCmd =
+                    {
+                        PublicationId = prior.PublicationId
+                        SupersededByPublicationId = supersededById
+                        SupersessionTime = supersessionTime
+                    }
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: PublishForecastPublicationCmd) -> c.PublicationId)
-                    (Behaviors.publishPublication publicationGovernancePolicy)
-                    deps
+                let! (_: ForecastPublication) =
+                    runPublicationCmd
+                        (fun (c: SupersedeForecastPublicationCmd) -> c.PublicationId)
+                        Behaviors.supersedePublication
+                        supCmd
 
-            return! runPipeline pipeline publishKnowledge id cmd
+                return! supersedePriors supersededById supersessionTime rest
         }
 
-    { InitiateCycle = initiateCycle
-      SelectChampionModel = selectChampionModel
-      ProduceProjection = produceProjection
-      ApplyOverride = applyOverride
-      Publish = publish }
+    let publish (req: PublishForecastPublicationReq) : Task<Result<ForecastPublication, ApplicationError>> =
+        taskResult {
+            let! cmd: PublishForecastPublicationCmd = liftValidation(ACL.toPublishCmd req)
+            let! publicationGovernancePolicy = protect(getPublicationGovernancePolicy())
+
+            let! (resultPub: ForecastPublication) =
+                runPublicationCmd
+                    (fun (c: PublishForecastPublicationCmd) -> c.PublicationId)
+                    (Behaviors.publishPublication publicationGovernancePolicy)
+                    cmd
+
+            // BR-D-107: Atomically supersede any prior Published publication within the same Planning Scope
+            do!
+                if resultPub.CurrentState = Published then
+                    taskResult {
+                        let! (allPubs: ForecastPublication list) =
+                            repo.GetAll()
+                            |> TaskResult.ofTask
+                            |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                        let priorPublished =
+                            allPubs
+                            |> List.filter(fun (p: ForecastPublication) ->
+                                p.PlanningScope = resultPub.PlanningScope
+                                && p.PublicationId <> resultPub.PublicationId
+                                && p.CurrentState = Published)
+
+                        return! supersedePriors resultPub.PublicationId cmd.PublicationTime priorPublished
+                    }
+                else
+                    TaskResult.return'()
+
+            return resultPub
+        }
+
+    {
+        InitiateCycle = initiateCycle
+        SelectChampionModel = selectChampionModel
+        ProduceProjection = produceProjection
+        ApplyOverride = applyOverride
+        Publish = publish
+    }

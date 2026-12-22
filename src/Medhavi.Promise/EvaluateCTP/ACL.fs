@@ -10,12 +10,13 @@ open Medhavi.Promise
 open Model
 
 let toEvaluateCmd (req: EvaluateCTPOptionsReq) : Validation<EvaluateCTPOptionsCmd, DomainError> =
-    let create lineId custId item dest plant qty reqDate =
+    let create lineId custId item dest plant resourceId qty reqDate =
         { OrderLineId = lineId
           CustomerId = custId
           Item = item
           DestinationLocation = dest
           PlantLocation = plant
+          ResourceId = resourceId
           RequestedQuantity = qty
           RequestedDeliveryDate = reqDate }
 
@@ -24,6 +25,7 @@ let toEvaluateCmd (req: EvaluateCTPOptionsReq) : Validation<EvaluateCTPOptionsCm
            <*> validateItemId req.Item
            <*> validateLocationId req.DestinationLocation
            <*> validateLocationId req.PlantLocation
+           <*> validatePhysicalResourceId req.ResourceId
            <*> validateQty req.RequestedQuantity
            <*> validateTimestamp req.RequestedDeliveryDate
 

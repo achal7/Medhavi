@@ -11,6 +11,7 @@
     <Compile Include="Types.fs" />
     <Compile Include="Helpers.fs" />
     <Compile Include="Ports.fs" />
+    <Compile Include="PlanningNetting.fs" />
     <Compile Include="AclHelpers.fs" />
 
     <Compile Include="UnderstandSupply\SupplyDataRecord\Model.fs" />
@@ -285,6 +286,8 @@
     <Compile Include="LearnFromSupply\Capabilities.fs" />
     <Compile Include="LearnFromSupply\Workflows.fs" />
     <Compile Include="LearnFromSupply\Context.fs" />
+
+    <Compile Include="Module.fs" />
   </ItemGroup>
 
 

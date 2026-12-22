@@ -9,7 +9,6 @@ open Bolero.Html
 open Medhavi.Contracts.Supply
 open Medhavi.Client
 open Medhavi.Client.Registries
-open Medhavi.Client.Controls
 open Medhavi.Client.Rendering
 open Medhavi.Client.ViewComposition.Identity
 open Medhavi.Client.ViewComposition.Geometry
@@ -249,15 +248,21 @@ let queryMatchingSelection (queries: SupplyExplanationQueries) (selection: strin
     task {
         match selection with
         | Some sel ->
-            let! byId = queries.GetById sel
-            match byId with
-            | Some dto -> return Some dto
-            | None ->
+            match! queries.GetById sel with
+            | Ok (Some dto) -> return Some dto
+            | Ok None ->
                 let! matching =
                     queries.Filter (fun d ->
                         d.ExplainedArtifactId.Equals(sel, StringComparison.OrdinalIgnoreCase)
                         || d.ExplanationId.Equals(sel, StringComparison.OrdinalIgnoreCase))
                 return List.tryHead matching
+            | Error err when err.Code = "VALIDATION_FAILED" ->
+                let! matching =
+                    queries.Filter (fun d ->
+                        d.ExplainedArtifactId.Equals(sel, StringComparison.OrdinalIgnoreCase)
+                        || d.ExplanationId.Equals(sel, StringComparison.OrdinalIgnoreCase))
+                return List.tryHead matching
+            | Error _ -> return None
         | None ->
             let! all = queries.GetAll()
             return List.tryHead all

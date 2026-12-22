@@ -49,7 +49,7 @@ let create
         taskResult {
             let! req: ValidatedExceptionEvaluationReq = liftValidation (ACL.toEvaluationReq rawReq)
 
-            do! requireEntityExists ports.PlanningScopeExists req.PlanningScopeId "PlanningScope" PlanningScopeId.value
+            do! requireEntityExistsOfTask ports.PlanningScopeExists req.PlanningScopeId "PlanningScope" PlanningScopeId.value
 
             let! prereqsOk: bool = protect (ports.GetScopeExceptionPrerequisites req.PlanningScopeId)
             let! changes: SupplyChangeEvidenceFact list = protect (ports.GetSupplyChangeEvidence req.PlanningScopeId)

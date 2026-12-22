@@ -78,7 +78,9 @@ type InitiateForecastCycleReq =
 
 type SelectChampionModelReq =
     { PublicationId: string
-      ChampionModelId: string }
+      ChampionModelId: string
+      WapeImprovementPercentage: decimal option
+      EvaluationPeriodsCount: int option }
 
 type ProduceForecastProjectionReq =
     { PublicationId: string }
@@ -90,7 +92,8 @@ type ApplyPlannerOverrideReq =
       BucketStart: DateTimeOffset
       NewValue: decimal
       Justification: string
-      PlannerId: string }
+      PlannerId: string
+      IsDemandManagerApproved: bool }
 
 type PublishForecastPublicationReq =
     { PublicationId: string }

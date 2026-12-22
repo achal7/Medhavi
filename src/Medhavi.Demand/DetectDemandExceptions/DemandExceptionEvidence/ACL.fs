@@ -7,6 +7,7 @@ open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Demand
 open Medhavi.Demand
+open Medhavi.Demand.Helpers
 open Model
 open Medhavi.Foundation.Validations
 

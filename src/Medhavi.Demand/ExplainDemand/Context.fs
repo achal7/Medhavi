@@ -3,6 +3,7 @@ module Medhavi.Demand.ExplainDemand.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -11,6 +12,7 @@ open Medhavi.Foundation.Observation
 open Medhavi.Contracts.Demand
 open Medhavi.Demand
 open Medhavi.Demand.ExplainDemand.DemandExplanation.Model
+open Medhavi.Demand.ExplainDemand.DemandExplanation.Ports
 open Medhavi.Demand.ExplainDemand.DemandExplanation.Policies
 open Medhavi.Demand.ExplainDemand.DemandExplanation.Projections
 open Medhavi.Demand.ExplainDemand.Workflows
@@ -27,7 +29,8 @@ let create
     (deps: EnvelopeStoreDependencies<DemandExplanationEvent>)
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<DemandExplanationEvent, DemandExplanationDto, DemandExplanationId>)
-    (policy: ExplanationGovernancePolicy)
+    (getPolicy: unit -> Task<ExplanationGovernancePolicy>)
+    (explainPorts: ExplainDemandPorts)
     : TaskResult<DemandExplanationContext, ApplicationError> =
     taskResult {
 
@@ -52,15 +55,22 @@ let create
             DemandExplanation.Capabilities.create
                 repo
                 publishKnowledge
-                policy
+                getPolicy
                 deps
+                explainPorts
 
         // 4. Instantiate parent capability API
-        let commands = Capabilities.create aggregateApi deps.DispatchEnvelope
+        let commands = Capabilities.create aggregateApi
 
         // 5. Wire workflow
         let workflowDeps: DemandExplanationWorkflowDependencies =
-            { Subscribe = deps.Subscribe
+            { ForecastPublishedCodec = Medhavi.Foundation.Codec.json
+              QualityAlertCodec = Medhavi.Foundation.Codec.json
+              CriticalBehaviorCodec = Medhavi.Foundation.Codec.json
+              ExceptionDetectionCodec = Medhavi.Foundation.Codec.json
+              ExplanationEventCodec = Medhavi.Foundation.Codec.json
+              Subscribe = deps.Subscribe
+              DispatchEnvelope = deps.DispatchEnvelope
               ExplanationApi = commands }
 
         let! workflowSub: IDisposable =
@@ -69,10 +79,17 @@ let create
             |> TaskResult.mapError (fun err ->
                 Infrastructure(EventStore($"Failed to create demand explanation workflow: {err}")))
 
+        let! notifSub: IDisposable =
+            createDemandExplanationNotificationNodeWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError (fun err ->
+                Infrastructure(EventStore($"Failed to create demand explanation notification workflow: {err}")))
+
         // 6. Lifecycle disposables
         let dispose () =
             queryCtx.Dispose()
             workflowSub.Dispose()
+            notifSub.Dispose()
 
         return
             { Commands = commands

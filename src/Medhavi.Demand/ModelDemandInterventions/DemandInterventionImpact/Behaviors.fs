@@ -34,12 +34,14 @@ let assessInterventionImpact
     : Decide<DemandInterventionImpact, AssessInterventionImpactCmd, DemandInterventionImpactEvent> =
     fun (cmd: AssessInterventionImpactCmd) (state: DemandInterventionImpact option) ->
         result {
-            let assessment =
+            let! assessment =
                 modelInterventionLift
                     cmd.InterventionType
                     cmd.InterventionMagnitude
                     cmd.HistoricalPairs
                     cmd.BaselineDemand
+                    cmd.AnalogHistoricalPairs
+                    cmd.AnalogBaselineDemand
                     policy
 
             let currentVersion =
@@ -71,7 +73,7 @@ let assessInterventionImpact
                 buildDecisionTrace
                     (Some policy.PolicyId)
                     (Some policy.Version)
-                    "AB-D-018"
+                    ArsIdentifiers.Capabilities.modelDemandInterventions.Id
                     decisionOutcome
                     state
                     events

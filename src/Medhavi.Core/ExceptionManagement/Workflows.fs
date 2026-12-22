@@ -10,24 +10,24 @@ open Medhavi.Common
 open Medhavi.SemanticModel
 open Medhavi.Foundation.Contracts
 open Medhavi.SharedKernel.BusinessNotifications
-open Medhavi.Contracts.Core.Exception
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Core.ArsIdentifiers
 
 type EvidenceWorkflowDependencies =
-    { DemandCodec: Codec<DemandExceptionEvidenceNotification>
+    { DemandCodec: Codec<DemandExceptionDetectionEvidenceNotification>
       SupplyCodec: Codec<SupplyExceptionEvidenceNotification>
       InventoryCodec: Codec<InventoryExceptionEvidenceNotification>
       Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
       ExceptionApi: ExceptionApi }
 
-let private toDemandEvidenceReq (n: DemandExceptionEvidenceNotification) : ExceptionEvidenceReq =
-    { ConstraintReference = n.ConstraintReference
-      Classification = VocabularyEntryId.value n.Classification
-      AffectedScopeType = VocabularyEntryId.value n.AffectedScopeType
-      AffectedScopeIdentifier = n.AffectedScopeIdentifier
-      EvidenceReference = n.EvidenceReference
-      Severity = n.Severity |> Option.map VocabularyEntryId.value
-      EvidenceTime = Timestamp.value n.EvidenceTime }
+let private toDemandEvidenceReq (n: DemandExceptionDetectionEvidenceNotification) : ExceptionEvidenceReq =
+    { ConstraintReference = $"{n.EntityType}:{n.EntityId}:{n.TriggeringMetric}"
+      Classification = n.ExceptionType
+      AffectedScopeType = n.EntityType
+      AffectedScopeIdentifier = n.EntityId
+      EvidenceReference = Some n.EvidenceId
+      Severity = Some n.Severity
+      EvidenceTime = Timestamp.value n.Timestamp }
 
 let private toSupplyEvidenceReq (n: SupplyExceptionEvidenceNotification) : ExceptionEvidenceReq =
     { ConstraintReference = n.ConstraintReference

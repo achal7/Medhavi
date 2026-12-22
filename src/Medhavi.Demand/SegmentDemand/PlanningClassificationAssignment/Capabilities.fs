@@ -17,41 +17,44 @@ open Model
 open Policies
 
 type AggregateApi =
-    { Classify: ClassifyPlanningEntityReq -> Task<Result<PlanningClassificationAssignment, ApplicationError>>
-      Override: OverridePlanningClassificationReq -> Task<Result<PlanningClassificationAssignment, ApplicationError>> }
+    {
+        Classify: ClassifyPlanningEntityReq -> Task<Result<PlanningClassificationAssignment, ApplicationError>>
+        Override: OverridePlanningClassificationReq -> Task<Result<PlanningClassificationAssignment, ApplicationError>>
+    }
 
 let private liftValidation validationResult =
     validationResult
     |> Validation.toResult
-    |> Result.mapError (fun errs ->
-        let domainErrs = errs |> List.map (fun e -> ("", $"{e}"))
+    |> Result.mapError(fun errs ->
+        let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
         ApplicationError.Validation domainErrs)
 
 let create
     (repo: Repository<PlanningClassificationAssignment, PlanningClassificationAssignmentId, PlanningClassificationEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (policy: SegmentationPolicy)
-    (overridePolicy: SegmentationOverridePolicy)
+    (getPolicy: unit -> Task<SegmentationPolicy>)
+    (getOverridePolicy: unit -> Task<SegmentationOverridePolicy>)
     (deps: EnvelopeStoreDependencies<PlanningClassificationEvent>)
     (ports: DemandPorts)
     : AggregateApi =
 
     let classify (req: ClassifyPlanningEntityReq) : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
         taskResult {
-            let! cmd = liftValidation (ACL.toClassifyCmd req)
+            let! cmd = liftValidation(ACL.toClassifyCmd req)
+            let! policy = protect(getPolicy())
 
             // If analog item is not explicitly provided in request for an Item entity, attempt lookup via port
             let! effectiveCmd =
-                task {
-                    match cmd.EntityType, cmd.AnalogItemId with
-                    | Item, None ->
-                        match ItemId.create cmd.EntityId with
-                        | Ok itemId ->
+                match cmd.EntityType, cmd.AnalogItemId with
+                | Item, None ->
+                    match ItemId.create cmd.EntityId with
+                    | Ok itemId ->
+                        taskResult {
                             let! analogOpt = ports.GetAnalogItem itemId
-                            return Ok { cmd with AnalogItemId = analogOpt }
-                        | Error _ -> return Ok cmd
-                    | _ -> return Ok cmd
-                }
+                            return { cmd with AnalogItemId = analogOpt }
+                        }
+                    | Error _ -> TaskResult.FromResult(Ok cmd)
+                | _ -> TaskResult.FromResult(Ok cmd)
 
             let pipeline =
                 CommandPipeline.create
@@ -63,9 +66,12 @@ let create
             return! runPipeline pipeline publishKnowledge id effectiveCmd
         }
 
-    let overrideClassification (req: OverridePlanningClassificationReq) : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
+    let overrideClassification
+        (req: OverridePlanningClassificationReq)
+        : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
         taskResult {
-            let! cmd = liftValidation (ACL.toOverrideCmd req)
+            let! cmd = liftValidation(ACL.toOverrideCmd req)
+            let! overridePolicy = protect(getOverridePolicy())
 
             let pipeline =
                 CommandPipeline.create
@@ -77,5 +83,7 @@ let create
             return! runPipeline pipeline publishKnowledge id cmd
         }
 
-    { Classify = classify
-      Override = overrideClassification }
+    {
+        Classify = classify
+        Override = overrideClassification
+    }

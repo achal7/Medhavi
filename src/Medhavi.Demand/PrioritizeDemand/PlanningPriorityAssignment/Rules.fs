@@ -69,8 +69,8 @@ let prioritizationRules: Rule<PrioritizationRuleInput> list =
 /// Mandatory justification rule for manual planner overrides (PO-D-040)
 let overrideJustificationRule: Rule<OverrideRuleInput> =
     Rule.create
-        "BR-D-310-OVR"
-        "Manual priority overrides require non-empty business justification and registered planner"
+        ArsIdentifiers.Policies.prioritizationOverridePolicy.Id
+        ArsIdentifiers.Policies.prioritizationOverridePolicy.Explanation
         (fun input ->
             if input.Policy.RequireJustification then
                 not (System.String.IsNullOrWhiteSpace input.Justification)

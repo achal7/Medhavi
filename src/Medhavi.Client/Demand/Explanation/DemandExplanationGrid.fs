@@ -21,8 +21,8 @@ module DemandExplanationActions =
         { Id = ActionDefId.literal "demand_explanation.establish"
           DisplayName = "Establish Explanation"
           Icon = "psychology"
-          Scope = SingleEntityScope
-          ExecutionMode = Direct
+          Scope = GlobalScope
+          ExecutionMode = Parameterized("demand-explanation-establish-form", "Establish Demand Explanation")
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = true }
 

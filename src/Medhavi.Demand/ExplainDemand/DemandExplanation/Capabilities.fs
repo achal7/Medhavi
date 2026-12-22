@@ -27,13 +27,31 @@ let private liftValidation validationResult =
 let create
     (repo: Repository<DemandExplanation, DemandExplanationId, DemandExplanationEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (policy: ExplanationGovernancePolicy)
+    (getPolicy: unit -> Task<ExplanationGovernancePolicy>)
     (deps: EnvelopeStoreDependencies<DemandExplanationEvent>)
+    (explainPorts: Ports.ExplainDemandPorts)
     : AggregateApi =
 
     let establish (req: EstablishDemandExplanationReq) : Task<Result<DemandExplanation, ApplicationError>> =
         taskResult {
-            let! cmd = liftValidation(ACL.toEstablishCmd policy req)
+            let! policy = protect(getPolicy ())
+            let! directTraces =
+                protect(explainPorts.GetDecisionTraces req.ExplainedArtifactType req.ExplainedArtifactId)
+
+            let causalIds = directTraces |> List.collect(fun t -> t.CausalDecisionIds) |> List.distinct
+
+            let! chainedTraces =
+                if causalIds.IsEmpty then
+                    TaskResult.return' []
+                else
+                    protect(explainPorts.GetCausalChain causalIds)
+
+            let! sourceRefs =
+                protect(explainPorts.GetSourceArtifactRefs req.ExplainedArtifactType req.ExplainedArtifactId)
+
+            let allTraces = (directTraces @ chainedTraces) |> List.distinctBy(fun t -> t.DecisionId)
+
+            let! cmd = liftValidation(ACL.toEstablishCmdWithEvidence policy allTraces sourceRefs req)
 
             // 1. Check idempotency: If explanation already exists for this exact artifact version, return existing
             let! existingOpt =

@@ -1125,20 +1125,25 @@ Additional evidence notifications may be added only after the owning domain publ
 | CR-C-006 | Activate Item Transition | BW-C-006 | FS-C-006 |
 | CR-C-007 | Retire Item Transition | BW-C-007 | FS-C-007 |
 
-### Enterprise Events Published
+### Enterprise Events Published (O3 Ratified — Amended to Match Implementation)
 
 | ID | Business Fact | Published By |
 |----|---------------|--------------|
-| EV-C-006 | Item Transition Registered | AB-C-005 |
-| EV-C-007 | Item Transition Activated | AB-C-006 |
-| EV-C-008 | Item Transition Retired | AB-C-007 |
+| EV-C-006 | Item Transition Recognized | AB-C-005 |
+| EV-C-007 | Item Transition Suspended | AB-C-006 |
+| EV-C-008 | Item Transition Reinstated | AB-C-007 |
+| EV-C-009 | Item Transition Retired | AB-C-008 |
 
-### Business Notifications Published
+### Business Notifications Published (O3 Ratified — Amended to Match Implementation)
 
 | ID | References EV | Business Information | Delivery | Ordering | Timeliness |
 |----|---------------|---------------------|----------|----------|------------|
-| BN-C-004 | EV-C-007 | Item Transition Activated: Transition Identifier, Superseded Item, Superseding Item, Transition Type, Effective Date, History Mapping Rule, Substitution Eligibility | At-least-once | Per transition | Near-real-time |
-| BN-C-005 | EV-C-008 | Item Transition Retired: Transition Identifier, Superseded Item, Superseding Item | At-least-once | Per transition | Near-real-time |
+| BN-C-004 | EV-C-006 | Item Transition Recognized: Transition Identifier, Superseded Item, Superseding Item, Transition Type, Effective Date, History Mapping Rule, Substitution Eligibility | At-least-once | Per transition | Near-real-time |
+| BN-C-005 | EV-C-007 | Item Transition Suspended: Transition Identifier, Superseded Item, Superseding Item, Suspension Time | At-least-once | Per transition | Near-real-time |
+| BN-C-006 | EV-C-008 | Item Transition Reinstated: Transition Identifier, Superseded Item, Superseding Item, Reinstatement Time | At-least-once | Per transition | Near-real-time |
+| BN-C-007 | EV-C-009 | Item Transition Retired: Transition Identifier, Superseded Item, Superseding Item, Retirement Time | At-least-once | Per transition | Near-real-time |
+
+> **Governance Amendment:** `DemandManagement` is permanently owned by `Medhavi.Demand` under canonical ID `CA-D-012` (`EV-D-031` Recorded, `EV-D-032` Satisfied, `EV-D-033` Cancelled). Any legacy Core references (`CA-C-022`, `CR-C-009`..`CR-C-011`, `PO-C-004`) are formally retired.
 
 ### Business Notifications Consumed
 

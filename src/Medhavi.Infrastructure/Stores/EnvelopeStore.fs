@@ -5,38 +5,13 @@ open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 
-/// Position information captured from the event store
-type Position =
-    { GlobalPosition: int64 option // e.g., commit/prepare/global pos (for $all / category resume)
-      StreamPosition: int64 option // event number within stream (stream revision)
-      CommitPosition: int64 option } // commit/prepare position if available
-
-    static member Default =
-        { GlobalPosition = None
-          StreamPosition = None
-          CommitPosition = None }
-
-type EnvelopedEvent =
-    { Envelope: Envelope
-      Position: Position
-      ReadFrom: string option } // the stream we read from (e.g., "$all" or "$et-MyType")
-
-type AppendResult =
-    { StreamName: string
-      Position: Position option
-      NextExpectedStreamRevision: int64 option }
-
-type SubscriptionMode =
-    | All
-    | Stream of string
-
-type SubscriptionHandle = { Id: Guid; Unsubscribe: unit -> Task }
-
-/// Expected revision / concurrency token for append operations.
-type ExpectedRevision =
-    | Any
-    | NoStream
-    | StreamRevision of int64
+// Re-export single canonical transport types from Medhavi.Foundation.Contracts (CN-003 — zero duplicate types).
+type Position = Medhavi.Foundation.Contracts.Position
+type EnvelopedEvent = Medhavi.Foundation.Contracts.EnvelopedEvent
+type AppendResult = Medhavi.Foundation.Contracts.AppendResult
+type SubscriptionMode = Medhavi.Foundation.Contracts.SubscriptionMode
+type SubscriptionHandle = Medhavi.Foundation.Contracts.SubscriptionHandle
+type ExpectedRevision = Medhavi.Foundation.Contracts.ExpectedRevision
 
 type EnvelopeStoreError =
     | ReadError of string
@@ -69,12 +44,12 @@ type EnvelopeStoreOps =
             string
                 -> Envelope list
                 -> string
-                -> Envelope
+                -> Envelope list
                 -> ExpectedRevision
                 -> Threading.CancellationToken
                 -> TaskResult<AppendResult, EnvelopeStoreError>
 
-        /// Read events from a named stream starting at an optional stream revision (inclusive).
+        /// Read events from a named stream strictly after an optional stream revision (exclusive).
         ReadStream:
             string
                 -> Position option

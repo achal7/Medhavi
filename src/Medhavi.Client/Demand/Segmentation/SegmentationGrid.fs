@@ -31,8 +31,7 @@ module SegmentationActions =
           DisplayName = "Override Classification"
           Icon = "edit_note"
           Scope = SingleEntityScope
-          ExecutionMode =
-            RequiresConfirmation "Apply planner override to this entity's planning classification?"
+          ExecutionMode = Parameterized("demand-segmentation-override-form", "Override Planning Classification (ABC/XYZ)")
           RequiredRoles = [ "Planner"; "LeadPlanner" ]
           IsPrimary = false }
 

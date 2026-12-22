@@ -123,84 +123,89 @@ let buildDecisionNodes
     (traces: DecisionTrace list)
     : ExplanationNode list * ExplanationEdge list =
 
-    let nodes = ResizeArray<ExplanationNode>()
-    let edges = ResizeArray<ExplanationEdge>()
+    let perTrace =
+        traces
+        |> List.mapi (fun traceIdx (trace: DecisionTrace) ->
+            let decisionNodeId = makeNodeId artifactType artifactId version "decision" $"{trace.DecisionId}-{traceIdx}"
 
-    traces
-    |> List.iteri (fun traceIdx (trace: DecisionTrace) ->
-        let decisionNodeId = makeNodeId artifactType artifactId version "decision" $"{trace.DecisionId}-{traceIdx}"
+            let rulesSummary =
+                trace.RulesEvaluated
+                |> List.map (fun (r: RuleEvaluation) ->
+                    let status = if r.Passed then "Passed" else "Failed"
+                    $"{r.RuleId}: {status}")
+                |> String.concat ", "
 
-        let rulesSummary =
-            trace.RulesEvaluated
-            |> List.map (fun (r: RuleEvaluation) ->
-                let status = if r.Passed then "Passed" else "Failed"
-                $"{r.RuleId}: {status}")
-            |> String.concat ", "
+            let policyStr =
+                match trace.PolicyId, trace.PolicyVersion with
+                | Some pId, Some pVer -> $"{pId}:v{pVer}"
+                | Some pId, None -> pId
+                | _ -> "None"
 
-        let policyStr =
-            match trace.PolicyId, trace.PolicyVersion with
-            | Some pId, Some pVer -> $"{pId}:v{pVer}"
-            | Some pId, None -> pId
-            | _ -> "None"
-
-        let decisionProps =
-            [ "DecisionId", trace.DecisionId
-              "CapabilityId", trace.CapabilityId
-              "RationaleSummary", trace.Rationale.Summary
-              "RationaleEvidence", trace.Rationale.Evidence |> String.concat "; "
-              "PolicyId", policyStr
-              "RulesEvaluatedSummary", rulesSummary
-              "SemanticObjectIds", String.concat ", " trace.SemanticObjectIds ]
-            |> Map.ofList
-
-        nodes.Add
-            { NodeId = decisionNodeId
-              NodeType = "DecisionTrace"
-              Label = $"Decision: {trace.DecisionId}"
-              Properties = decisionProps
-              IsHypothetical = false }
-
-        // 1. Build child RuleEvaluation nodes linked to parent decision (EvaluatedBy)
-        trace.RulesEvaluated
-        |> List.iteri (fun ruleIdx (ruleEval: RuleEvaluation) ->
-            let ruleNodeId = makeNodeId artifactType artifactId version "rule" $"{ruleEval.RuleId}-{traceIdx}-{ruleIdx}"
-
-            let ruleProps =
-                [ "RuleId", ruleEval.RuleId
-                  "Passed", string ruleEval.Passed
-                  "Evidence", ruleEval.Evidence |> String.concat "; "
-                  "ReasonCode", ruleEval.ReasonCode |> Option.defaultValue "None" ]
+            let decisionProps =
+                [ "DecisionId", trace.DecisionId
+                  "CapabilityId", trace.CapabilityId
+                  "RationaleSummary", trace.Rationale.Summary
+                  "RationaleEvidence", trace.Rationale.Evidence |> String.concat "; "
+                  "PolicyId", policyStr
+                  "RulesEvaluatedSummary", rulesSummary
+                  "SemanticObjectIds", String.concat ", " trace.SemanticObjectIds ]
                 |> Map.ofList
 
-            nodes.Add
-                { NodeId = ruleNodeId
-                  NodeType = "RuleEvaluation"
-                  Label = $"Rule: {ruleEval.RuleId}"
-                  Properties = ruleProps
+            let decisionNode =
+                { NodeId = decisionNodeId
+                  NodeType = "DecisionTrace"
+                  Label = $"Decision: {trace.DecisionId}"
+                  Properties = decisionProps
                   IsHypothetical = false }
 
-            let edgeId = makeEdgeId decisionNodeId ruleNodeId BusinessRelationship.EvaluatedBy.AsString
-            edges.Add
-                { EdgeId = edgeId
-                  SourceNode = decisionNodeId
-                  TargetNode = ruleNodeId
-                  Relationship = BusinessRelationship.EvaluatedBy.AsString
-                  IsHypothetical = false })
+            // 1. Build child RuleEvaluation nodes and edges linked to parent decision (EvaluatedBy)
+            let ruleNodes, ruleEdges =
+                trace.RulesEvaluated
+                |> List.mapi (fun ruleIdx (ruleEval: RuleEvaluation) ->
+                    let ruleNodeId = makeNodeId artifactType artifactId version "rule" $"{ruleEval.RuleId}-{traceIdx}-{ruleIdx}"
 
-        // 2. Link governing Policy Node to Decision Trace (GovernedBy)
-        match trace.PolicyId with
-        | Some pId when not (String.IsNullOrWhiteSpace pId) && pId <> "None" ->
-            let policyNodeId = makeNodeId artifactType artifactId version "policy" pId
-            let edgeId = makeEdgeId policyNodeId decisionNodeId BusinessRelationship.GovernedBy.AsString
-            edges.Add
-                { EdgeId = edgeId
-                  SourceNode = policyNodeId
-                  TargetNode = decisionNodeId
-                  Relationship = BusinessRelationship.GovernedBy.AsString
-                  IsHypothetical = false }
-        | _ -> ())
+                    let ruleProps =
+                        [ "RuleId", ruleEval.RuleId
+                          "Passed", string ruleEval.Passed
+                          "Evidence", ruleEval.Evidence |> String.concat "; "
+                          "ReasonCode", ruleEval.ReasonCode |> Option.defaultValue "None" ]
+                        |> Map.ofList
 
-    nodes |> Seq.toList, edges |> Seq.toList
+                    let ruleNode =
+                        { NodeId = ruleNodeId
+                          NodeType = "RuleEvaluation"
+                          Label = $"Rule: {ruleEval.RuleId}"
+                          Properties = ruleProps
+                          IsHypothetical = false }
+
+                    let edgeId = makeEdgeId decisionNodeId ruleNodeId BusinessRelationship.EvaluatedBy.AsString
+                    let ruleEdge =
+                        { EdgeId = edgeId
+                          SourceNode = decisionNodeId
+                          TargetNode = ruleNodeId
+                          Relationship = BusinessRelationship.EvaluatedBy.AsString
+                          IsHypothetical = false }
+
+                    ruleNode, ruleEdge)
+                |> List.unzip
+
+            // 2. Link governing Policy Node to Decision Trace (GovernedBy)
+            let policyEdges =
+                match trace.PolicyId with
+                | Some pId when not (String.IsNullOrWhiteSpace pId) && pId <> "None" ->
+                    let policyNodeId = makeNodeId artifactType artifactId version "policy" pId
+                    let edgeId = makeEdgeId policyNodeId decisionNodeId BusinessRelationship.GovernedBy.AsString
+                    [ { EdgeId = edgeId
+                        SourceNode = policyNodeId
+                        TargetNode = decisionNodeId
+                        Relationship = BusinessRelationship.GovernedBy.AsString
+                        IsHypothetical = false } ]
+                | _ -> []
+
+            (decisionNode :: ruleNodes), (ruleEdges @ policyEdges))
+
+    let nodeLists, edgeLists = List.unzip perTrace
+    List.collect id nodeLists, List.collect id edgeLists
 
 /// Builds SourceArtifact nodes from preserved historical evidence references
 let buildSourceArtifactNodes
@@ -399,27 +404,25 @@ let buildReasoningGraph
     let traceToTraceEdges = buildTraceToTraceEdges decisionNodes
 
     // 4. Build Causal Edges from Source Evidence to Decision Trace (or Target Node)
-    let connectingEdges = ResizeArray<ExplanationEdge>()
-
     let firstDecisionTraceOpt = decisionNodes |> List.tryFind (fun n -> n.NodeType = "DecisionTrace")
     let lastDecisionTraceOpt = decisionNodes |> List.filter (fun n -> n.NodeType = "DecisionTrace") |> List.tryLast
 
-    sourceNodes
-    |> List.iter (fun sn ->
-        let srcType = sn.Properties |> Map.tryFind "ArtifactType" |> Option.defaultValue "Unknown"
-        let rel =
-            template.RelationshipMapping
-            |> Map.tryFind (srcType, artifactType)
-            |> Option.defaultValue BusinessRelationship.DerivedFrom.AsString
+    let sourceConnectingEdges =
+        sourceNodes
+        |> List.map (fun sn ->
+            let srcType = sn.Properties |> Map.tryFind "ArtifactType" |> Option.defaultValue "Unknown"
+            let rel =
+                template.RelationshipMapping
+                |> Map.tryFind (srcType, artifactType)
+                |> Option.defaultValue BusinessRelationship.DerivedFrom.AsString
 
-        // If decision traces exist, connect source evidence to the decision that consumed it (2-hop provenance)
-        let destinationNodeId =
-            match firstDecisionTraceOpt with
-            | Some firstDecision -> firstDecision.NodeId
-            | None -> targetNodeId
+            // If decision traces exist, connect source evidence to the decision that consumed it (2-hop provenance)
+            let destinationNodeId =
+                match firstDecisionTraceOpt with
+                | Some firstDecision -> firstDecision.NodeId
+                | None -> targetNodeId
 
-        let edgeId = makeEdgeId sn.NodeId destinationNodeId rel
-        connectingEdges.Add
+            let edgeId = makeEdgeId sn.NodeId destinationNodeId rel
             { EdgeId = edgeId
               SourceNode = sn.NodeId
               TargetNode = destinationNodeId
@@ -427,30 +430,32 @@ let buildReasoningGraph
               IsHypothetical = false })
 
     // 5. Connect Last Decision Trace to Target Node (PublishedAs / DeterminedBy)
-    match lastDecisionTraceOpt with
-    | Some lastDecision ->
-        let edgeId = makeEdgeId lastDecision.NodeId targetNodeId BusinessRelationship.PublishedAs.AsString
-        connectingEdges.Add
-            { EdgeId = edgeId
-              SourceNode = lastDecision.NodeId
-              TargetNode = targetNodeId
-              Relationship = BusinessRelationship.PublishedAs.AsString
-              IsHypothetical = false }
-    | None -> ()
+    let lastDecisionEdges =
+        match lastDecisionTraceOpt with
+        | Some lastDecision ->
+            let edgeId = makeEdgeId lastDecision.NodeId targetNodeId BusinessRelationship.PublishedAs.AsString
+            [ { EdgeId = edgeId
+                SourceNode = lastDecision.NodeId
+                TargetNode = targetNodeId
+                Relationship = BusinessRelationship.PublishedAs.AsString
+                IsHypothetical = false } ]
+        | None -> []
 
     // 6. Connect Factor Attribution Nodes to Target Node (InfluencedBy)
-    factorNodes
-    |> List.iter (fun fn ->
-        let edgeId = makeEdgeId fn.NodeId targetNodeId BusinessRelationship.InfluencedBy.AsString
-        connectingEdges.Add
+    let factorConnectingEdges =
+        factorNodes
+        |> List.map (fun fn ->
+            let edgeId = makeEdgeId fn.NodeId targetNodeId BusinessRelationship.InfluencedBy.AsString
             { EdgeId = edgeId
               SourceNode = fn.NodeId
               TargetNode = targetNodeId
               Relationship = BusinessRelationship.InfluencedBy.AsString
               IsHypothetical = false })
 
+    let connectingEdges = sourceConnectingEdges @ lastDecisionEdges @ factorConnectingEdges
+
     let preliminaryNodes = targetNode :: (policyNodes @ decisionNodes @ sourceNodes @ factorNodes)
-    let preliminaryEdges = ruleEdgesAndPolicyEdges @ traceToTraceEdges @ (connectingEdges |> Seq.toList)
+    let preliminaryEdges = ruleEdgesAndPolicyEdges @ traceToTraceEdges @ connectingEdges
 
     // 7. Synthesize the BusinessContext node from the complete preliminary graph
     let contextNode = buildBusinessContextNode artifactType artifactId version preliminaryNodes preliminaryEdges targetNodeId

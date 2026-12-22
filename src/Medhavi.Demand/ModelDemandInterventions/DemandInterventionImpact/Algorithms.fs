@@ -6,6 +6,8 @@ open System
 open MathNet.Numerics
 open MathNet.Numerics.LinearRegression
 open MathNet.Numerics.Statistics
+open Medhavi.Common
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Demand
 open Model
@@ -32,99 +34,151 @@ let computeLogLogElasticity (pairs: (float * float) list) : (float * float) opti
         let ys = validPairs |> List.map snd |> List.toArray
         let r = Correlation.Pearson(xs, ys)
         let rSquared = if Double.IsNaN r then 0.0 else r * r
-        let struct (intercept, slope) = SimpleRegression.Fit(xs, ys)
+        let struct (_intercept, slope) = SimpleRegression.Fit(xs, ys)
         Some(slope, rSquared)
 
-/// BA-D-016: Model Intervention Lift
+let private computeElasticityLift
+    (interventionType: InterventionType)
+    (magnitude: decimal)
+    (baseline: decimal)
+    (elasticity: decimal)
+    : decimal =
+    let percentChange = magnitude / 100.0m
+
+    match interventionType with
+    | PriceChange -> baseline * (max 0.0m (elasticity * percentChange))
+    | Promotion -> baseline * (max 0.0m ((elasticity * 0.8m + 0.3m) * percentChange))
+    | MarketingEvent -> baseline * (max 0.0m (percentChange * 0.25m))
+    | NewProductIntroduction -> baseline * (max 0.0m (percentChange * 0.50m))
+    | ChannelShift -> baseline * (max 0.0m (percentChange * 0.15m))
+
+let private tryElasticityBasedLift
+    (pairs: (decimal * decimal) list)
+    (minPeriods: int)
+    (interventionType: InterventionType)
+    (magnitude: decimal)
+    (baseline: decimal)
+    (approach: ModelingApproach)
+    : LiftAssessmentResult option =
+    let validPairs = pairs |> List.filter (fun (f, a) -> f > 0.0m && a > 0.0m)
+    let pairCount = validPairs.Length
+
+    if pairCount < minPeriods then
+        None
+    else
+        let floatPairs = validPairs |> List.map (fun (f, a) -> (float a, float f))
+
+        match computeLogLogElasticity floatPairs with
+        | Some(slope, r2) when not (Double.IsNaN slope) && not (Double.IsInfinity slope) ->
+            let elasticity = decimal (abs slope)
+            let safeLift = max 0.0m (computeElasticityLift interventionType magnitude baseline elasticity)
+            let qty = Quantity.create safeLift |> Result.defaultValue Quantity.zero
+
+            let sampleBonus = min 0.15m (decimal pairCount / 100.0m)
+            let fitBonus = min 0.20m (decimal r2 * 0.20m)
+
+            let confidence =
+                match approach with
+                | HistoricalElasticity -> min 0.95m (0.60m + sampleBonus + fitBonus)
+                | AnalogBased -> min 0.80m (0.55m + (sampleBonus * 0.5m) + (fitBonus * 0.5m))
+                | ExpertJudgment -> 0.45m
+
+            let approachLabel =
+                match approach with
+                | AnalogBased -> "Analog-Based Elasticity"
+                | _ -> "Historical Elasticity"
+
+            let rationale =
+                sprintf
+                    "Assessed lift of %.2f units using %s (elasticity = %.2f, R² = %.2f, sample size = %d periods)."
+                    safeLift
+                    approachLabel
+                    elasticity
+                    r2
+                    pairCount
+
+            Some
+                { AssessedLift = qty
+                  LiftConfidence = confidence
+                  ApproachUsed = approach
+                  Rationale = rationale }
+        | _ -> None
+
+/// BA-D-016: Model Intervention Lift (PO-D-050: HistoricalElasticity -> AnalogBased -> ExpertJudgment)
 let modelInterventionLift
     (interventionType: InterventionType)
     (magnitude: decimal)
     (historicalPairs: (decimal * decimal) list)
     (baselineDemandOpt: decimal option)
+    (analogHistoricalPairs: (decimal * decimal) list)
+    (analogBaselineOpt: decimal option)
     (policy: InterventionModelingGovernancePolicy)
-    : LiftAssessmentResult =
+    : Result<LiftAssessmentResult, DomainError> =
 
-    let baseline = baselineDemandOpt |> Option.defaultValue 100.0m
-    let validHistoricalPairs = historicalPairs |> List.filter (fun (f, a) -> f > 0.0m && a > 0.0m)
-    let pairCount = validHistoricalPairs.Length
+    let resolvedBaselineOpt =
+        match baselineDemandOpt, analogBaselineOpt with
+        | Some b, _ when b > 0.0m -> Some b
+        | _, Some ab when ab > 0.0m -> Some ab
+        | _ -> None
 
-    // Step 1: Attempt Historical Elasticity approach
-    let historicalAttempt =
-        if pairCount >= policy.MinHistoricalPeriodsForElasticity then
-            let floatPairs = validHistoricalPairs |> List.map (fun (f, a) -> (float a, float f))
-            match computeLogLogElasticity floatPairs with
-            | Some(slope, r2) when not (Double.IsNaN slope) && not (Double.IsInfinity slope) ->
-                let elasticity = decimal (abs slope)
+    match resolvedBaselineOpt with
+    | None ->
+        Error(
+            DomainError.validation
+                "BA-D-016 requires positive BaselineDemand (from request or DemandPorts baseline/analog lookup); refusing fabricated default."
+        )
+    | Some baseline ->
+        let historicalAttempt =
+            tryElasticityBasedLift
+                historicalPairs
+                policy.MinHistoricalPeriodsForElasticity
+                interventionType
+                magnitude
+                baseline
+                HistoricalElasticity
+
+        let analogAttempt () =
+            tryElasticityBasedLift
+                analogHistoricalPairs
+                policy.MinHistoricalPeriodsForElasticity
+                interventionType
+                magnitude
+                baseline
+                AnalogBased
+
+        match historicalAttempt with
+        | Some res -> Ok res
+        | None ->
+            match analogAttempt () with
+            | Some res -> Ok res
+            | None ->
+                // Step 3: Fallback to Expert Judgment using policy priors and verified baseline
+                let elasticity = abs policy.DefaultPriceElasticity
+                let percentChange = magnitude / 100.0m
+
                 let liftQty =
                     match interventionType with
-                    | PriceChange ->
-                        // Price reduction of magnitude%: % lift = elasticity * (magnitude / 100)
-                        let percentChange = magnitude / 100.0m
-                        let additionalRatio = elasticity * percentChange
-                        baseline * (max 0.0m additionalRatio)
-                    | Promotion ->
-                        let percentChange = magnitude / 100.0m
-                        let additionalRatio = (elasticity * 0.8m + 0.3m) * percentChange
-                        baseline * (max 0.0m additionalRatio)
-                    | MarketingEvent ->
-                        let boost = (magnitude / 100.0m) * 0.25m
-                        baseline * (max 0.0m boost)
-                    | NewProductIntroduction ->
-                        let adoptionRatio = (magnitude / 100.0m) * 0.50m
-                        baseline * (max 0.0m adoptionRatio)
-                    | ChannelShift ->
-                        let shiftRatio = (magnitude / 100.0m) * 0.15m
-                        baseline * (max 0.0m shiftRatio)
-
-                let confidence =
-                    let sampleBonus = min 0.15m (decimal pairCount / 100.0m)
-                    let fitBonus = min 0.20m (decimal r2 * 0.20m)
-                    min 0.95m (0.60m + sampleBonus + fitBonus)
+                    | PriceChange -> baseline * (max 0.0m (elasticity * percentChange))
+                    | Promotion -> baseline * (max 0.0m ((policy.DefaultPromotionLiftMultiplier - 1.0m) * percentChange))
+                    | MarketingEvent -> baseline * (max 0.0m (percentChange * 0.20m))
+                    | NewProductIntroduction -> baseline * (max 0.0m (percentChange * 0.40m))
+                    | ChannelShift -> baseline * (max 0.0m (percentChange * 0.10m))
 
                 let safeLift = max 0.0m liftQty
-                let qty = Quantity.create safeLift |> Result.defaultValue (Quantity.create 0.0m |> Result.toOption |> Option.get)
+                let qty = Quantity.create safeLift |> Result.defaultValue Quantity.zero
+                let validHistoricalCount = historicalPairs |> List.filter (fun (f, a) -> f > 0.0m && a > 0.0m) |> List.length
+                let confidence = if validHistoricalCount > 0 then 0.55m else 0.45m
 
                 let rationale =
-                    "Assessed lift of " + safeLift.ToString("N2") + " units using Historical Elasticity (elasticity = " + elasticity.ToString("F2") + ", R² = " + r2.ToString("F2") + ", sample size = " + (string pairCount) + " periods)."
+                    sprintf
+                        "Assessed lift of %.2f units using Expert Judgment fallback (default elasticity = %.2f, historical periods = %d < min required %d)."
+                        safeLift
+                        elasticity
+                        validHistoricalCount
+                        policy.MinHistoricalPeriodsForElasticity
 
-                Some
+                Ok
                     { AssessedLift = qty
                       LiftConfidence = confidence
-                      ApproachUsed = HistoricalElasticity
+                      ApproachUsed = ExpertJudgment
                       Rationale = rationale }
-            | _ -> None
-        else
-            None
-
-    // Step 2: Fallback to Analog / Expert Judgment approach
-    match historicalAttempt with
-    | Some res -> res
-    | None ->
-        // Use default elasticity and policy parameters (ExpertJudgment)
-        let elasticity = abs policy.DefaultPriceElasticity
-        let liftQty =
-            match interventionType with
-            | PriceChange ->
-                let percentChange = magnitude / 100.0m
-                baseline * (max 0.0m (elasticity * percentChange))
-            | Promotion ->
-                let percentChange = magnitude / 100.0m
-                baseline * (max 0.0m ((policy.DefaultPromotionLiftMultiplier - 1.0m) * percentChange))
-            | MarketingEvent ->
-                baseline * (max 0.0m ((magnitude / 100.0m) * 0.20m))
-            | NewProductIntroduction ->
-                baseline * (max 0.0m ((magnitude / 100.0m) * 0.40m))
-            | ChannelShift ->
-                baseline * (max 0.0m ((magnitude / 100.0m) * 0.10m))
-
-        let safeLift = max 0.0m liftQty
-        let qty = Quantity.create safeLift |> Result.defaultValue (Quantity.create 0.0m |> Result.toOption |> Option.get)
-        let confidence = if pairCount > 0 then 0.55m else 0.45m
-
-        let rationale =
-            "Assessed lift of " + safeLift.ToString("N2") + " units using Expert Judgment fallback (default elasticity = " + elasticity.ToString("F2") + ", historical periods = " + (string pairCount) + " < min required " + (string policy.MinHistoricalPeriodsForElasticity) + ")."
-
-        { AssessedLift = qty
-          LiftConfidence = confidence
-          ApproachUsed = ExpertJudgment
-          Rationale = rationale }

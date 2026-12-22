@@ -23,7 +23,7 @@ let recognize
               Policy = policy }
 
         let! (decision: DecisionOutcome<RecognitionOutcome>) =
-            Decisions.evaluateRecognition Rules.recognitionRules input
+            evaluateRecognition recognitionRules input
 
         match decision.Outcome with
         | RejectRecognition reasons ->
@@ -36,13 +36,15 @@ let recognize
                 )
 
         | RecognizeTransition ->
+            let intent = cmd.Intent
+
             let newTransition: ItemTransition =
-                { TransitionIdentifier = cmd.TransitionId
-                  SupersededItem = cmd.SupersededItem
-                  SupersedingItem = cmd.SupersedingItem
-                  TransitionType = cmd.TransitionType
-                  EffectiveDate = cmd.EffectiveDate
-                  EndDate = cmd.EndDate
+                { TransitionIdentifier = intent.TransitionId
+                  SupersededItem = intent.SupersededItem
+                  SupersedingItem = intent.SupersedingItem
+                  TransitionType = intent.TransitionType
+                  EffectiveDate = intent.EffectiveDate
+                  EndDate = intent.EndDate
                   LifecycleState = ItemTransitionLifecycleState.Active }
 
             let events = [ ItemTransitionRecognized newTransition ]
@@ -55,7 +57,7 @@ let recognize
                   PolicyId = Some policy.PolicyId
                   PolicyVersion = Some policy.Version
                   Rationale =
-                    { Summary = sprintf "Recognized Item Transition %A" (TransitionId.value cmd.TransitionId)
+                    { Summary = $"Recognized Item Transition %A{TransitionId.value intent.TransitionId}"
                       Evidence = decision.Evaluations |> List.collect(fun e -> e.Evidence)
                       Alternatives = [ ("RejectRecognition", "All recognition criteria satisfied") ] }
                   RulesEvaluated = decision.Evaluations
@@ -81,7 +83,7 @@ let suspend
     result {
         let input: SuspendInput = { Cmd = cmd; CurrentState = state }
 
-        let! (decision: DecisionOutcome<SuspensionOutcome>) = Decisions.evaluateSuspension Rules.suspensionRules input
+        let! (decision: DecisionOutcome<SuspensionOutcome>) = evaluateSuspension suspensionRules input
 
         match decision.Outcome with
         | RejectSuspension reasons ->
@@ -104,7 +106,7 @@ let suspend
                   PolicyId = Some policy.PolicyId
                   PolicyVersion = Some policy.Version
                   Rationale =
-                    { Summary = sprintf "Suspended Item Transition %A" (TransitionId.value cmd.TransitionId)
+                    { Summary = $"Suspended Item Transition %A{TransitionId.value cmd.TransitionId}"
                       Evidence = decision.Evaluations |> List.collect(fun e -> e.Evidence)
                       Alternatives = [] }
                   RulesEvaluated = decision.Evaluations
@@ -131,7 +133,7 @@ let reinstate
         let input: ReinstateInput = { Cmd = cmd; CurrentState = state }
 
         let! (decision: DecisionOutcome<ReinstatementOutcome>) =
-            Decisions.evaluateReinstatement Rules.reinstatementRules input
+            evaluateReinstatement reinstatementRules input
 
         match decision.Outcome with
         | RejectReinstatement reasons ->
@@ -154,7 +156,7 @@ let reinstate
                   PolicyId = Some policy.PolicyId
                   PolicyVersion = Some policy.Version
                   Rationale =
-                    { Summary = sprintf "Reinstated Item Transition %A" (TransitionId.value cmd.TransitionId)
+                    { Summary = $"Reinstated Item Transition %A{TransitionId.value cmd.TransitionId}"
                       Evidence = decision.Evaluations |> List.collect(fun e -> e.Evidence)
                       Alternatives = [] }
                   RulesEvaluated = decision.Evaluations
@@ -180,7 +182,7 @@ let retire
     result {
         let input: RetireInput = { Cmd = cmd; CurrentState = state }
 
-        let! (decision: DecisionOutcome<RetirementOutcome>) = Decisions.evaluateRetirement Rules.retirementRules input
+        let! (decision: DecisionOutcome<RetirementOutcome>) = evaluateRetirement retirementRules input
 
         match decision.Outcome with
         | RejectRetirement reasons ->
@@ -203,7 +205,7 @@ let retire
                   PolicyId = Some policy.PolicyId
                   PolicyVersion = Some policy.Version
                   Rationale =
-                    { Summary = sprintf "Retired Item Transition %A" (TransitionId.value cmd.TransitionId)
+                    { Summary = $"Retired Item Transition %A{TransitionId.value cmd.TransitionId}"
                       Evidence = decision.Evaluations |> List.collect(fun e -> e.Evidence)
                       Alternatives = [] }
                   RulesEvaluated = decision.Evaluations

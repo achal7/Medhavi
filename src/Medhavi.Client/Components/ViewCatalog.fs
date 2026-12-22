@@ -906,7 +906,7 @@ let demandObservationsStreamView: ViewDefinition =
                     )
                 SharedContext = None
             }
-        Metadata = defaultMetadata "Demand Observations Stream" "Demand Intelligence" "sensors"
+        Metadata = defaultMetadata "Demand Observations Stream" atomicComponentViewCategory "sensors"
     }
 
 let capacityWorkbenchView: ViewDefinition =
@@ -1202,6 +1202,44 @@ let demandConsensusStudioView: ViewDefinition =
         Metadata = defaultMetadata "Demand Sensing & Consensus Studio" workbenchViewCategory "query_stats"
     }
 
+let demandStrategyStudioView: ViewDefinition =
+    {
+        Id = ViewDefId.literal "view-demand-strategy-studio"
+        Name = "Demand Strategy & Segmentation Studio"
+        Version = 1
+        State =
+            {
+                Title = "Demand Strategy & Segmentation Studio (Understanding, ABC/XYZ, Behavior, Priority)"
+                Components =
+                    Map.ofList
+                        [
+                            (idDomainRadar, compDomainRadar)
+                            (idSegmentation, compSegmentation)
+                            (idClassification, compClassification)
+                            (idPrioritization, compPrioritization)
+                        ]
+                Layout =
+                    LayoutDefinition.Split(
+                        SplitDirection.Vertical,
+                        LayoutDefinition.Split(
+                            SplitDirection.Horizontal,
+                            LayoutDefinition.Single idDomainRadar,
+                            LayoutDefinition.Single idSegmentation,
+                            SplitRatio.literal 0.4m
+                        ),
+                        LayoutDefinition.Split(
+                            SplitDirection.Horizontal,
+                            LayoutDefinition.Single idClassification,
+                            LayoutDefinition.Single idPrioritization,
+                            SplitRatio.literal 0.5m
+                        ),
+                        SplitRatio.literal 0.45m
+                    )
+                SharedContext = None
+            }
+        Metadata = defaultMetadata "Demand Strategy & Segmentation Studio" workbenchViewCategory "hub"
+    }
+
 let sourcingDeploymentStudioView: ViewDefinition =
     {
         Id = ViewDefId.literal "view-sourcing-deployment-studio"
@@ -1466,6 +1504,25 @@ let prioritizationWorkbenchView: ViewDefinition =
                 SharedContext = None
             }
         Metadata = defaultMetadata "Demand Prioritization Workbench" atomicComponentViewCategory "rule"
+    }
+
+let demandUnderstandingWorkbenchView: ViewDefinition =
+    {
+        Id = ViewDefId.literal "view-demand-understanding"
+        Name = "Demand Understanding & Domain Health"
+        Version = 1
+        State =
+            {
+                Title = "Demand Understanding & Domain Health Radar (CA-D-001)"
+                Components = Map.ofList [ (idDomainRadar, compDomainRadar) ]
+                Layout =
+                    LayoutDefinition.Dashboard(
+                        GridDimensions.defaultDimensions,
+                        Map.ofList [ (idDomainRadar, TilePosition.literal 1 1 12 6) ]
+                    )
+                SharedContext = None
+            }
+        Metadata = defaultMetadata "Demand Understanding Workbench" atomicComponentViewCategory "radar"
     }
 
 let demandQualityWorkbenchView: ViewDefinition =
@@ -1758,6 +1815,7 @@ let defaultViews: ViewDefinition list =
         peggingWorkbenchView
         executiveKpiDashboardView
         demandConsensusStudioView
+        demandStrategyStudioView
         capacityStudioView
         sourcingDeploymentStudioView
         supplyControlTowerView
@@ -1776,6 +1834,7 @@ let defaultViews: ViewDefinition list =
 
 let atomicComponentViews: ViewDefinition list =
     [
+        demandUnderstandingWorkbenchView
         demandObservationsStreamView
         forecastWorkbenchView
         demandSensingWorkbenchView

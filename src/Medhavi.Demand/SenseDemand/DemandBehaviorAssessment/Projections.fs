@@ -58,7 +58,8 @@ let initial: State = Map.empty
 /// Pure projection fold (Layer E: Catamorphism)
 let apply (state: State) (event: DemandBehaviorEvent) : State =
     match event with
-    | BaselineInitialized assessment ->
+    | BaselineInitialized assessment
+    | BaselineRefreshed assessment ->
         state |> Map.add assessment.AssessmentId (mapToDto assessment)
     | DemandBehaviorStateChanged(assessment, _, _) ->
         state |> Map.add assessment.AssessmentId (mapToDto assessment)

@@ -8,8 +8,8 @@ open Medhavi.Contracts.Supply
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Supply
-open Medhavi.Supply.ArsIdentifiers
 open Medhavi.Supply.ManageInventory.InventoryPosition.Model
 open Medhavi.Supply.ManageInventory.InventoryPolicy.Model
 open Medhavi.Supply.ManageInventory.InventoryHealth.Model
@@ -18,6 +18,7 @@ type ManageInventoryWorkflowDependencies =
     { Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
       DispatchEnvelope: Envelope -> Task<unit>
       Apis: ManageInventoryApis
+      GetScopeItemLocations: PlanningScopeId -> Task<(ItemId * LocationId) list>
       DefaultScopeId: string
       DefaultLocationId: string
       DefaultPeriodId: string }
@@ -32,7 +33,7 @@ module Workflows =
         (ct: CancellationToken)
         : TaskResult<IDisposable, ApplicationError> =
         task {
-            let processEnvelope (envelope: Envelope) : Task<unit> =
+            let processEnvelope (_: Envelope) : Task<unit> =
                 task {
                     // Scope-level notifications (BN-S-001, BN-S-010) are handled at scope level;
                     // do not manufacture fake item identities from scope aggregates.
@@ -59,7 +60,32 @@ module Workflows =
         task {
             let processEnvelope (envelope: Envelope) : Task<unit> =
                 task {
-                    ()
+                    let scopeOpt =
+                        if envelope.EventType = ArsIdentifiers.BusinessNotifications.supplyPlanPublished.Id then
+                            match Medhavi.Foundation.Codec.json<SupplyPlanPublishedNotification>.Decode envelope.DataJson with
+                            | Ok n -> PlanningScopeId.create n.PlanningScopeId |> Result.toOption
+                            | Error _ -> None
+                        elif envelope.EventType = ArsIdentifiers.BusinessNotifications.forecastPublished.Id then
+                            match Medhavi.Foundation.Codec.json<ForecastPublishedNotification>.Decode envelope.DataJson with
+                            | Ok n -> Some n.PlanningScopeId
+                            | Error _ -> None
+                        else
+                            None
+
+                    match scopeOpt with
+                    | None -> ()
+                    | Some scopeId ->
+                        let! pairs = deps.GetScopeItemLocations scopeId
+
+                        for item, loc in pairs do
+                            let req: UpdateInventoryPolicyReq =
+                                { ItemId = ItemId.value item
+                                  LocationId = LocationId.value loc
+                                  TargetServiceLevel = None
+                                  ManualOverrideParameters = None }
+
+                            let! _ = deps.Apis.Policy.Update req
+                            ()
                 }
 
             let filter =
@@ -117,9 +143,9 @@ module Workflows =
                             let notif: InventoryPositionAssessmentChangedNotification =
                                 { ItemId = ItemId.value assessment.Item
                                   LocationId = LocationId.value assessment.Location
-                                  HealthStatus = sprintf "%A" assessment.HealthStatus
-                                  RiskLevel = sprintf "%A" assessment.RiskLevel
-                                  CoverageStatus = sprintf "%A" assessment.CoverageStatus
+                                  HealthStatus = $"%A{assessment.HealthStatus}"
+                                  RiskLevel = $"%A{assessment.RiskLevel}"
+                                  CoverageStatus = $"%A{assessment.CoverageStatus}"
                                   ChangeTimestamp = Timestamp.value assessment.AssessmentTimestamp
                                   ReasonCode = "PositionUpdated" }
 
@@ -132,7 +158,8 @@ module Workflows =
                                     envelope.AggregateId
                                     notif
                             ()
-                        | Error _ -> ()
+                        | Error decodeErr ->
+                            return raise(InvalidOperationException($"CA-S-003 InventoryPositionEvent decode failed for '{envelope.EventId}': {decodeErr}"))
 
                     elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.inventoryPolicyAssignmentUpdated.Id then
                         match Medhavi.Foundation.Codec.json<InventoryPolicyEvent>.Decode envelope.DataJson with
@@ -140,7 +167,7 @@ module Workflows =
                             let notif: InventoryPolicyAssignmentUpdatedNotification =
                                 { ItemId = ItemId.value assignment.Item
                                   LocationId = LocationId.value assignment.Location
-                                  ReplenishmentStrategy = sprintf "%A" assignment.Parameters.ReplenishmentStrategy
+                                  ReplenishmentStrategy = $"%A{assignment.Parameters.ReplenishmentStrategy}"
                                   SafetyStockQuantity = Quantity.value assignment.Parameters.SafetyStockQuantity
                                   ReorderPointQuantity = assignment.Parameters.ReorderPointQuantity |> Option.map Quantity.value
                                   AssignmentTimestamp = Timestamp.value assignment.AssignmentTimestamp }
@@ -154,7 +181,8 @@ module Workflows =
                                     envelope.AggregateId
                                     notif
                             ()
-                        | Error _ -> ()
+                        | Error decodeErr ->
+                            return raise(InvalidOperationException($"CA-S-003 InventoryPolicyEvent decode failed for '{envelope.EventId}': {decodeErr}"))
 
                     elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.inventoryHealthAssessmentPublished.Id then
                         match Medhavi.Foundation.Codec.json<InventoryHealthEvent>.Decode envelope.DataJson with
@@ -177,7 +205,8 @@ module Workflows =
                                     envelope.AggregateId
                                     notif
                             ()
-                        | Error _ -> ()
+                        | Error decodeErr ->
+                            return raise(InvalidOperationException($"CA-S-003 InventoryHealthEvent decode failed for '{envelope.EventId}': {decodeErr}"))
                 }
 
             let filter =

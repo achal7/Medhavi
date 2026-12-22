@@ -7,7 +7,6 @@ open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Promise
 open Medhavi.Promise
-open Medhavi.Promise.EvaluateATP.Model
 open Model
 
 let private toSourcingLeg (dto: SourcingLegReq) : Validation<SourcingLeg, DomainError> =

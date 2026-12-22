@@ -1,9 +1,7 @@
 namespace Medhavi.Client
 
 open Medhavi.Contracts.Core
-open Medhavi.Contracts.Core.Demand
-open Medhavi.Contracts.Core.Exception
-open Medhavi.Contracts.Core.ItemTransition
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Contracts.Demand
 open Medhavi.Contracts.Supply
 open Medhavi.Contracts.Traceability
@@ -147,6 +145,7 @@ type DemandDomainServices =
         ExplainDemand: ExplainDemandContext
         LearnFromDemand: LearnFromDemandContext
         ModelDemandInterventions: ModelDemandInterventionsContext
+        Policies: DemandPolicyApi
     }
 
 // Supply Bounded Context Capabilities

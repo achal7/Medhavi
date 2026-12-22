@@ -40,7 +40,7 @@ let demoMetrics: KpiMetric list =
         Health = Healthy
         Icon = "task_alt"
         Description = "184 of 191 orders on schedule"
-        DrillDownViewId = Some "view-demand-workbench" }
+        DrillDownViewId = Some "view-demand-consensus-studio" }
 
       { Id = "kpi-var"
         Title = "Revenue at Risk"

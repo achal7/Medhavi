@@ -8,17 +8,17 @@ module BatchIdentifier =
 
 /// Inventory is identified by Item + Location + Batch Identifier.
 /// This is a composite identity, not a surrogate ID.
-type InventoryIdentity =
+type InventoryId =
     { Item: ItemId
       Location: LocationId
       Batch: BatchIdentifier }
 
-module InventoryIdentity =
+module InventoryId =
     let create
         (item: ItemId)
         (location: LocationId)
         (batch: BatchIdentifier)
-        : Result<InventoryIdentity, SemanticValidationError> =
+        : Result<InventoryId, SemanticValidationError> =
 
         if System.String.IsNullOrWhiteSpace(BatchIdentifier.value batch) then
             Error(InvalidCompositeIdentity "InventoryIdentity requires a non-empty BatchIdentifier.")
@@ -28,9 +28,9 @@ module InventoryIdentity =
                   Location = location
                   Batch = batch }
 
-    let item (identity: InventoryIdentity) = identity.Item
-    let location (identity: InventoryIdentity) = identity.Location
-    let batch (identity: InventoryIdentity) = identity.Batch
+    let item (identity: InventoryId) = identity.Item
+    let location (identity: InventoryId) = identity.Location
+    let batch (identity: InventoryId) = identity.Batch
 
     let parse (identityRef: string) =
         let parts = identityRef.Split('-')
@@ -44,7 +44,7 @@ module InventoryIdentity =
                 |> Result.bind(fun location ->
                     BatchIdentifier.create parts.[2] |> Result.bind(fun batch -> create item location batch)))
 
-    let toString (inventoryIdentity: InventoryIdentity) =
+    let toString (inventoryIdentity: InventoryId) =
         sprintf
             "%s-%s-%s"
             (inventoryIdentity.Item |> ItemId.value)
@@ -53,7 +53,7 @@ module InventoryIdentity =
 
 /// SE-C-015 Inventory
 type Inventory =
-    { Identity: InventoryIdentity
+    { Identity: InventoryId
       OnHandQuantity: Quantity
       ObservationTime: Timestamp }
 

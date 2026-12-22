@@ -30,8 +30,8 @@ module DemandLearningActions =
         { Id = ActionDefId.literal "demand_learning.record"
           DisplayName = "Record Learning"
           Icon = "bookmark_add"
-          Scope = SingleEntityScope
-          ExecutionMode = RequiresConfirmation "Record this learning insight into the permanent repository?"
+          Scope = GlobalScope
+          ExecutionMode = Parameterized("demand-learning-record-form", "Record Demand Learning Insight")
           RequiredRoles = [ "LeadPlanner"; "Executive" ]
           IsPrimary = false }
 

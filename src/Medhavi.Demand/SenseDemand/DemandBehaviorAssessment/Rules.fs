@@ -89,25 +89,40 @@ let signalEvaluationRules: Rule<SignalEvaluationInput> list =
 /// Input context for forecast refresh evaluation rules (DE-D-007)
 type RefreshEvaluationInput =
     { CurrentState: DemandBehaviorState
-      ForecastAgeHours: int
-      ExpectedAccuracyImprovementWape: decimal
+      ForecastAgeHours: int option
+      ExpectedAccuracyImprovementWape: decimal option
+      IsCriticalItem: bool
       Policy: ForecastRefreshTriggerPolicy }
 
-/// BR-D-304 — Forecast Refresh Evaluation on Critical State
+/// BR-D-304 — Forecast Refresh Evaluation on Critical State (per PO-D-032 & DE-D-007 inconclusive criteria handling)
 let forecastRefreshEvaluation: Rule<RefreshEvaluationInput> =
     Rule.create
         Rules.forecastRefreshEvaluation.Id
         Rules.forecastRefreshEvaluation.Explanation
         (fun input ->
-            input.CurrentState = Critical
-            && input.ForecastAgeHours > input.Policy.ForecastFreshnessThresholdHours
-            && input.ExpectedAccuracyImprovementWape >= input.Policy.MinExpectedAccuracyImprovementWape)
+            match input.CurrentState, input.ForecastAgeHours with
+            | Critical, Some age when age > input.Policy.ForecastFreshnessThresholdHours ->
+                match input.ExpectedAccuracyImprovementWape with
+                | Some wape -> wape >= input.Policy.MinExpectedAccuracyImprovementWape
+                | None -> input.IsCriticalItem
+            | _ -> false)
         (fun input ->
-            sprintf "State: %A, Age: %d hrs (max %d), WAPE Improvement: %.2f%% (min %.2f%%)"
-                input.CurrentState
+            let ageStr =
                 input.ForecastAgeHours
+                |> Option.map (sprintf "%d hrs")
+                |> Option.defaultValue "None (no SE-D-003)"
+
+            let wapeStr =
+                input.ExpectedAccuracyImprovementWape
+                |> Option.map (fun w -> sprintf "%.2f%%" (w * 100m))
+                |> Option.defaultValue (sprintf "Unknown (CriticalItem=%b)" input.IsCriticalItem)
+
+            sprintf
+                "State: %A, Age: %s (max %d), WAPE Improvement: %s (min %.2f%%)"
+                input.CurrentState
+                ageStr
                 input.Policy.ForecastFreshnessThresholdHours
-                (input.ExpectedAccuracyImprovementWape * 100m)
+                wapeStr
                 (input.Policy.MinExpectedAccuracyImprovementWape * 100m))
 
 /// Rule set for DE-D-007 forecast refresh evaluation

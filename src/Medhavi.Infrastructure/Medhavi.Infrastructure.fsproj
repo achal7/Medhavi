@@ -29,6 +29,8 @@
     <Compile Include="Observation\ObservationComposition.fs" />
     <Compile Include="EnvelopeStoreDeps.fs" />
     <Compile Include="InMemRepository.fs" />
+    <Compile Include="PlatformAdapters.fs" />
+    <Compile Include="PlatformComposition.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -108,7 +108,10 @@ type InitiateForecastCycleCmd =
 /// AB-D-006: Command to select champion forecasting model
 type SelectChampionModelCmd =
     { PublicationId: ForecastPublicationId
-      ChampionModelId: string }
+      ChampionModelId: string
+      WapeImprovementPercentage: decimal option
+      EvaluationPeriodsCount: int option
+      HistoricalSeries: decimal list list }
 
 /// Historical demand data point used as statistical forecasting input
 type HistoricalDemandDataPoint =
@@ -122,7 +125,8 @@ type ProduceForecastProjectionCmd =
     { PublicationId: ForecastPublicationId
       HistoricalData: Map<string, HistoricalDemandDataPoint list>
       Buckets: ForecastBucket list
-      ChampionModelId: string }
+      ChampionModelId: string
+      PublishedInterventions: PublishedInterventionFact list }
 
 /// AB-D-008: Command to apply planner override on a forecast line
 type ApplyPlannerOverrideCmd =
@@ -133,12 +137,19 @@ type ApplyPlannerOverrideCmd =
       NewValue: Quantity
       Justification: string
       PlannerId: string
+      IsDemandManagerApproved: bool
       OverrideTime: Timestamp }
 
 /// AB-D-009: Command to publish a draft forecast publication
 type PublishForecastPublicationCmd =
     { PublicationId: ForecastPublicationId
       PublicationTime: Timestamp }
+
+/// AB-D-009 / BR-D-107: Command to supersede an older Published publication when a newer one is released
+type SupersedeForecastPublicationCmd =
+    { PublicationId: ForecastPublicationId
+      SupersededByPublicationId: ForecastPublicationId
+      SupersessionTime: Timestamp }
 
 // ---------- Enterprise Events ----------
 
@@ -148,13 +159,19 @@ type ForecastPublicationEvent =
     | ForecastProjectionProduced of ForecastPublication
     | ForecastOverrideRecorded of Publication: ForecastPublication * Override: ForecastOverride
     | ForecastPublicationPublished of Publication: ForecastPublication * VersionNumber: int * PublicationTime: Timestamp
+    | ForecastPublicationApprovalRequested of Publication: ForecastPublication * Reason: string
+    | ForecastPublicationSuppressed of Publication: ForecastPublication * Reason: string
+    | ForecastPublicationSuperseded of Publication: ForecastPublication * SupersededByPublicationId: ForecastPublicationId
 
 /// Pure evolution (Layer E: Catamorphism)
 let evolve: Medhavi.Foundation.Contracts.Evolve<ForecastPublication, ForecastPublicationEvent> =
-    fun (state: ForecastPublication option) (event: ForecastPublicationEvent) ->
+    fun (_state: ForecastPublication option) (event: ForecastPublicationEvent) ->
         match event with
         | ForecastCycleEstablished pub -> Some pub
         | ChampionModelSelected(pub, _) -> Some pub
         | ForecastProjectionProduced pub -> Some pub
         | ForecastOverrideRecorded(pub, _) -> Some pub
         | ForecastPublicationPublished(pub, _, _) -> Some pub
+        | ForecastPublicationApprovalRequested(pub, _) -> Some pub
+        | ForecastPublicationSuppressed(pub, _) -> Some pub
+        | ForecastPublicationSuperseded(pub, _) -> Some pub

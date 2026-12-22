@@ -2,14 +2,15 @@ module Medhavi.Client.Core.ItemTransition.ItemTransitionActions
 
 open System
 open System.Threading.Tasks
-open Medhavi.Contracts.Core.ItemTransition
+open Medhavi.Contracts
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Client.ViewComposition.Identity
 open Medhavi.Client.ViewComposition.Component
 open Medhavi.Client.ActionExecution
 open Medhavi.Client
 open Medhavi.Client.Core.ItemTransition
 
-let private getTransitionDto (ctx: ActionExecutionContext) (transitionId: string) : Task<ItemTransitionDto option> =
+let private getTransitionDto (ctx: ActionExecutionContext) (transitionId: string) : Task<Result<ItemTransitionDto option, ApiError>> =
     ctx.Domain.Core.ItemTransitionManagement.Queries.GetById transitionId
 
 let private extractItemParams (payload: ActionPayload) =
@@ -54,22 +55,24 @@ let recordSupersession: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
-            let! itemsOpt =
+            let! itemsRes =
                 task {
                     match extractItemParams ctx.Payload with
                     | Some (superseded, superseding) ->
-                        return Some (superseded, superseding)
+                        return Ok (Some (superseded, superseding))
                     | None ->
                         match ActionHandler.trySingleTarget ctx with
                         | Some transitionId ->
-                            let! dtoOpt = getTransitionDto ctx transitionId
-                            return dtoOpt |> Option.map (fun d -> d.SupersededItem, d.SupersedingItem)
+                            match! getTransitionDto ctx transitionId with
+                            | Ok dtoOpt -> return Ok (dtoOpt |> Option.map (fun d -> d.SupersededItem, d.SupersedingItem))
+                            | Error err -> return Error err.Message
                         | None ->
-                            return None
+                            return Ok None
                 }
 
-            match itemsOpt with
-            | Some (superseded, superseding) ->
+            match itemsRes with
+            | Error msg -> return Error msg
+            | Ok (Some (superseded, superseding)) ->
                 let req: RecognizeItemTransitionReq =
                     {
                         SupersededItem = superseded
@@ -89,7 +92,7 @@ let recordSupersession: ActionHandler =
                             )
                         )
                 | Error err -> return Error err.Message
-            | None ->
+            | Ok None ->
                 return Error "Required item transition parameters (SupersededItem, SupersedingItem) were not provided in action payload."
         }
 
@@ -100,10 +103,9 @@ let activatePhaseOut: ActionHandler =
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
-                let! dtoOpt = getTransitionDto ctx transitionId
-
-                match dtoOpt with
-                | Some dto ->
+                match! getTransitionDto ctx transitionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: RecognizeItemTransitionReq =
                         {
                             SupersededItem = dto.SupersededItem
@@ -123,7 +125,7 @@ let activatePhaseOut: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Item transition '{transitionId}' not found in query projection."
+                | Ok None -> return Error $"Item transition '{transitionId}' not found in query projection."
             | None -> return Error "No item transition selected to activate phase-out."
         }
 
@@ -134,10 +136,9 @@ let modifyEffectiveDate: ActionHandler =
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
-                let! dtoOpt = getTransitionDto ctx transitionId
-
-                match dtoOpt with
-                | Some dto ->
+                match! getTransitionDto ctx transitionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: RecognizeItemTransitionReq =
                         {
                             SupersededItem = dto.SupersededItem
@@ -159,7 +160,7 @@ let modifyEffectiveDate: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Item transition '{transitionId}' not found in query projection."
+                | Ok None -> return Error $"Item transition '{transitionId}' not found in query projection."
             | None -> return Error "No item transition selected to modify effective date."
         }
 
@@ -170,10 +171,9 @@ let suspendTransition: ActionHandler =
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
-                let! dtoOpt = getTransitionDto ctx transitionId
-
-                match dtoOpt with
-                | Some dto ->
+                match! getTransitionDto ctx transitionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: SuspendItemTransitionReq =
                         {
                             SupersededItem = dto.SupersededItem
@@ -191,7 +191,7 @@ let suspendTransition: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Item transition '{transitionId}' not found in query projection."
+                | Ok None -> return Error $"Item transition '{transitionId}' not found in query projection."
             | None -> return Error "No item transition selected to suspend."
         }
 
@@ -202,10 +202,9 @@ let reinstateTransition: ActionHandler =
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
-                let! dtoOpt = getTransitionDto ctx transitionId
-
-                match dtoOpt with
-                | Some dto ->
+                match! getTransitionDto ctx transitionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: ReinstateItemTransitionReq =
                         {
                             SupersededItem = dto.SupersededItem
@@ -223,7 +222,7 @@ let reinstateTransition: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Item transition '{transitionId}' not found in query projection."
+                | Ok None -> return Error $"Item transition '{transitionId}' not found in query projection."
             | None -> return Error "No item transition selected to reinstate."
         }
 
@@ -234,10 +233,9 @@ let retireTransition: ActionHandler =
             let api = ctx.Domain.Core.ItemTransitionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some transitionId ->
-                let! dtoOpt = getTransitionDto ctx transitionId
-
-                match dtoOpt with
-                | Some dto ->
+                match! getTransitionDto ctx transitionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: RetireItemTransitionReq =
                         {
                             SupersededItem = dto.SupersededItem
@@ -255,7 +253,7 @@ let retireTransition: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Item transition '{transitionId}' not found in query projection."
+                | Ok None -> return Error $"Item transition '{transitionId}' not found in query projection."
             | None -> return Error "No item transition selected to retire."
         }
 

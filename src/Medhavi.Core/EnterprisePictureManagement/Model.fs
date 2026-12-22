@@ -8,7 +8,7 @@ type ComposePictureVersionCmd =
     { PlanningScopeId: PlanningScopeId
       DemandReferences: DemandId list
       SupplyReferences: SupplyId list
-      InventoryReferences: InventoryIdentity list
+      InventoryReferences: InventoryId list
       CompositionTriggerTime: Timestamp }
 
 /// AB-C-002 input

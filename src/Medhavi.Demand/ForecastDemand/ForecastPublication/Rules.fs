@@ -10,8 +10,8 @@ open Policies
 /// Input context for Champion Model Selection (DE-D-013)
 type ChampionModelSelectionInput =
     { CandidateModelId: string
-      WapeImprovementPercentage: decimal
-      EvaluationPeriodsCount: int
+      WapeImprovementPercentage: decimal option
+      EvaluationPeriodsCount: int option
       Policy: ForecastModelGovernancePolicy }
 
 /// BR-D-401 — Authorised Forecasting Strategy
@@ -58,6 +58,7 @@ type OverrideEvaluationInput =
     { OriginalValue: decimal
       OverrideValue: decimal
       Justification: string
+      IsDemandManagerApproved: bool
       Policy: ForecastOverrideAuthorizationPolicy }
 
 /// Helper to compute override deviation percentage
@@ -67,19 +68,23 @@ let private computeOverrideDeviation (input: OverrideEvaluationInput) : decimal 
     else
         0.0m
 
-/// BR-D-202 — Override Authorization Thresholds
+/// BR-D-209 — Override Deviation Limit
 let overrideAuthorizationThresholds: Rule<OverrideEvaluationInput> =
     Rule.create
         Rules.overrideAuthorizationThresholds.Id
         Rules.overrideAuthorizationThresholds.Explanation
         (fun input ->
             let dev = computeOverrideDeviation input
-            dev <= input.Policy.MaxPlannerDeviationPercentage)
+            input.IsDemandManagerApproved || dev <= input.Policy.MaxPlannerDeviationPercentage)
         (fun input ->
             let dev = computeOverrideDeviation input
-            sprintf "Deviation: %.1f%%, MaxAllowed: %.1f%%" dev input.Policy.MaxPlannerDeviationPercentage)
+            sprintf
+                "Deviation: %.1f%%, MaxAllowed: %.1f%%, ManagerApproved: %b"
+                dev
+                input.Policy.MaxPlannerDeviationPercentage
+                input.IsDemandManagerApproved)
 
-/// BR-D-203 — Override Reason Code / Justification Mandatory
+/// BR-D-208 — Override Justification Requirement
 let overrideReasonCodeMandatory: Rule<OverrideEvaluationInput> =
     Rule.create
         Rules.overrideReasonCodeMandatory.Id
@@ -95,17 +100,18 @@ let overrideReasonCodeMandatory: Rule<OverrideEvaluationInput> =
 
 /// Rule set for Planner Override Evaluation (DE-D-005)
 let overrideEvaluationRules: Rule<OverrideEvaluationInput> list =
-    [ overrideAuthorizationThresholds
-      overrideReasonCodeMandatory ]
+    [ overrideReasonCodeMandatory
+      overrideAuthorizationThresholds ]
 
 /// Input context for Forecast Publication Governance Approval (DE-D-004)
 type PublicationApprovalInput =
     { CompletenessScore: decimal
       ConfidenceIndex: decimal
       LineCount: int
+      AllAssumptionsSignedOff: bool
       Policy: ForecastPublicationGovernancePolicy }
 
-/// BR-D-206 — Publication Completeness Governance Checks
+/// BR-D-207 — Publication Completeness Governance Checks
 let publicationCompletenessGovernance: Rule<PublicationApprovalInput> =
     Rule.create
         Rules.publicationCompletenessGovernance.Id
@@ -113,14 +119,16 @@ let publicationCompletenessGovernance: Rule<PublicationApprovalInput> =
         (fun input ->
             input.LineCount > 0
             && input.CompletenessScore >= input.Policy.MinCompletenessPercentage
-            && input.ConfidenceIndex >= input.Policy.MinOverallConfidenceIndex)
+            && input.AllAssumptionsSignedOff)
         (fun input ->
-            sprintf "LineCount: %d, Completeness: %.1f%% (min %.1f%%), Confidence: %.2f (min %.2f)"
+            sprintf
+                "LineCount: %d, Completeness: %.1f%% (min %.1f%%), Confidence: %.2f (auto %.2f), AssumptionsSignedOff: %b"
                 input.LineCount
                 input.CompletenessScore
                 input.Policy.MinCompletenessPercentage
                 input.ConfidenceIndex
-                input.Policy.MinOverallConfidenceIndex)
+                input.Policy.MinOverallConfidenceIndex
+                input.AllAssumptionsSignedOff)
 
 /// Rule set for Forecast Publication Approval (DE-D-004)
 let publicationApprovalRules: Rule<PublicationApprovalInput> list =

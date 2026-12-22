@@ -3,6 +3,7 @@ module Medhavi.Demand.PrioritizeDemand.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -27,8 +28,8 @@ let create
     (deps: EnvelopeStoreDependencies<PlanningPriorityEvent>)
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<PlanningPriorityEvent, PlanningPriorityDto, PlanningPriorityAssignmentId>)
-    (policy: PrioritizationPolicy)
-    (overridePolicy: PrioritizationOverridePolicy)
+    (getPolicy: unit -> Task<PrioritizationPolicy>)
+    (getOverridePolicy: unit -> Task<PrioritizationOverridePolicy>)
     (ports: DemandPorts)
     : TaskResult<PlanningPriorityContext, ApplicationError> =
     taskResult {
@@ -54,17 +55,21 @@ let create
             PlanningPriorityAssignment.Capabilities.create
                 repo
                 publishKnowledge
-                policy
-                overridePolicy
+                getPolicy
+                getOverridePolicy
                 deps
                 ports
 
         // 4. Instantiate parent capability API
-        let commands = Medhavi.Demand.PrioritizeDemand.Capabilities.create aggregateApi deps.DispatchEnvelope
+        let commands = Medhavi.Demand.PrioritizeDemand.Capabilities.create aggregateApi
 
         // 5. Wire workflow
         let workflowDeps: PlanningPriorityWorkflowDependencies =
-            { Subscribe = deps.Subscribe
+            { PlanningClassificationCodec = Medhavi.Foundation.Codec.json
+              BehaviorClassificationCodec = Medhavi.Foundation.Codec.json
+              PriorityEventCodec = Medhavi.Foundation.Codec.json
+              Subscribe = deps.Subscribe
+              DispatchEnvelope = deps.DispatchEnvelope
               PriorityApi = commands }
 
         let! workflowSub: IDisposable =
@@ -73,10 +78,17 @@ let create
             |> TaskResult.mapError (fun err ->
                 Infrastructure(EventStore($"Failed to create planning priority workflow: {err}")))
 
+        let! notifSub: IDisposable =
+            createPlanningPriorityNotificationNodeWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError (fun err ->
+                Infrastructure(EventStore($"Failed to create prioritize demand notification workflow: {err}")))
+
         // 6. Lifecycle disposables
         let dispose () =
             queryCtx.Dispose()
             workflowSub.Dispose()
+            notifSub.Dispose()
 
         return
             { Commands = commands

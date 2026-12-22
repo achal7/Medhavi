@@ -35,14 +35,14 @@ let create
             let! cmd: PublishInventoryHealthCmd = liftValidation(ACL.toPublishCmd req)
 
             do!
-                requireEntityExists
+                requireEntityExistsOfTask
                     ports.PlanningScopeExists
                     cmd.AssessmentScopeId
                     "PlanningScope"
                     PlanningScopeId.value
 
             do!
-                requireEntityExists
+                requireEntityExistsOfTask
                     ports.EvaluationPeriodExists
                     cmd.EvaluationPeriodId
                     "EvaluationPeriod"

@@ -21,7 +21,7 @@ module DemandObservationActions =
           DisplayName = "Confirm Observation"
           Icon = "check_circle"
           Scope = MultiEntityScope
-          ExecutionMode = RequiresConfirmation "Confirm and evaluate selected demand observation(s) into the enterprise sensory stream?"
+          ExecutionMode = Parameterized("demand-observation-confirm-form", "Confirm Demand Observation")
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = true }
 
@@ -30,7 +30,7 @@ module DemandObservationActions =
           DisplayName = "Dismiss Noise"
           Icon = "delete_sweep"
           Scope = MultiEntityScope
-          ExecutionMode = RequiresConfirmation "Dismiss selected demand observation(s) as sensory noise?"
+          ExecutionMode = Parameterized("demand-observation-dismiss-form", "Dismiss Observation as Noise")
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = false }
 

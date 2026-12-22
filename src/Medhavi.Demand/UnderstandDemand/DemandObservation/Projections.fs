@@ -32,7 +32,11 @@ let initial: State = Map.empty
 /// Pure projection fold (Layer E: Catamorphism).
 let apply (state: State) (event: ObservationEvent) : State =
     match event with
-    | ObservationReceived obs -> state |> Map.add obs.ObservationId (mapToDto obs)
+    | ObservationReceived obs ->
+        // Idempotent guard: replay never overwrites a projection entry that already transitioned.
+        match Map.tryFind obs.ObservationId state with
+        | Some _ -> state
+        | None -> state |> Map.add obs.ObservationId (mapToDto obs)
     | ObservationAccepted(obsId, _, traceId) ->
         state
         |> Map.change

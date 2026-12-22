@@ -2,13 +2,14 @@ module Medhavi.Client.Core.Exceptions.ExceptionActions
 
 open System
 open System.Threading.Tasks
-open Medhavi.Contracts.Core.Exception
+open Medhavi.Contracts
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Client.ViewComposition.Identity
 open Medhavi.Client.ActionExecution
 open Medhavi.Client
 open Medhavi.Client.Core.Exceptions
 
-let private getExceptionDto (ctx: ActionExecutionContext) (exceptionId: string) : Task<ExceptionDto option> =
+let private getExceptionDto (ctx: ActionExecutionContext) (exceptionId: string) : Task<Result<ExceptionDto option, ApiError>> =
     ctx.Domain.Core.ExceptionManagement.Queries.GetById exceptionId
 
 /// Processes evidence and acknowledges an active exception.
@@ -18,9 +19,9 @@ let acknowledgeException: ActionHandler =
             let api = ctx.Domain.Core.ExceptionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
-                let! dtoOpt = getExceptionDto ctx exceptionId
-                match dtoOpt with
-                | Some dto ->
+                match! getExceptionDto ctx exceptionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: ExceptionEvidenceReq =
                         { ConstraintReference = dto.ConstraintReference
                           Classification = dto.Classification
@@ -40,7 +41,7 @@ let acknowledgeException: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Exception '{exceptionId}' not found in query projection."
+                | Ok None -> return Error $"Exception '{exceptionId}' not found in query projection."
             | None -> return Error "No exception selected to acknowledge."
         }
 
@@ -51,9 +52,9 @@ let resolveException: ActionHandler =
             let api = ctx.Domain.Core.ExceptionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
-                let! dtoOpt = getExceptionDto ctx exceptionId
-                match dtoOpt with
-                | Some dto ->
+                match! getExceptionDto ctx exceptionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: ResolveExceptionReq =
                         { ConstraintReference = dto.ConstraintReference
                           AffectedScopeType = dto.AffectedScopeType
@@ -71,7 +72,7 @@ let resolveException: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Exception '{exceptionId}' not found in query projection."
+                | Ok None -> return Error $"Exception '{exceptionId}' not found in query projection."
             | None -> return Error "No exception selected to resolve."
         }
 
@@ -82,9 +83,9 @@ let overrideRule: ActionHandler =
             let api = ctx.Domain.Core.ExceptionManagement.Commands
             match ActionHandler.trySingleTarget ctx with
             | Some exceptionId ->
-                let! dtoOpt = getExceptionDto ctx exceptionId
-                match dtoOpt with
-                | Some dto ->
+                match! getExceptionDto ctx exceptionId with
+                | Error err -> return Error err.Message
+                | Ok (Some dto) ->
                     let req: ResolveExceptionReq =
                         { ConstraintReference = dto.ConstraintReference
                           AffectedScopeType = dto.AffectedScopeType
@@ -102,7 +103,7 @@ let overrideRule: ActionHandler =
                                 )
                             )
                     | Error err -> return Error err.Message
-                | None -> return Error $"Exception '{exceptionId}' not found in query projection."
+                | Ok None -> return Error $"Exception '{exceptionId}' not found in query projection."
             | None -> return Error "No exception selected to override."
         }
 

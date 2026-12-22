@@ -8,15 +8,16 @@ open Medhavi.Contracts.Supply
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Supply
-open Medhavi.Supply.ArsIdentifiers
 open Medhavi.Supply.PlanSupply.SupplyPlan.Model
 
 type PlanSupplyWorkflowDependencies =
     { PlanCodec: Codec<SupplyPlanDto>
       Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
       DispatchEnvelope: Envelope -> Task<unit>
-      Apis: PlanSupply.Capabilities.PlanSupplyApis
+      Apis: Capabilities.PlanSupplyApis
+      GetPlanTriggerVersions: PlanningScopeId -> Task<PlanTriggerVersionsFact>
       DefaultScopeId: string
       DefaultHorizonId: string }
 
@@ -33,17 +34,40 @@ module Workflows =
         task {
             let processEnvelope (envelope: Envelope) : Task<unit> =
                 task {
-                    let req: GenerateSupplyPlanReq =
-                        { PlanningScopeId = deps.DefaultScopeId
-                          ForecastHorizonId = deps.DefaultHorizonId
-                          SupplyUnderstandingVersion = int envelope.OccurrenceNumber
-                          ForecastPublicationVersion = 1
-                          EnterprisePictureVersion = envelope.OccurrenceNumber }
+                    let tryResolveFromNotification () =
+                        if envelope.EventType = ArsIdentifiers.BusinessNotifications.supplyUnderstandingPublished.Id then
+                            match Medhavi.Foundation.Codec.json<SupplyUnderstandingPublishedNotification>.Decode envelope.DataJson with
+                            | Ok n -> Some (n.PlanningScopeId, Some n.Version, None, Some (int64 n.EvidencePictureVersion))
+                            | Error _ -> None
+                        elif envelope.EventType = ArsIdentifiers.BusinessNotifications.forecastPublished.Id then
+                            match Medhavi.Foundation.Codec.json<ForecastPublishedNotification>.Decode envelope.DataJson with
+                            | Ok n -> Some (n.PlanningScopeId, None, Some n.VersionNumber, None)
+                            | Error _ -> None
+                        else
+                            None
 
-                    let! res = deps.Apis.Plan.Generate req
-                    match res with
-                    | Ok _ -> ()
-                    | Error _ -> ()
+                    match tryResolveFromNotification () with
+                    | None -> ()
+                    | Some (scopeId, notifSupplyVer, notifForecastVer, notifPicVer) ->
+                        let! portVersions = deps.GetPlanTriggerVersions scopeId
+                        let supplyVerOpt = notifSupplyVer |> Option.orElse portVersions.SupplyUnderstandingVersion
+                        let forecastVerOpt = notifForecastVer |> Option.orElse portVersions.ForecastPublicationVersion
+                        let picVerOpt = notifPicVer |> Option.orElse portVersions.EnterprisePictureVersion
+
+                        match supplyVerOpt, forecastVerOpt, picVerOpt with
+                        | Some supplyVer, Some forecastVer, Some picVer when supplyVer > 0 && forecastVer > 0 && picVer > 0L ->
+                            let req: GenerateSupplyPlanReq =
+                                { PlanningScopeId = PlanningScopeId.value scopeId
+                                  ForecastHorizonId = deps.DefaultHorizonId
+                                  SupplyUnderstandingVersion = supplyVer
+                                  ForecastPublicationVersion = forecastVer
+                                  EnterprisePictureVersion = picVer }
+
+                            let! res = deps.Apis.Plan.Generate req
+                            match res with
+                            | Ok _ -> ()
+                            | Error _ -> ()
+                        | _ -> ()
                 }
 
             let filter =

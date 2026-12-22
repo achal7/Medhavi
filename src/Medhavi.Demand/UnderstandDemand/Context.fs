@@ -3,6 +3,7 @@ module Medhavi.Demand.UnderstandDemand.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -11,7 +12,6 @@ open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Demand
 open Medhavi.Demand
-open Medhavi.Demand.ArsIdentifiers
 open Medhavi.Demand.UnderstandDemand.DemandObservation.Model
 open Medhavi.Demand.UnderstandDemand.DemandObservation.Policies
 open Medhavi.Demand.UnderstandDemand.DemandUnderstanding.Model
@@ -31,12 +31,12 @@ let create
     (obsRepo: Repository<DemandObservation, DemandObservationId, ObservationEvent>)
     (obsDeps: EnvelopeStoreDependencies<ObservationEvent>)
     (obsQueryService: CreateQueryService<ObservationEvent, DemandObservationDto, DemandObservationId>)
-    (obsPolicy: DemandDataAcceptancePolicy)
+    (getObsPolicy: unit -> Task<DemandDataAcceptancePolicy>)
     (undRepo: Repository<DemandUnderstanding, PlanningScopeId, DemandUnderstandingEvent>)
     (undDeps: EnvelopeStoreDependencies<DemandUnderstandingEvent>)
     (undQueryService: CreateQueryService<DemandUnderstandingEvent, DemandUnderstandingDto, PlanningScopeId>)
-    (materialityPolicy: MaterialityPolicy)
-    (cadencePolicy: CadencePolicy)
+    (getMaterialityPolicy: unit -> Task<MaterialityPolicy>)
+    (getCadencePolicy: unit -> Task<CadencePolicy>)
     (publishKnowledge: KnowledgeRepresentation)
     (ports: DemandPorts)
     (defaultScopeId: string)
@@ -80,7 +80,7 @@ let create
             DemandObservation.Capabilities.create
                 obsRepo
                 publishKnowledge
-                obsPolicy
+                getObsPolicy
                 obsDeps
                 ports
 
@@ -88,19 +88,24 @@ let create
             DemandUnderstanding.Capabilities.create
                 undRepo
                 publishKnowledge
-                materialityPolicy
-                cadencePolicy
+                getMaterialityPolicy
+                getCadencePolicy
                 undDeps
                 ports
 
         // 4. Instantiate Parent Capability API
-        let apis = Capabilities.create obsAggApi undAggApi undDeps.DispatchEnvelope
+        let apis = create obsAggApi undAggApi
 
         // 5. Wire workflow dependencies
         let workflowDeps: UnderstandDemandWorkflowDependencies =
-            { ObservationCodec = Medhavi.Foundation.Codec.json
-              UnderstandingCodec = Medhavi.Foundation.Codec.json
+            { ObservationEventCodec = Medhavi.Foundation.Codec.json
+              UnderstandingEventCodec = Medhavi.Foundation.Codec.json
+              EnterprisePictureCodec = Medhavi.Foundation.Codec.json
+              ForecastPublishedCodec = Medhavi.Foundation.Codec.json
+              TraceCodec = obsDeps.TraceCodec
               Subscribe = obsDeps.Subscribe
+              DispatchEnvelope = obsDeps.DispatchEnvelope
+              LoadObservation = obsRepo.Get
               Apis = apis
               DefaultScopeId = defaultScopeId }
 
@@ -122,6 +127,12 @@ let create
             |> TaskResult.mapError (fun err ->
                 Infrastructure(EventStore($"Failed to create understanding publish workflow: {err}")))
 
+        let! notifSub: IDisposable =
+            createNotificationNodeWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError (fun err ->
+                Infrastructure(EventStore($"Failed to create understanding notification workflow: {err}")))
+
         // 6. Combine lifecycle disposables
         let dispose () =
             obsQueryCtx.Dispose ()
@@ -129,6 +140,7 @@ let create
             obsSub.Dispose ()
             epSub.Dispose ()
             undPubSub.Dispose ()
+            notifSub.Dispose ()
 
         return
             { Commands = apis

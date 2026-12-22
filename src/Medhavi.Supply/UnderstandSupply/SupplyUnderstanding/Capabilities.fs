@@ -32,7 +32,7 @@ let create
         taskResult {
             let! cmd: ReviseCmd = liftValidation (ACL.toReviseCmd req)
 
-            do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+            do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
 
             let! facts: PictureSupplyFacts = protect (ports.GetPictureSupplyFacts cmd.PlanningScopeId)
             let! changes: string list = protect (ports.GetSupplyChangeAssessments cmd.PlanningScopeId)

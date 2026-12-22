@@ -1,7 +1,7 @@
 module Medhavi.Client.Core.MasterData.MasterDataActions
 
 open System
-open Medhavi.Contracts.Core
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Client.ViewComposition.Identity
 open Medhavi.Client.ViewComposition.Component
 open Medhavi.Client.ActionExecution

@@ -5,7 +5,7 @@ open Medhavi.SemanticModel
 open Medhavi.Common.Validation
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.IdsFactory
-open Medhavi.Contracts.Core.ItemTransition
+open Medhavi.Contracts.SemanticModel
 open Model
 open Medhavi.Core
 
@@ -17,8 +17,8 @@ let validateTransitionId (supersededItemId: string) (supersedingItemId: string) 
     |> Result.mapError(fun err -> DomainError.validation $"TransitionId: {err}")
     |> fromResult
 
-/// Translates recognition request into domain command.
-let toRecognizeCmd (req: RecognizeItemTransitionReq) : Validation<RecognizeItemTransitionCmd, DomainError> =
+/// Translates recognition request into validated domain intent (without cross-aggregate state).
+let toRecognizeIntent (req: RecognizeItemTransitionReq) : Validation<RecognizeItemTransitionIntent, DomainError> =
 
     let validateTransitionType =
         VocabularyEntryId.create req.TransitionType
@@ -35,12 +35,14 @@ let toRecognizeCmd (req: RecognizeItemTransitionReq) : Validation<RecognizeItemT
             |> fromResult
 
     let create transitionId supersededItem supersedingItem transitionType effectiveDate endDate =
-        { TransitionId = transitionId
-          SupersededItem = supersededItem
-          SupersedingItem = supersedingItem
-          TransitionType = transitionType
-          EffectiveDate = effectiveDate
-          EndDate = endDate }
+        {
+            TransitionId = transitionId
+            SupersededItem = supersededItem
+            SupersedingItem = supersedingItem
+            TransitionType = transitionType
+            EffectiveDate = effectiveDate
+            EndDate = endDate
+        }
 
     create <!> validateTransitionId req.SupersededItem req.SupersedingItem
     <*> validateItemId req.SupersededItem
@@ -53,8 +55,10 @@ let toRecognizeCmd (req: RecognizeItemTransitionReq) : Validation<RecognizeItemT
 let toSuspendCmd (req: SuspendItemTransitionReq) : Validation<SuspendItemTransitionCmd, DomainError> =
 
     let create transitionId suspensionTime =
-        { TransitionId = transitionId
-          SuspensionTime = suspensionTime }
+        {
+            TransitionId = transitionId
+            SuspensionTime = suspensionTime
+        }
 
     create <!> validateTransitionId req.SupersededItem req.SupersedingItem <*> validateTimestamp req.SuspensionTime
 
@@ -62,21 +66,26 @@ let toSuspendCmd (req: SuspendItemTransitionReq) : Validation<SuspendItemTransit
 let toReinstateCmd (req: ReinstateItemTransitionReq) : Validation<ReinstateItemTransitionCmd, DomainError> =
 
     let create transitionId reinstatementTime =
-        { TransitionId = transitionId
-          ReinstatementTime = reinstatementTime }
+        {
+            TransitionId = transitionId
+            ReinstatementTime = reinstatementTime
+        }
 
     create <!> validateTransitionId req.SupersededItem req.SupersedingItem <*> validateTimestamp req.ReinstatementTime
 
 /// Translates retirement request into domain command.
 let toRetireCmd (req: RetireItemTransitionReq) : Validation<RetireItemTransitionCmd, DomainError> =
     let create transitionId retirementTime =
-        { TransitionId = transitionId
-          RetirementTime = retirementTime }
+        {
+            TransitionId = transitionId
+            RetirementTime = retirementTime
+        }
 
     create <!> validateTransitionId req.SupersededItem req.SupersedingItem <*> validateTimestamp req.RetirementTime
 
 /// Outbound ACL: maps domain events to canonical ARS Enterprise Event identifiers.
-let toArsEventId = function
+let toArsEventId =
+    function
     | ItemTransitionRecognized _ -> ArsIdentifiers.EnterpriseEvents.itemTransitionRecognized.Id
     | ItemTransitionSuspended _ -> ArsIdentifiers.EnterpriseEvents.itemTransitionSuspended.Id
     | ItemTransitionReinstated _ -> ArsIdentifiers.EnterpriseEvents.itemTransitionReinstated.Id

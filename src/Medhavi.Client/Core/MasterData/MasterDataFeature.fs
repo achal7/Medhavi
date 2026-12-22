@@ -1,7 +1,7 @@
 module Medhavi.Client.Core.MasterData.MasterDataFeature
 
 open System
-open Medhavi.Contracts.Core
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Client
 open Medhavi.Client.Core.MasterData
 

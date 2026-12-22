@@ -8,89 +8,104 @@ open Medhavi.Client.ViewComposition.Component
 open Medhavi.Client.ActionExecution
 open Medhavi.Client
 
-let private resolveEvidence (ctx: ActionExecutionContext) : Task<DemandExceptionEvidenceDto option> =
+let private resolveEvidence (ctx: ActionExecutionContext) : Task<Result<DemandExceptionEvidenceDto option, string>> =
     task {
         match ActionHandler.trySingleTarget ctx with
         | Some key ->
-            let! dtoOpt = ctx.Domain.Demand.DetectDemandExceptions.Queries.GetById key
-            return dtoOpt
-        | None -> return None
+            match! ctx.Domain.Demand.DetectDemandExceptions.Queries.GetById key with
+            | Ok dtoOpt -> return Ok dtoOpt
+            | Error err -> return Error err.Message
+        | None -> return Ok None
     }
 
 let evaluateException: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Demand.DetectDemandExceptions.Commands
-            let! dtoOpt = resolveEvidence ctx
+            match! resolveEvidence ctx with
+            | Error msg -> return Error msg
+            | Ok dtoOpt ->
 
-            let req =
-                match dtoOpt with
-                | Some dto ->
-                    { ScopeId = dto.ScopeId
-                      EntityType = dto.EntityType
-                      EntityId = dto.EntityId
-                      ExceptionType = dto.ExceptionType
-                      TriggeringMetric = dto.TriggeringMetric
-                      MetricValue = dto.MetricValue
-                      HistoricalValues = None }
-                | None ->
-                    let scope =
-                        ctx.PlanningContext.ScopeId
-                        |> Option.defaultValue "PS-GLOBAL-SUPPLY-CHAIN"
+            let reqResult: Result<EvaluateDemandExceptionReq, string> =
+                match ctx.Payload with
+                | CustomParameters p ->
+                    let scopeOpt =
+                        match Map.tryFind "ScopeId" p with
+                        | Some(StringValue s) when not(String.IsNullOrWhiteSpace s) -> Some(s.Trim())
+                        | _ -> dtoOpt |> Option.map(fun d -> d.ScopeId) |> Option.orElse ctx.PlanningContext.ScopeId
 
-                    let entityId = ActionHandler.trySingleTarget ctx |> Option.defaultValue "SKU-DRIVE-500GB"
+                    let entityTypeOpt =
+                        match Map.tryFind "EntityType" p with
+                        | Some(StringValue t) when not(String.IsNullOrWhiteSpace t) -> Some(t.Trim())
+                        | _ -> dtoOpt |> Option.map(fun d -> d.EntityType)
 
-                    let exType =
-                        match ctx.Payload with
-                        | CustomParameters p ->
-                            match Map.tryFind "ExceptionType" p with
-                            | Some (StringValue t) -> t
-                            | _ -> "ForecastBiasExceeded"
-                        | _ -> "ForecastBiasExceeded"
+                    let entityIdOpt =
+                        match Map.tryFind "EntityId" p with
+                        | Some(StringValue e) when not(String.IsNullOrWhiteSpace e) -> Some(e.Trim())
+                        | _ -> dtoOpt |> Option.map(fun d -> d.EntityId)
 
-                    let metric =
-                        match ctx.Payload with
-                        | CustomParameters p ->
-                            match Map.tryFind "TriggeringMetric" p with
-                            | Some (StringValue m) -> m
-                            | _ -> "TrackingSignal"
-                        | _ -> "TrackingSignal"
+                    let exTypeOpt =
+                        match Map.tryFind "ExceptionType" p with
+                        | Some(StringValue t) when not(String.IsNullOrWhiteSpace t) -> Some(t.Trim())
+                        | _ -> dtoOpt |> Option.map(fun d -> d.ExceptionType)
 
-                    let metricVal =
-                        match ctx.Payload with
-                        | CustomParameters p ->
-                            match Map.tryFind "MetricValue" p with
-                            | Some (DecimalValue v) -> v
-                            | Some (IntValue i) -> decimal i
-                            | _ -> 4.5m
-                        | _ -> 4.5m
+                    let metricOpt =
+                        match Map.tryFind "TriggeringMetric" p with
+                        | Some(StringValue m) when not(String.IsNullOrWhiteSpace m) -> Some(m.Trim())
+                        | _ -> dtoOpt |> Option.map(fun d -> d.TriggeringMetric)
 
-                    { ScopeId = scope
-                      EntityType = "ItemLocation"
-                      EntityId = entityId
-                      ExceptionType = exType
-                      TriggeringMetric = metric
-                      MetricValue = metricVal
-                      HistoricalValues = None }
+                    let valOpt =
+                        match Map.tryFind "MetricValue" p with
+                        | Some(DecimalValue v) -> Some v
+                        | Some(IntValue i) -> Some(decimal i)
+                        | _ -> dtoOpt |> Option.map(fun d -> d.MetricValue)
 
-            match! api.EvaluateException req with
-            | Ok (Some evidence) ->
-                return
-                    Ok(
-                        ActionExecutionOutcome.Completed(
-                            $"Demand exception evaluated: {evidence.ExceptionType} on {evidence.EntityId} ({evidence.Severity}). {evidence.Rationale}",
-                            [ DemandExceptionGrid.storeId; DataStoreId.literal "core-exception-store" ]
+                    match scopeOpt, entityTypeOpt, entityIdOpt, exTypeOpt, metricOpt, valOpt with
+                    | Some s, Some et, Some eid, Some ext, Some tm, Some mv ->
+                        Ok
+                            { ScopeId = s
+                              EntityType = et
+                              EntityId = eid
+                              ExceptionType = ext
+                              TriggeringMetric = tm
+                              MetricValue = mv
+                              HistoricalValues = None }
+                    | _ ->
+                        Error "ScopeId, EntityType, EntityId, ExceptionType, TriggeringMetric, and MetricValue are required."
+                | _ ->
+                    match dtoOpt with
+                    | Some dto ->
+                        Ok
+                            { ScopeId = dto.ScopeId
+                              EntityType = dto.EntityType
+                              EntityId = dto.EntityId
+                              ExceptionType = dto.ExceptionType
+                              TriggeringMetric = dto.TriggeringMetric
+                              MetricValue = dto.MetricValue
+                              HistoricalValues = None }
+                    | None -> Error "Select a demand exception row or provide evaluation parameters."
+
+            match reqResult with
+            | Error errMsg -> return Error errMsg
+            | Ok req ->
+                match! api.EvaluateException req with
+                | Ok (Some evidence) ->
+                    return
+                        Ok(
+                            ActionExecutionOutcome.Completed(
+                                $"Demand exception evaluated: {evidence.ExceptionType} on {evidence.EntityId} ({evidence.Severity}). {evidence.Rationale}",
+                                [ DemandExceptionGrid.storeId; DataStoreId.literal "core-exception-store" ]
+                            )
                         )
-                    )
-            | Ok None ->
-                return
-                    Ok(
-                        ActionExecutionOutcome.Completed(
-                            $"Demand exception evaluated for {req.EntityId}: No active violation detected under current threshold policies.",
-                            [ DemandExceptionGrid.storeId ]
+                | Ok None ->
+                    return
+                        Ok(
+                            ActionExecutionOutcome.Completed(
+                                $"Demand exception evaluated for {req.EntityId}: No active violation detected under current threshold policies.",
+                                [ DemandExceptionGrid.storeId ]
+                            )
                         )
-                    )
-            | Error err -> return Error err.Message
+                | Error err -> return Error err.Message
         }
 
 let all: (ActionDefId * ActionHandler) list =

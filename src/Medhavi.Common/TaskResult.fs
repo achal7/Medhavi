@@ -130,9 +130,9 @@ module TaskResult =
     /// Map a function over a list and sequence the results
     let mapM (f: 'T -> TaskResult<'U, 'E>) (xs: 'T list) : TaskResult<'U list, 'E> = xs |> List.map f |> sequence
 
-    /// Execute TaskResults in sequence, keeping only the last result
+    /// Execute TaskResults in sequence, stopping on first Error and keeping unit on Ok.
     let sequence_ (TaskResults: TaskResult<'T, 'E> list) : TaskResult<unit, 'E> =
-        let folder _ acc = bind (fun _ -> acc) (return'())
+        let folder tr acc = bind (fun () -> acc) (map Operators.ignore tr)
         List.foldBack folder TaskResults (return'())
 
     /// Filter TaskResults based on a predicate
@@ -236,8 +236,8 @@ type TaskResultBuilder() =
 
     member _.ReturnFrom(x: Task<Result<'T, 'E>>) : Task<Result<'T, 'E>> = x
     member _.Zero() : Task<Result<unit, 'E>> = TaskResult.return'()
-    member _.Delay(f: unit -> Task<Result<'T, 'E>>) : Task<Result<'T, 'E>> = f()
-    member _.Run(f: Task<Result<'T, 'E>>) : Task<Result<'T, 'E>> = f
+    member _.Delay(f: unit -> Task<Result<'T, 'E>>) : unit -> Task<Result<'T, 'E>> = f
+    member _.Run(f: unit -> Task<Result<'T, 'E>>) : Task<Result<'T, 'E>> = f()
 
     // Sequential composition
     member _.Combine(a: Task<Result<unit, 'E>>, b: unit -> Task<Result<'T, 'E>>) : Task<Result<'T, 'E>> =

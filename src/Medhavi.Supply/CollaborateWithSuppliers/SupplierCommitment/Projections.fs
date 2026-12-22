@@ -74,7 +74,7 @@ let mapCommitmentToDto (c: SupplierCommitment) : SupplierCommitmentDto =
 
 let apply (state: Map<SupplierCommitmentId, SupplierCommitmentDto>) (event: SupplierCommitmentEvent) : Map<SupplierCommitmentId, SupplierCommitmentDto> =
     match event with
-    | SupplierCommitmentChanged(commitment, _) ->
+    | SupplierCommitmentChanged(commitment, _, _) ->
         Map.add commitment.CommitmentId (mapCommitmentToDto commitment) state
 
 let seedFromAggregates (aggregates: SupplierCommitment list) : Map<SupplierCommitmentId, SupplierCommitmentDto> =

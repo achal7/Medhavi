@@ -22,7 +22,7 @@ let protect (portOp: Task<'T>) : TaskResult<'T, ApplicationError> =
     portOp |> TaskResult.ofTaskValue |> TaskResult.catch ApplicationError.fromException
 
 /// Ensures an entity exists via a port, returning a NotFound DomainError if it does not.
-let requireEntityExists
+let requireEntityExistsOfTask
     (port: 'Id -> Task<bool>)
     (id: 'Id)
     (entityName: string)
@@ -37,13 +37,60 @@ let requireEntityExists
             return! TaskResult.fail(Domain(DomainError.notFound(entityName, (idValue id))))
     }
 
+/// Ensures an entity exists via a port, returning a NotFound DomainError if it does not.
+let requireEntityExists
+    (port: 'Id -> TaskResult<bool, ApplicationError>)
+    (id: 'Id)
+    (entityName: string)
+    (idValue: 'Id -> string)
+    : TaskResult<unit, ApplicationError> =
+    taskResult {
+        let! exists = port id
+
+        if exists then
+            return ()
+        else
+            return! TaskResult.fail(Domain(DomainError.notFound(entityName, (idValue id))))
+    }
+
 // ============================================================================
 // 2. EXECUTION ENGINE BRIDGES (Pipeline Category -> Railway Category)
 // ============================================================================
 
-/// LOW-LEVEL ENGINE RUNNER (The Anamorphism)
-/// Executes a fully constructed pipeline with the default strategy, ambient execution context, and knowledge publishing.
-/// This is the single source of truth for invoking the ExecutionRunner.
+/// LOW-LEVEL ENGINE RUNNER
+let executeWithContext
+    (execCtx: ExecutionContext)
+    (pipeline:
+        ExecutionPipeline<
+            Execution<'Agg option, CommandContext<'Cmd, 'Agg, 'Event>>,
+            ExecutionOutcome<'Agg, ApplicationError>
+         >)
+    (publishKnowledge: KnowledgeRepresentation)
+    (domainCmd: 'Cmd)
+    : Task<ExecutionOutcome<'Agg, ApplicationError>> =
+
+    let initialModel =
+        {
+            State = None
+            Context =
+                {
+                    Command = domainCmd
+                    ExecutionCtx = execCtx
+                    AggregateVersion = None
+                    Decision = None
+                }
+        }
+
+    ExecutionRunner.execute
+        ExecutionStrategies.defaultStrategy
+        pipeline
+        initialModel
+        publishKnowledge
+        3
+        (TimeSpan.FromMilliseconds 100.0)
+        CancellationToken.None
+
+/// LOW-LEVEL ENGINE RUNNER (legacy compatibility wrapper; prefer executeWithContext).
 let execute
     (pipeline:
         ExecutionPipeline<
@@ -55,23 +102,30 @@ let execute
     : Task<ExecutionOutcome<'Agg, ApplicationError>> =
 
     let ctx = ExecutionContextHolder.TryGet() |> Option.defaultValue(ExecutionContext.create())
+    executeWithContext ctx pipeline publishKnowledge domainCmd
 
-    let initialModel =
-        { State = None
-          Context =
-            { Command = domainCmd
-              ExecutionCtx = ctx
-              AggregateVersion = None
-              Decision = None } }
+/// CORE PIPELINE BRIDGE WITH EXPLICIT EXECUTION CONTEXT.
+let runPipelineWithContext<'Cmd, 'Agg, 'Event, 'Contract>
+    (execCtx: ExecutionContext)
+    (pipeline:
+        ExecutionPipeline<
+            Execution<'Agg option, CommandContext<'Cmd, 'Agg, 'Event>>,
+            ExecutionOutcome<'Agg, ApplicationError>
+         >)
+    (publishKnowledge: KnowledgeRepresentation)
+    (mapSuccess: 'Agg -> 'Contract)
+    (cmd: 'Cmd)
+    : TaskResult<'Contract, ApplicationError> =
 
-    ExecutionRunner.execute
-        ExecutionStrategies.defaultStrategy
-        pipeline
-        initialModel
-        publishKnowledge
-        3
-        (TimeSpan.FromMilliseconds 100.0)
-        CancellationToken.None
+    taskResult {
+        let! outcome = executeWithContext execCtx pipeline publishKnowledge cmd
+
+        match outcome with
+        | Completed agg -> return mapSuccess agg
+        | Failed err -> return! TaskResult.fail err
+        | ExecutionOutcome.Cancelled ->
+            return! TaskResult.fail(ApplicationError.Infrastructure(InfrastructureError.Cancelled "Pipeline Cancelled"))
+    }
 
 /// CORE PIPELINE BRIDGE (runPipeline)
 /// Executes a pre-built pipeline and maps the ExecutionOutcome to a TaskResult.
@@ -93,9 +147,109 @@ let runPipeline<'Cmd, 'Agg, 'Event, 'Contract>
         match outcome with
         | Completed agg -> return mapSuccess agg
         | Failed err -> return! TaskResult.fail err
-        | Cancelled ->
-            return! TaskResult.fail(ApplicationError.Infrastructure(InfrastructureError.Timeout "Pipeline Cancelled"))
+        | ExecutionOutcome.Cancelled ->
+            return! TaskResult.fail(ApplicationError.Infrastructure(InfrastructureError.Cancelled "Pipeline Cancelled"))
     }
+
+/// LOW-LEVEL ENGINE RUNNER WITH EXPLICIT EXECUTION CONTEXT AND CANCELLATION TOKEN.
+let executeWithContextAndToken
+    (execCtx: ExecutionContext)
+    (ct: CancellationToken)
+    (pipeline:
+        ExecutionPipeline<
+            Execution<'Agg option, CommandContext<'Cmd, 'Agg, 'Event>>,
+            ExecutionOutcome<'Agg, ApplicationError>
+         >)
+    (publishKnowledge: KnowledgeRepresentation)
+    (domainCmd: 'Cmd)
+    : Task<ExecutionOutcome<'Agg, ApplicationError>> =
+
+    let initialModel =
+        {
+            State = None
+            Context =
+                {
+                    Command = domainCmd
+                    ExecutionCtx = execCtx
+                    AggregateVersion = None
+                    Decision = None
+                }
+        }
+
+    ExecutionRunner.execute
+        ExecutionStrategies.defaultStrategy
+        pipeline
+        initialModel
+        publishKnowledge
+        3
+        (TimeSpan.FromMilliseconds 100.0)
+        ct
+
+/// CORE PIPELINE BRIDGE WITH EXPLICIT EXECUTION CONTEXT AND CANCELLATION TOKEN.
+let runPipelineWithContextAndToken<'Cmd, 'Agg, 'Event, 'Contract>
+    (execCtx: ExecutionContext)
+    (ct: CancellationToken)
+    (pipeline:
+        ExecutionPipeline<
+            Execution<'Agg option, CommandContext<'Cmd, 'Agg, 'Event>>,
+            ExecutionOutcome<'Agg, ApplicationError>
+         >)
+    (publishKnowledge: KnowledgeRepresentation)
+    (mapSuccess: 'Agg -> 'Contract)
+    (cmd: 'Cmd)
+    : TaskResult<'Contract, ApplicationError> =
+
+    taskResult {
+        let! outcome = executeWithContextAndToken execCtx ct pipeline publishKnowledge cmd
+
+        match outcome with
+        | Completed agg -> return mapSuccess agg
+        | Failed err -> return! TaskResult.fail err
+        | ExecutionOutcome.Cancelled ->
+            return! TaskResult.fail(ApplicationError.Infrastructure(InfrastructureError.Cancelled "Pipeline Cancelled"))
+    }
+
+/// CAPABILITY ORCHESTRATOR WITH EXPLICIT EXECUTION CONTEXT AND CANCELLATION TOKEN.
+let runCapabilityWithContext<'Req, 'Cmd, 'Agg, 'Event, 'Contract, 'ApiErr>
+    (execCtx: ExecutionContext)
+    (ct: CancellationToken)
+    (validate: 'Req -> Validation<'Cmd, DomainError>)
+    (pipeline:
+        ExecutionPipeline<
+            Execution<'Agg option, CommandContext<'Cmd, 'Agg, 'Event>>,
+            ExecutionOutcome<'Agg, ApplicationError>
+         >)
+    (publishKnowledge: KnowledgeRepresentation)
+    (mapSuccess: 'Agg -> 'Contract)
+    (mapError: ApplicationError -> 'ApiErr)
+    (req: 'Req)
+    : TaskResult<'Contract, 'ApiErr> =
+
+    let cmdResult =
+        validate req
+        |> TaskResult.ofValidation
+        |> TaskResult.mapError(DomainError.combineValidationErrors >> ApplicationError.Domain)
+
+    taskResult {
+        let! cmd = cmdResult
+        return! runPipelineWithContextAndToken execCtx ct pipeline publishKnowledge mapSuccess cmd
+    }
+    |> TaskResult.mapError mapError
+
+/// AGGREGATE COMMAND WRAPPER WITH EXPLICIT EXECUTION CONTEXT AND CANCELLATION TOKEN.
+let runAggregateCommandWithContext<'Cmd, 'Agg, 'Id, 'Event when 'Event: not null and 'Cmd: not null and 'Id: not null>
+    (execCtx: ExecutionContext)
+    (ct: CancellationToken)
+    (repo: Repository<'Agg, 'Id, 'Event>)
+    (publishKnowledge: KnowledgeRepresentation)
+    (deps: AggregateStages.EnvelopeStoreDependencies<'Event>)
+    (getId: 'Cmd -> 'Id)
+    (decider: 'Cmd -> 'Agg option -> Result<Decision<'Agg, 'Event>, DomainError>)
+    (cmd: 'Cmd)
+    : TaskResult<'Agg, ApplicationError> =
+
+    let pipeline = CommandPipeline.create repo getId decider deps
+    runPipelineWithContextAndToken execCtx ct pipeline publishKnowledge id cmd
 
 // ============================================================================
 // 3. HIGH-LEVEL ORCHESTRATORS
@@ -132,7 +286,7 @@ let runCapability<'Req, 'Cmd, 'Agg, 'Event, 'Contract, 'ApiErr>
 /// AGGREGATE COMMAND CONVENIENCE WRAPPER (runAggregateCommand)
 /// Builds the pipeline on the fly from the repository and decider, executes it, and returns the pure Aggregate state.
 /// The domain developer maps to the API Contract/ApiError at the very edge of their capability.
-let runAggregateCommand<'Cmd, 'Agg, 'Id, 'Event when 'Event : not null and 'Cmd : not null and 'Id: not null>
+let runAggregateCommand<'Cmd, 'Agg, 'Id, 'Event when 'Event: not null and 'Cmd: not null and 'Id: not null>
     (repo: Repository<'Agg, 'Id, 'Event>)
     (publishKnowledge: KnowledgeRepresentation)
     (deps: AggregateStages.EnvelopeStoreDependencies<'Event>)

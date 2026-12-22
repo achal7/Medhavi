@@ -7,6 +7,14 @@ type ReferenceLifecycleState =
     | Retired
 
 module ReferenceLifecycle =
+
+    let fromString (state: string) =
+        match state.ToLower() with
+        | "active" -> Ok Active
+        | "inactive" -> Ok Inactive
+        | "retired" -> Ok Retired
+        | _ -> Error(InvariantViolation("ReferenceLifecycle", $"Invalid lifecycle state: {state}"))
+
     let validateTransition
         (fromState: ReferenceLifecycleState)
         (toState: ReferenceLifecycleState)
@@ -16,4 +24,9 @@ module ReferenceLifecycle =
         | ReferenceLifecycleState.Active, ReferenceLifecycleState.Retired
         | ReferenceLifecycleState.Inactive, ReferenceLifecycleState.Active
         | ReferenceLifecycleState.Inactive, ReferenceLifecycleState.Retired -> Ok()
-        | _ -> Error(InvalidLifecycleTransition(sprintf "%A -> %A is not a permitted lifecycle transition." fromState toState))
+        | _ ->
+            Error(
+                InvalidLifecycleTransition(
+                    sprintf "%A -> %A is not a permitted lifecycle transition." fromState toState
+                )
+            )

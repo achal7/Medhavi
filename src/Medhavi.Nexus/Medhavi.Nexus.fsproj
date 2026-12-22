@@ -7,13 +7,9 @@
   <ItemGroup>
     <Compile Include="Configuration.fs" />
 
-    <Compile Include="Composition\ComposeCore.fs" />
-    <Compile Include="Composition\ComposeDemand.fs" />
-    <Compile Include="Composition\ComposeSupply.fs" />
-    <Compile Include="Composition\ComposePromise.fs" />
-    <Compile Include="Composition\ComposeNexus.fs" />
+    <Compile Include="Composition\ComposeHost.fs" />
     <Compile Include="Composition\ComposeClient.fs" />
-    <Compile Include="Composition\StartupData.fs" />
+    <Compile Include="Composition\DemoSeeder.fs" />
 
     <Compile Include="Services\TraceabilityQueryAdapter.fs" />
     <Compile Include="Api\HealthEndpoints.fs" />
@@ -25,6 +21,9 @@
   <ItemGroup>
     <Content Update="Data\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Update="Data\DemandPolicies.json">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
 
@@ -40,7 +39,8 @@
     <ProjectReference Include="../Medhavi.Contracts/Medhavi.Contracts.fsproj" />
     <ProjectReference Include="../Medhavi.Infrastructure/Medhavi.Infrastructure.fsproj" />
 
-    <!-- Domain -->
+    <!-- Opaque Hosted Bounded Contexts -->
+    <ProjectReference Include="../Medhavi.MasterData/Medhavi.MasterData.fsproj" />
     <ProjectReference Include="../Medhavi.Core/Medhavi.Core.fsproj" />
     <ProjectReference Include="../Medhavi.Demand/Medhavi.Demand.fsproj" />
     <ProjectReference Include="../Medhavi.Supply/Medhavi.Supply.fsproj" />

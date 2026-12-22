@@ -31,7 +31,7 @@ module PrioritizationActions =
           DisplayName = "Override Priority"
           Icon = "flag"
           Scope = SingleEntityScope
-          ExecutionMode = RequiresConfirmation "Apply priority override to this planning entity?"
+          ExecutionMode = Parameterized("demand-prioritization-override-form", "Override Planning Priority")
           RequiredRoles = [ "Planner"; "LeadPlanner" ]
           IsPrimary = false }
 

@@ -5,6 +5,7 @@ module Medhavi.Promise.EvaluateATP.Decisions
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
+open Medhavi.Promise
 open Medhavi.Promise.ArsIdentifiers
 open Model
 open Rules

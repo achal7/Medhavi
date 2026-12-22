@@ -10,6 +10,7 @@ open Medhavi.Foundation.Validations
 open Medhavi.Contracts.Demand
 open Medhavi.SemanticModel
 open Medhavi.Demand
+open Medhavi.Demand.Helpers
 open Model
 
 let private defaultUom = UnitOfMeasureId.create "EA" |> Result.defaultWith(fun _ -> failwith "Invalid default UOM")
@@ -44,81 +45,166 @@ let toInitiateCycleCmd (req: InitiateForecastCycleReq) : Validation<InitiateFore
             ForecastPublicationId.create(sprintf "PUB-%s-%A" (PlanningScopeId.value scope) hStart)
             |> Result.defaultWith(fun e -> failwith $"Failed to create ForecastPublicationId: {e}")
 
-        { PublicationId = pubId
-          PlanningScope = scope
-          HorizonStart = hStart
-          HorizonEnd = hEnd
-          InitiationReason = reason
-          InitiationTime = Timestamp.now() }
+        {
+            PublicationId = pubId
+            PlanningScope = scope
+            HorizonStart = hStart
+            HorizonEnd = hEnd
+            InitiationReason = reason
+            InitiationTime = Timestamp.now()
+        }
 
     create <!> validatePlanningScopeId req.PlanningScopeId
     <*> validateHorizon
     <*> required "InitiationReason" req.InitiationReason
 
-/// Translates SelectChampionModelReq into SelectChampionModelCmd.
-let toSelectChampionCmd (req: SelectChampionModelReq) : Validation<SelectChampionModelCmd, DomainError> =
-    let create pubId modelId =
-        { PublicationId = pubId
-          ChampionModelId = modelId }
+let private groupHistoricalData
+    (rawData: Medhavi.Contracts.Demand.DemandDataPoint list)
+    : Map<string, HistoricalDemandDataPoint list> =
+    rawData
+    |> List.groupBy(fun dp -> sprintf "%s-%s" dp.ItemId dp.LocationId)
+    |> List.choose(fun (key, dps) ->
+        let parsedPoints =
+            dps
+            |> List.choose(fun dp ->
+                match
+                    ItemId.create dp.ItemId,
+                    LocationId.create dp.LocationId,
+                    Quantity.create dp.Quantity,
+                    Timestamp.create dp.BusinessTime
+                with
+                | Ok item, Ok loc, Ok qty, Ok bt ->
+                    Some
+                        {
+                            Item = item
+                            Location = loc
+                            Quantity = qty
+                            BusinessTime = bt
+                        }
+                | _ -> None)
 
-    create <!> validateForecastPublicationId req.PublicationId <*> required "ChampionModelId" req.ChampionModelId
+        if parsedPoints.IsEmpty then None else Some(key, parsedPoints))
+    |> Map.ofList
 
-/// Translates ProduceForecastProjectionReq into ProduceForecastProjectionCmd with historical data fetching.
+/// Translates SelectChampionModelReq into SelectChampionModelCmd with optional holdout history.
+let toSelectChampionCmd
+    (ports: DemandPorts)
+    (demandQueries: DemandManagement.Projections.DemandQueries)
+    (pub: ForecastPublication)
+    (req: SelectChampionModelReq)
+    : TaskResult<SelectChampionModelCmd, ApplicationError> =
+    taskResult {
+        let baseValidation =
+            (fun pubId modelId -> (pubId, modelId)) <!> validateForecastPublicationId req.PublicationId
+            <*> required "ChampionModelId" req.ChampionModelId
+
+        let! pubId, modelId =
+            match baseValidation |> toResult with
+            | Error errs ->
+                let msg = errs |> List.map(fun e -> e.Message) |> String.concat "; "
+
+                Error(ApplicationError.fromDomainError(DomainError.validation msg))
+            | Ok values -> Ok values
+
+        let! rawData: list<DemandId> =
+            match req.WapeImprovementPercentage, req.EvaluationPeriodsCount with
+            | Some _, Some _ -> TaskResult.ofTaskValue(Task.FromResult [])
+            | _ -> ports.GetHistoricalDemands pub.PlanningScope 24
+
+        let! rawDemands: list<Medhavi.Contracts.SemanticModel.DemandDto> =
+            rawData |> List.map DemandId.value |> demandQueries.GetAll
+
+        let demandPoints =
+            rawDemands
+            |> List.map(fun d ->
+                {
+                    ItemId = d.Item
+                    LocationId = d.Location
+                    Quantity = d.Quantity
+                    BusinessTime = d.BusinessTime()
+                }
+                : DemandDataPoint)
+
+        let series =
+            groupHistoricalData demandPoints
+            |> Map.toList
+            |> List.map(fun (_, pts) -> pts |> List.map(fun p -> Quantity.value p.Quantity))
+
+        return
+            {
+                PublicationId = pubId
+                ChampionModelId = modelId
+                WapeImprovementPercentage = req.WapeImprovementPercentage
+                EvaluationPeriodsCount = req.EvaluationPeriodsCount
+                HistoricalSeries = series
+            }
+    }
+
+/// Translates ProduceForecastProjectionReq into ProduceForecastProjectionCmd with historical data & intervention fetching.
 let toProduceProjectionCmd
     (ports: DemandPorts)
+    (demandQueries: DemandManagement.Projections.DemandQueries)
     (pub: ForecastPublication)
-    (req: ProduceForecastProjectionReq)
+    (_req: ProduceForecastProjectionReq)
     : Task<Result<ProduceForecastProjectionCmd, ApplicationError>> =
-    task {
-        let! rawData = ports.GetHistoricalDemandData pub.PlanningScope 24
+    taskResult {
+        let! rawData = ports.GetHistoricalDemands pub.PlanningScope 24
 
-        // Group historical points by SKU-Location
-        let groupedData =
-            rawData
-            |> List.groupBy(fun dp -> sprintf "%s-%s" dp.ItemId dp.LocationId)
-            |> List.choose(fun (key, dps) ->
-                let parsedPoints =
-                    dps
-                    |> List.choose(fun dp ->
-                        match
-                            ItemId.create dp.ItemId,
-                            LocationId.create dp.LocationId,
-                            Quantity.create dp.Quantity,
-                            Timestamp.create dp.BusinessTime
-                        with
-                        | Ok item, Ok loc, Ok qty, Ok bt ->
-                            Some
-                                { Item = item
-                                  Location = loc
-                                  Quantity = qty
-                                  BusinessTime = bt }
-                        | _ -> None)
+        let! rawDemands: list<Medhavi.Contracts.SemanticModel.DemandDto> =
+            rawData |> List.map DemandId.value |> demandQueries.GetAll
 
-                if parsedPoints.IsEmpty then None else Some(key, parsedPoints))
-            |> Map.ofList
+        let demandPoints =
+            rawDemands
+            |> List.map(fun d ->
+                {
+                    ItemId = d.Item
+                    LocationId = d.Location
+                    Quantity = d.Quantity
+                    BusinessTime = d.BusinessTime()
+                }
+                : DemandDataPoint)
 
+        let groupedData = groupHistoricalData demandPoints
         let buckets = generateBuckets pub.HorizonStart pub.HorizonEnd
         let activeVersion = pub.Versions |> List.head
 
+        let itemLocations =
+            groupedData
+            |> Map.toList
+            |> List.choose(fun (_, pts) -> pts |> List.tryHead |> Option.map(fun p -> (p.Item, p.Location)))
+            |> List.distinct
+
+        let! interventionArrays =
+            itemLocations
+            |> List.map(fun (item, loc) -> ports.GetPublishedInterventions item loc pub.HorizonStart pub.HorizonEnd)
+            |> Task.WhenAll
+
+        let publishedInterventions = interventionArrays |> List.ofArray |> List.concat
+
         return
-            Ok
-                { PublicationId = pub.PublicationId
-                  HistoricalData = groupedData
-                  Buckets = buckets
-                  ChampionModelId = activeVersion.ChampionModelId }
+            {
+                PublicationId = pub.PublicationId
+                HistoricalData = groupedData
+                Buckets = buckets
+                ChampionModelId = activeVersion.ChampionModelId
+                PublishedInterventions = publishedInterventions
+            }
     }
 
 /// Translates ApplyPlannerOverrideReq into ApplyPlannerOverrideCmd.
 let toApplyOverrideCmd (req: ApplyPlannerOverrideReq) : Validation<ApplyPlannerOverrideCmd, DomainError> =
     let create pubId item loc qty just planner bstart =
-        { PublicationId = pubId
-          Item = item
-          Location = loc
-          BucketStart = bstart
-          NewValue = qty
-          Justification = just
-          PlannerId = planner
-          OverrideTime = Timestamp.now() }
+        {
+            PublicationId = pubId
+            Item = item
+            Location = loc
+            BucketStart = bstart
+            NewValue = qty
+            Justification = just
+            PlannerId = planner
+            IsDemandManagerApproved = req.IsDemandManagerApproved
+            OverrideTime = Timestamp.now()
+        }
 
     create <!> validateForecastPublicationId req.PublicationId
     <*> validateItemId req.ItemId
@@ -131,15 +217,21 @@ let toApplyOverrideCmd (req: ApplyPlannerOverrideReq) : Validation<ApplyPlannerO
 /// Translates PublishForecastPublicationReq into PublishForecastPublicationCmd.
 let toPublishCmd (req: PublishForecastPublicationReq) : Validation<PublishForecastPublicationCmd, DomainError> =
     let create pubId =
-        { PublicationId = pubId
-          PublicationTime = Timestamp.now() }
+        {
+            PublicationId = pubId
+            PublicationTime = Timestamp.now()
+        }
 
     create <!> validateForecastPublicationId req.PublicationId
 
 /// Outbound ACL: maps domain events to canonical ARS Enterprise Event identifiers.
-let toArsEventId = function
+let toArsEventId =
+    function
     | ForecastCycleEstablished _ -> ArsIdentifiers.EnterpriseEvents.forecastCycleEstablished.Id
     | ChampionModelSelected _ -> ArsIdentifiers.EnterpriseEvents.championModelSelected.Id
     | ForecastProjectionProduced _ -> ArsIdentifiers.EnterpriseEvents.forecastProjectionProduced.Id
     | ForecastOverrideRecorded _ -> ArsIdentifiers.EnterpriseEvents.forecastOverrideRecorded.Id
     | ForecastPublicationPublished _ -> ArsIdentifiers.EnterpriseEvents.forecastPublicationPublished.Id
+    | ForecastPublicationApprovalRequested _ -> ArsIdentifiers.EnterpriseEvents.forecastPublicationPublished.Id
+    | ForecastPublicationSuppressed _ -> ArsIdentifiers.EnterpriseEvents.forecastPublicationPublished.Id
+    | ForecastPublicationSuperseded _ -> ArsIdentifiers.EnterpriseEvents.forecastPublicationPublished.Id

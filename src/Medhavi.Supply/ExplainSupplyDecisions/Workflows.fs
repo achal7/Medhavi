@@ -49,7 +49,8 @@ let createSupplyExplanationWorkflow
                     let! res = deps.Apis.Explanation.RecordExplanation req
                     match res with
                     | Ok _ -> ()
-                    | Error _ -> ()
+                    | Error err ->
+                        return raise(System.InvalidOperationException($"BW-S-110 RecordExplanation failed for '{artifactId}': {err.Message}"))
                 else
                     ()
             }
@@ -92,7 +93,8 @@ let createNotificationNodeWorkflow
                         }
 
                     do! deps.DispatchNotification notification
-                | _ -> ()
+                | Error decodeErr ->
+                    return raise(System.InvalidOperationException($"BW-S-110 SupplyExplanationEvent decode failed for '{envelope.EventId}': {decodeErr}"))
             }
 
         let filter = [ ArsIdentifiers.EnterpriseEvents.supplyExplanationRecorded.Id ] |> EnvelopeFilter.EventTypes

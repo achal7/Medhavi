@@ -16,13 +16,13 @@ open Policies
 open Algorithms
 
 /// Demand time anchor: the preferred need time, falling back to the latest acceptable need time.
-let private timeAnchor (fact: DemandFact) : DateTimeOffset =
-    match fact.NeedWindow.Preferred with
+let private timeAnchor (fact: PictureDemandFact) : DateTimeOffset =
+    match fact.NeedWindowPreferred with
     | Some preferred -> Timestamp.value preferred
-    | None -> Timestamp.value fact.NeedWindow.LatestAcceptable
+    | None -> Timestamp.value fact.NeedWindowLatest
 
 /// Daily total demand series derived from the picture's demand facts.
-let private dailySeries (facts: DemandFact list) : (DateTime * decimal) list =
+let private dailySeries (facts: PictureDemandFact list) : (DateTime * decimal) list =
     facts
     |> List.groupBy(fun f -> (timeAnchor f).Date)
     |> List.map(fun (day, dayFacts) -> day, dayFacts |> List.sumBy(fun f -> Quantity.value f.Quantity))
@@ -74,10 +74,7 @@ let private coefficientOfVariation (values: float list) : float =
 let private autocorrelation (series: float list) (lag: int) : float =
     let n = List.length series
 
-    if n <= lag then
-        0.0
-    else
-        pearson series[0 .. n - lag - 1] series[lag .. n - 1]
+    if n <= lag then 0.0 else pearson series[0 .. n - lag - 1] series[lag .. n - 1]
 
 /// Step-change detection: relative mean shift between the first and second halves of the daily series.
 let private hasStepChange (series: float list) : bool =
@@ -92,31 +89,35 @@ let private hasStepChange (series: float list) : bool =
         let combinedMean = (firstMean + secondMean) / 2.0
         combinedMean <> 0.0 && abs(secondMean - firstMean) / abs combinedMean >= 0.5
 
-/// Data completeness: fraction of days with any demand within the trailing 30-day window
+/// Data completeness: fraction of days with any demand within the trailing policy window
 /// ending at the picture's demand horizon (pure; no wall-clock dependency).
-let private completenessRatio (days: DateTime list) : float =
+let private completenessRatio (windowDays: int) (days: DateTime list) : float =
+    let effectiveDays = max 1 windowDays
+
     if List.isEmpty days then
         0.0
     else
         let horizonEnd = days |> List.max
-        let windowStart = horizonEnd.AddDays(-29.0)
+        let windowStart = horizonEnd.AddDays(-float(effectiveDays - 1))
         let covered = days |> List.filter(fun d -> d >= windowStart) |> Set.ofList
-        let totalDays = [ 0..29 ] |> List.map(fun i -> windowStart.AddDays(float i))
-        float(totalDays |> List.filter(fun d -> Set.contains d covered) |> List.length) / 30.0
+        let totalDays = [ 0 .. (effectiveDays - 1) ] |> List.map(fun i -> windowStart.AddDays(float i))
+        float(totalDays |> List.filter(fun d -> Set.contains d covered) |> List.length) / float effectiveDays
 
 /// AB-D-003 — Interpret the demand facts referenced by the latest Published Enterprise Picture
 /// into the four interpretation dimensions (BR-D-400).
-let private interpret (facts: DemandFact list) : Interpretation =
+let private interpret (policy: MaterialityPolicy) (facts: PictureDemandFact list) : Interpretation =
     if List.isEmpty facts then
-        { Continuity = Incomplete "NoDemandFactsInPicture"
-          ContinuityDrivers = []
-          Pattern = Incomplete "NoDemandFactsInPicture"
-          PatternConfidence = Incomplete "NoDemandFactsInPicture"
-          Health = Incomplete "NoDemandFactsInPicture"
-          HealthConcerns = []
-          Volatility = Incomplete "NoDemandFactsInPicture"
-          VolatilityDrivers = []
-          ReasonCodes = [ "NoDemandFactsInPicture" ] }
+        {
+            Continuity = Incomplete "NoDemandFactsInPicture"
+            ContinuityDrivers = []
+            Pattern = Incomplete "NoDemandFactsInPicture"
+            PatternConfidence = Incomplete "NoDemandFactsInPicture"
+            Health = Incomplete "NoDemandFactsInPicture"
+            HealthConcerns = []
+            Volatility = Incomplete "NoDemandFactsInPicture"
+            VolatilityDrivers = []
+            ReasonCodes = [ "NoDemandFactsInPicture" ]
+        }
     else
         let daily = dailySeries facts
         let days = daily |> List.map fst
@@ -125,7 +126,7 @@ let private interpret (facts: DemandFact list) : Interpretation =
         let cv = coefficientOfVariation quantities
         let seasonal = autocorrelation quantities 7 > 0.3
         let stepChange = hasStepChange quantities
-        let completeness = completenessRatio days
+        let completeness = completenessRatio policy.HealthEvaluationWindowDays days
 
         let continuityStatus, continuityDrivers =
             if cv > 1.5 then
@@ -150,10 +151,16 @@ let private interpret (facts: DemandFact list) : Interpretation =
             elif r2 >= 0.5 then ConfidenceLevel.Medium
             else ConfidenceLevel.Low
 
+        let criticalThreshold = float policy.CriticalCompletenessThreshold
+        let atRiskThreshold = float policy.AtRiskCompletenessThreshold
+
         let healthStatus, healthConcerns =
-            if completeness < 0.5 then Critical, [ "Data completeness below 50%" ]
-            elif completeness < 0.8 then AtRisk, [ "Data completeness below 80%" ]
-            else Healthy, []
+            if completeness < criticalThreshold then
+                Critical, [ $"Data completeness below {int(Math.Round(criticalThreshold * 100.0))}%%" ]
+            elif completeness < atRiskThreshold then
+                AtRisk, [ $"Data completeness below {int(Math.Round(atRiskThreshold * 100.0))}%%" ]
+            else
+                Healthy, []
 
         let volatilityLevel, volatilityDrivers =
             if cv > 1.5 then VolatilityLevel.High, [ "High coefficient of variation" ]
@@ -161,26 +168,30 @@ let private interpret (facts: DemandFact list) : Interpretation =
             else VolatilityLevel.Low, []
 
         let reasonCodes =
-            [ if r2 < 0.5 then
-                  yield "LowTrendConfidence"
-              if cv > 0.5 then
-                  yield "HighVariability"
-              if completeness < 0.8 then
-                  yield "DataCompletenessLow"
-              if seasonal then
-                  yield "SeasonalityDetected"
-              if stepChange then
-                  yield "StepChangeDetected" ]
+            [
+                if r2 < 0.5 then
+                    yield "LowTrendConfidence"
+                if cv > 0.5 then
+                    yield "HighVariability"
+                if completeness < 0.8 then
+                    yield "DataCompletenessLow"
+                if seasonal then
+                    yield "SeasonalityDetected"
+                if stepChange then
+                    yield "StepChangeDetected"
+            ]
 
-        { Continuity = Known continuityStatus
-          ContinuityDrivers = continuityDrivers
-          Pattern = Known patternStatus
-          PatternConfidence = Known patternConfidence
-          Health = Known healthStatus
-          HealthConcerns = healthConcerns
-          Volatility = Known volatilityLevel
-          VolatilityDrivers = volatilityDrivers
-          ReasonCodes = reasonCodes }
+        {
+            Continuity = Known continuityStatus
+            ContinuityDrivers = continuityDrivers
+            Pattern = Known patternStatus
+            PatternConfidence = Known patternConfidence
+            Health = Known healthStatus
+            HealthConcerns = healthConcerns
+            Volatility = Known volatilityLevel
+            VolatilityDrivers = volatilityDrivers
+            ReasonCodes = reasonCodes
+        }
 
 /// Records the DecisionTrace for an Aggregate Behaviour lifecycle outcome.
 let buildTrace policy decisionId decisionOutcome state events summary =
@@ -203,26 +214,30 @@ let buildTrace policy decisionId decisionOutcome state events summary =
 /// AB-D-003 — Revise Demand Understanding
 /// BR-D-002 (aggregate identity), BR-D-400 (derivation from the latest Published Enterprise Picture)
 /// Publishes EV-D-003. Invokes no Decision.
-let revise: Decide<DemandUnderstanding, ReviseCmd, DemandUnderstandingEvent> =
+let revise (policy: MaterialityPolicy) : Decide<DemandUnderstanding, ReviseCmd, DemandUnderstandingEvent> =
     fun (cmd: ReviseCmd) (stateOpt: DemandUnderstanding option) ->
         result {
-            let interpretation = interpret cmd.PictureFacts.DemandFacts
+            let interpretation = interpret policy cmd.PictureFacts.Demands
             let previousPublished = stateOpt |> Option.bind(fun du -> du.CurrentPublishedVersion)
 
             match stateOpt with
             | None ->
                 let draftVersion: DemandUnderstandingVersion =
-                    { VersionNumber = 1
-                      Interpretation = interpretation
-                      EvidencePictureVersion = cmd.PictureFacts.PictureVersion
-                      TransactionTime = cmd.TransactionTime
-                      PublicationTime = None
-                      State = Draft }
+                    {
+                        VersionNumber = 1
+                        Interpretation = interpretation
+                        EvidencePictureVersion = cmd.PictureFacts.PictureVersion
+                        TransactionTime = cmd.TransactionTime
+                        PublicationTime = None
+                        State = Draft
+                    }
 
                 let du: DemandUnderstanding =
-                    { PlanningScopeId = cmd.PlanningScopeId
-                      Versions = [ draftVersion ]
-                      CurrentPublishedVersion = None }
+                    {
+                        PlanningScopeId = cmd.PlanningScopeId
+                        Versions = [ draftVersion ]
+                        CurrentPublishedVersion = None
+                    }
 
                 let events = [ DemandUnderstandingRevised(du, None) ]
                 let decision: DecisionOutcome<RevisionOutcome> = { Outcome = Revised; Evaluations = [] }
@@ -252,16 +267,19 @@ let revise: Decide<DemandUnderstanding, ReviseCmd, DemandUnderstandingEvent> =
                             { draft with
                                 Interpretation = interpretation
                                 EvidencePictureVersion = cmd.PictureFacts.PictureVersion
-                                TransactionTime = cmd.TransactionTime }
+                                TransactionTime = cmd.TransactionTime
+                            }
                         | None ->
                             let nextVersionNumber = (du.Versions |> List.map(fun v -> v.VersionNumber) |> List.max) + 1
 
-                            { VersionNumber = nextVersionNumber
-                              Interpretation = interpretation
-                              EvidencePictureVersion = cmd.PictureFacts.PictureVersion
-                              TransactionTime = cmd.TransactionTime
-                              PublicationTime = None
-                              State = Draft }
+                            {
+                                VersionNumber = nextVersionNumber
+                                Interpretation = interpretation
+                                EvidencePictureVersion = cmd.PictureFacts.PictureVersion
+                                TransactionTime = cmd.TransactionTime
+                                PublicationTime = None
+                                State = Draft
+                            }
 
                     let updatedVersions =
                         match existingDraft with
@@ -279,7 +297,7 @@ let revise: Decide<DemandUnderstanding, ReviseCmd, DemandUnderstandingEvent> =
                             None
                             ArsIdentifiers.Capabilities.understandDemand.Id
                             decision
-                            None
+                            (Some du)
                             events
                             "Demand Understanding revised"
         }
@@ -311,15 +329,19 @@ let publish
                            >= cadencePolicy.MaxPublicationInterval
 
                     let input: PublicationInput =
-                        { Assessment =
-                            evaluateMateriality
-                                materialityPolicy
-                                { Draft = draft.Interpretation
-                                  Published = published |> Option.map(fun v -> v.Interpretation)
-                                  ContinuityChangeMagnitudePercent = None }
-                          PeriodicRefreshDue = periodicRefreshDue
-                          Interpretation = draft.Interpretation
-                          CompletenessThreshold = materialityPolicy.InterpretationCompletenessThreshold }
+                        {
+                            Assessment =
+                                evaluateMateriality
+                                    materialityPolicy
+                                    {
+                                        Draft = draft.Interpretation
+                                        Published = published |> Option.map(fun v -> v.Interpretation)
+                                        ContinuityChangeMagnitudePercent = None
+                                    }
+                            PeriodicRefreshDue = periodicRefreshDue
+                            Interpretation = draft.Interpretation
+                            CompletenessThreshold = materialityPolicy.InterpretationCompletenessThreshold
+                        }
 
                     let! decisionOutcome = evaluatePublication publicationRules input
 
@@ -338,7 +360,8 @@ let publish
                         let publishedVersion =
                             { draft with
                                 State = Published
-                                PublicationTime = Some now }
+                                PublicationTime = Some now
+                            }
 
                         let supersededPrevious = published |> Option.map(fun v -> { v with State = Superseded })
 
@@ -358,14 +381,17 @@ let publish
                         let newDU =
                             { du with
                                 Versions = updatedVersions
-                                CurrentPublishedVersion = Some draft.VersionNumber }
+                                CurrentPublishedVersion = Some draft.VersionNumber
+                            }
 
                         let events =
-                            [ DemandUnderstandingPublished(
-                                  newDU,
-                                  published |> Option.map(fun v -> v.VersionNumber),
-                                  now
-                              ) ]
+                            [
+                                DemandUnderstandingPublished(
+                                    newDU,
+                                    published |> Option.map(fun v -> v.VersionNumber),
+                                    now
+                                )
+                            ]
 
                         let traceId = Guid.NewGuid().ToString()
 

@@ -77,11 +77,10 @@ module Context =
             let! healthQueryCtx: ProjectionContext<SupplierCollaborationHealthAssessmentDto, SupplierCollaborationHealthAssessmentId> =
                 healthQueryService SupplierCollaborationHealth.Projections.apply healthFilter healthInitial "SupplierCollaborationHealthAssessment"
 
-            // 2. Fact Providers
+            // 2. Fact Providers (A5: refuse fabricated defaults when upstream telemetry/portfolio facts are missing)
             let factsProvider: SupplierCommitment.Behaviors.SupplierEvaluationFactsProvider =
-                fun supplierId itemId ->
-                    let telemetryOpt = (ports.GetSupplierTelemetry supplierId).GetAwaiter().GetResult()
-                    match telemetryOpt with
+                fun supplierId _itemId ->
+                    match (ports.GetSupplierTelemetry supplierId).GetAwaiter().GetResult() with
                     | Some t ->
                         { AcknowledgeHours = t.AverageAcknowledgementHours
                           CommitHours = t.AverageCommitmentHours
@@ -89,35 +88,19 @@ module Context =
                           IsCriticalItem = false
                           ActiveRiskSignals = [] }
                     | None ->
-                        { AcknowledgeHours = 24.0m
-                          CommitHours = 48.0m
-                          HistoricalOtif = Some 0.96m
-                          IsCriticalItem = false
-                          ActiveRiskSignals = [] }
+                        raise(InvalidOperationException($"Missing SupplierTelemetry fact for supplier '{SupplierId.value supplierId}'; refusing fabricated fallback (A5)."))
 
             let assessmentFactsProvider: SupplierCommitmentAssessment.Behaviors.SupplierAssessmentFactsProvider =
                 fun supplierId ->
-                    let portfolioOpt = (ports.GetSupplierPortfolio supplierId).GetAwaiter().GetResult()
-                    let telemetryOpt = (ports.GetSupplierTelemetry supplierId).GetAwaiter().GetResult()
-                    let portfolio =
-                        defaultArg portfolioOpt
-                            { OpenCommitmentsCount = 5
-                              OpenCommitmentsQuantity = 500.0m
-                              EstimatedPortfolioValue = 25000.0m }
-                    let telemetry =
-                        defaultArg telemetryOpt
-                            { HistoricalOTIF = Some 0.95m
-                              HistoricalLeadTimeStdDevDays = Some 1.5m
-                              MeanPromiseDateSlippageDays = Some 0.5m
-                              QualifiedAlternateSuppliersCount = 2
-                              CategoryTotalSpend = 100000.0m
-                              ContractedVolumeSurgeTolerance = 0.20m
-                              QualityAcceptanceRate = Some 0.98m
-                              RevisionsInsideFrozenWindow = 0
-                              AverageAcknowledgementHours = 18.0m
-                              AverageCommitmentHours = 36.0m
-                              DormancyDays = 3.0m }
-                    portfolio, telemetry
+                    let sid = SupplierId.value supplierId
+
+                    match (ports.GetSupplierPortfolio supplierId).GetAwaiter().GetResult(),
+                          (ports.GetSupplierTelemetry supplierId).GetAwaiter().GetResult() with
+                    | Some portfolio, Some telemetry -> portfolio, telemetry
+                    | None, _ ->
+                        raise(InvalidOperationException($"Missing SupplierPortfolio fact for supplier '{sid}'; refusing fabricated fallback (A5)."))
+                    | _, None ->
+                        raise(InvalidOperationException($"Missing SupplierTelemetry fact for supplier '{sid}'; refusing fabricated fallback (A5)."))
 
             let scopeAssessmentsProvider: SupplierCollaborationHealth.Behaviors.ScopeAssessmentsProvider =
                 fun scopeId ->

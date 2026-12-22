@@ -86,6 +86,7 @@ let create
             { Subscribe = positionDeps.Subscribe
               DispatchEnvelope = positionDeps.DispatchEnvelope
               Apis = apis
+              GetScopeItemLocations = ports.GetScopeItemLocations
               DefaultScopeId = defaultScopeId
               DefaultLocationId = defaultLocationId
               DefaultPeriodId = defaultPeriodId }

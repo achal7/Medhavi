@@ -1,7 +1,7 @@
 module Medhavi.Client.Core.Demand.DemandActions
 
 open System
-open Medhavi.Contracts.Core.Demand
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Client.ViewComposition.Identity
 open Medhavi.Client.ActionExecution
 open Medhavi.Client

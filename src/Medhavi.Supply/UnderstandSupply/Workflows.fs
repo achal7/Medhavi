@@ -38,7 +38,7 @@ let createSupplyDataWorkflow
                     let! res = deps.Apis.Records.Evaluate req
                     match res with
                     | Ok _ -> ()
-                    | Error _ -> ()
+                    | Error err -> eprintfn $"[CA-S-001 FS-S-002] Evaluate skipped/failed for '{recId}': {err.Message}"
                 else
                     ()
             }
@@ -69,7 +69,7 @@ let createEnterprisePictureWorkflow
                 let! res = deps.Apis.Understanding.Revise req
                 match res with
                 | Ok _ -> ()
-                | Error _ -> ()
+                | Error err -> eprintfn $"[CA-S-001 FS-S-003] Revise skipped/failed for '{deps.DefaultScopeId}': {err.Message}"
             }
 
         let filter =
@@ -103,7 +103,7 @@ let createSupplyUnderstandingPublishWorkflow
                 let! res = deps.Apis.Understanding.Publish req
                 match res with
                 | Ok _ -> ()
-                | Error _ -> ()
+                | Error err -> eprintfn $"[CA-S-001 FS-S-004] Publish skipped/failed for '{scopeId}': {err.Message}"
             }
 
         let filter =

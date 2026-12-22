@@ -6,21 +6,33 @@ open System.Threading
 open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
+open Medhavi.Infrastructure.DeadLetterQueue
+open Medhavi.Infrastructure.Retry
 open Medhavi.Infrastructure.Stores.EnvelopeStore
 
 [<CLIMutable>]
 type StoredEvent =
-    { Envelope: Envelope
-      GlobalPosition: int64
-      StreamRevision: int64
-      CommitPosition: int64 }
+    {
+        Envelope: Envelope
+        GlobalPosition: int64
+        StreamRevision: int64
+        CommitPosition: int64
+    }
+
+/// Delivery messages for a per-subscriber sequential actor
+type private SubscriberDeliveryMsg =
+    | Deliver of EnvelopedEvent
+    | StopDelivery
 
 /// Internal subscriber record
-type Subscriber =
-    { Id: Guid
-      Mode: SubscriptionMode
-      Start: Position option
-      Handler: EnvelopedEvent -> Task<unit> }
+type private Subscriber =
+    {
+        Id: Guid
+        Mode: SubscriptionMode
+        Start: Position option
+        Handler: EnvelopedEvent -> Task<unit>
+        Post: SubscriberDeliveryMsg -> unit
+    }
 
 /// Messages for the mailbox agent
 type private Msg =
@@ -33,7 +45,7 @@ type private Msg =
         streamName: string *
         envelopes: Envelope list *
         outboxStream: string *
-        outboxEnvelope: Envelope *
+        outboxEnvelopes: Envelope list *
         expected: ExpectedRevision *
         reply: TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>
     | ReadStream of
@@ -55,27 +67,34 @@ type private Msg =
         start: Position option *
         handler: (EnvelopedEvent -> Task<unit>) *
         reply: TaskCompletionSource<Result<SubscriptionHandle, EnvelopeStoreError>>
-    | Unsubscribe of Guid
+    | Unsubscribe of Guid * TaskCompletionSource<unit>
     | ClearStream of streamName: string * reply: TaskCompletionSource<Result<unit, EnvelopeStoreError>>
-    | Stop
+    | Stop of TaskCompletionSource<unit>
 
-/// Factory to create an in-memory EnvelopeStoreOps instance (Mailbox + immutable collections)
-let createEnvelopeStoreMem () : EnvelopeStoreOps =
-    // State stored in the agent: streams map and subscribers map and a global counter
+/// Create an in-memory EnvelopeStoreOps with explicit optional retry (None when wrapped by PlatformAdapters,
+/// preventing double-retry), failure handler, and managed Stop handle.
+let createEnvelopeStoreMemWithOptions
+    (retryConfigOpt: RetryConfig option)
+    (onDeliveryFailure: EnvelopedEvent -> int -> string -> Task<unit>)
+    : EnvelopeStoreOps * (CancellationToken -> Task<unit>) =
+    // State stored strictly inside the mailbox loop: streams map, subscribers map, monotonic global position
     let initialStreams = ImmutableDictionary<string, ImmutableArray<StoredEvent>>.Empty
     let initialSubs = ImmutableDictionary<Guid, Subscriber>.Empty
-    let globalCounter = ref 0L
 
     // Helpers to build Position and EnvelopedEvent
     let positionOf (se: StoredEvent) : Position =
-        { GlobalPosition = Some se.GlobalPosition
-          StreamPosition = Some se.StreamRevision
-          CommitPosition = Some se.CommitPosition }
+        {
+            GlobalPosition = Some se.GlobalPosition
+            StreamPosition = Some se.StreamRevision
+            CommitPosition = Some se.CommitPosition
+        }
 
     let envelopedOf (readFrom: string) (se: StoredEvent) : EnvelopedEvent =
-        { Envelope = se.Envelope
-          Position = positionOf se
-          ReadFrom = Some readFrom }
+        {
+            Envelope = se.Envelope
+            Position = positionOf se
+            ReadFrom = Some readFrom
+        }
 
     // Convert ExpectedRevision check into function
     let checkExpected (bucket: ImmutableArray<StoredEvent>) (expected: ExpectedRevision) : bool =
@@ -89,12 +108,13 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
             | None -> false
             | Some lr -> lr = r
 
-    // Append helper that returns (newStreams, appendResult, appendedStoredEvents)
+    // Pure append helper threading monotonic global position without mutable ref cells
     let appendToStream
         (streams: ImmutableDictionary<string, ImmutableArray<StoredEvent>>)
+        (nextGlobalPos: int64)
         (streamName: string)
         (envelopes: Envelope list)
-        : ImmutableDictionary<string, ImmutableArray<StoredEvent>> * AppendResult * StoredEvent list =
+        : ImmutableDictionary<string, ImmutableArray<StoredEvent>> * int64 * AppendResult * StoredEvent list =
         let bucket =
             streams.TryGetValue streamName
             |> function
@@ -103,37 +123,180 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
 
         let lastRev = if bucket.IsEmpty then -1L else bucket[bucket.Length - 1].StreamRevision
 
-        // produce StoredEvent list immutably
-        let items, lastPos, nextRev =
-            envelopes
-            |> List.mapi(fun i env ->
-                let rev = lastRev + int64 i + 1L
-                let gp = Interlocked.Increment(globalCounter)
+        match envelopes with
+        | [] ->
+            let lastPos = if bucket.IsEmpty then None else Some(positionOf bucket[bucket.Length - 1])
 
-                let se =
-                    { Envelope = env
-                      GlobalPosition = gp
-                      StreamRevision = rev
-                      CommitPosition = gp }
+            let nextRev = if bucket.IsEmpty then None else Some lastRev
 
-                (se, positionOf se))
-            |> List.unzip
-            |> fun (ses, poss) -> (ses, (List.last poss), (List.last ses).StreamRevision)
+            (streams,
+             nextGlobalPos,
+             {
+                 AppendResult.StreamName = streamName
+                 AppendResult.Position = lastPos
+                 AppendResult.NextExpectedStreamRevision = nextRev
+             },
+             [])
+        | _ ->
+            let revItems, finalGlobalPos =
+                envelopes
+                |> List.fold
+                    (fun (acc, gp) env ->
+                        let offset = int64(List.length acc)
+                        let rev = lastRev + offset + 1L
+                        let nextGp = gp + 1L
 
-        let newBucket =
-            if bucket.IsEmpty then
-                ImmutableArray.CreateRange(items)
-            else
-                bucket.AddRange(items)
+                        let se =
+                            {
+                                Envelope = env
+                                GlobalPosition = nextGp
+                                StreamRevision = rev
+                                CommitPosition = nextGp
+                            }
 
-        let newStreams = streams.SetItem(streamName, newBucket)
+                        (se :: acc, nextGp))
+                    ([], nextGlobalPos)
 
-        let appendRes =
-            { AppendResult.StreamName = streamName
-              AppendResult.Position = Some lastPos
-              AppendResult.NextExpectedStreamRevision = Some nextRev }
+            let items = List.rev revItems
+            let lastItem = List.last items
+            let lastPos = positionOf lastItem
+            let nextRev = lastItem.StreamRevision
 
-        (newStreams, appendRes, items)
+            let newBucket =
+                if bucket.IsEmpty then
+                    ImmutableArray.CreateRange(items)
+                else
+                    bucket.AddRange(items)
+
+            let newStreams = streams.SetItem(streamName, newBucket)
+
+            let appendRes =
+                {
+                    AppendResult.StreamName = streamName
+                    AppendResult.Position = Some lastPos
+                    AppendResult.NextExpectedStreamRevision = Some nextRev
+                }
+
+            (newStreams, finalGlobalPos, appendRes, items)
+
+    let readStreamEvents
+        (streams: ImmutableDictionary<string, ImmutableArray<StoredEvent>>)
+        (streamName: string)
+        (position: Position option)
+        (count: int option)
+        : EnvelopedEvent list =
+        let bucket =
+            streams.TryGetValue streamName
+            |> function
+                | true, arr -> arr
+                | _ -> ImmutableArray<StoredEvent>.Empty
+
+        let startIndex =
+            position
+            |> Option.map(fun pos ->
+                match pos.StreamPosition with
+                | Some rev ->
+                    bucket |> Seq.tryFindIndex(fun e -> e.StreamRevision > rev) |> Option.defaultValue bucket.Length
+                | _ -> 0)
+            |> Option.defaultValue 0
+
+        let maxCount = defaultArg count Int32.MaxValue
+        let lastIndex = min (bucket.Length - 1) (startIndex + maxCount - 1)
+
+        if bucket.IsEmpty || startIndex > lastIndex then
+            []
+        else
+            [ for i in startIndex..lastIndex -> envelopedOf streamName bucket[i] ]
+
+    let readAllEvents
+        (streams: ImmutableDictionary<string, ImmutableArray<StoredEvent>>)
+        (posOpt: Position option)
+        (count: int option)
+        : EnvelopedEvent list =
+        let all =
+            streams
+            |> Seq.collect(fun kv -> kv.Value |> Seq.map(fun se -> (kv.Key, se)))
+            |> Seq.sortBy(fun (_, se) -> se.GlobalPosition)
+            |> Seq.toArray
+
+        let startIdx =
+            match posOpt with
+            | None -> 0
+            | Some p ->
+                match p.GlobalPosition with
+                | None -> 0
+                | Some gp ->
+                    Array.tryFindIndex (fun (_, se) -> se.GlobalPosition > gp) all |> Option.defaultValue all.Length
+
+        let maxCount = defaultArg count Int32.MaxValue
+
+        if all.Length = 0 || startIdx >= all.Length then
+            []
+        else
+            all[startIdx .. min (all.Length - 1) (startIdx + maxCount - 1)]
+            |> Array.map(fun (s, se) -> envelopedOf s se)
+            |> Array.toList
+
+    let notifySubscribers (subs: ImmutableDictionary<Guid, Subscriber>) (events: (string * StoredEvent) list) : unit =
+        for (targetStream, se) in events do
+            let ev = envelopedOf targetStream se
+
+            for kv in subs do
+                let sub = kv.Value
+
+                let deliver =
+                    match sub.Mode with
+                    | SubscriptionMode.All -> true
+                    | SubscriptionMode.Stream s when s = targetStream -> true
+                    | _ -> false
+
+                if deliver then
+                    sub.Post(Deliver ev)
+
+    let startSubscriberDeliveryAgent
+        (handler: EnvelopedEvent -> Task<unit>)
+        (ct: CancellationToken)
+        : SubscriberDeliveryMsg -> unit =
+        let rec deliverWithRetry (ev: EnvelopedEvent) (attempt: int) =
+            task {
+                try
+                    do! handler ev
+                with
+                | :? OperationCanceledException -> ()
+                | ex ->
+                    match retryConfigOpt with
+                    | Some retryConfig when shouldRetry attempt retryConfig ->
+                        let delayMs = calculateRetryDelay attempt retryConfig None
+
+                        try
+                            do! Task.Delay(delayMs, ct)
+                            do! deliverWithRetry ev (attempt + 1)
+                        with :? OperationCanceledException ->
+                            ()
+                    | _ ->
+                        try
+                            do! onDeliveryFailure ev attempt ex.Message
+                        with callbackEx ->
+                            eprintfn
+                                $"[EnvelopeStoreMem] Delivery failure handler threw for EventId={ev.Envelope.EventId}: {callbackEx.Message} (original: {ex.Message})"
+            }
+
+        let deliveryAgent =
+            MailboxProcessor<SubscriberDeliveryMsg>.Start(fun subInbox ->
+                let rec deliverLoop () =
+                    async {
+                        let! msg = subInbox.Receive()
+
+                        match msg with
+                        | StopDelivery -> return ()
+                        | Deliver ev ->
+                            do! deliverWithRetry ev 1 |> Async.AwaitTask
+                            return! deliverLoop()
+                    }
+
+                deliverLoop())
+
+        deliveryAgent.Post
 
     // Agent body
     let agent =
@@ -141,13 +304,17 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
             let rec loop
                 (streams: ImmutableDictionary<string, ImmutableArray<StoredEvent>>)
                 (subs: ImmutableDictionary<Guid, Subscriber>)
+                (nextGlobalPos: int64)
                 =
                 async {
                     let! msg = inbox.Receive()
 
                     match msg with
-                    | Stop ->
-                        // Complete all pending subscribers? simply clear and stop
+                    | Stop reply ->
+                        for kv in subs do
+                            kv.Value.Post StopDelivery
+
+                        reply.SetResult()
                         return ()
 
                     | Append(streamName, envelopes, expected, reply) ->
@@ -167,42 +334,20 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
                                     )
                                 )
 
-                                return! loop streams subs
+                                return! loop streams subs nextGlobalPos
 
                             // perform append
-                            let newStreams, appendRes, added = appendToStream streams streamName envelopes
-                            // notify subscribers asynchronously (do not block agent)
-                            for se in added do
-                                let ev = envelopedOf streamName se
+                            let newStreams, nextGp, appendRes, added =
+                                appendToStream streams nextGlobalPos streamName envelopes
 
-                                for kv in subs do
-                                    let sub = kv.Value
-                                    // deliver depending on subscription mode and start position
-                                    let deliver =
-                                        match sub.Mode with
-                                        | SubscriptionMode.All -> true
-                                        | SubscriptionMode.Stream s when s = streamName -> true
-                                        | _ -> false
-
-                                    if deliver then
-                                        // fire-and-forget but capture exceptions
-                                        Task.Run(fun () ->
-                                            task {
-                                                try
-                                                    do! sub.Handler ev
-                                                with _ ->
-                                                    ()
-                                            }
-                                            :> Task)
-                                        |> ignore
-
+                            notifySubscribers subs (added |> List.map(fun se -> streamName, se))
                             reply.SetResult(Ok appendRes)
-                            return! loop newStreams subs
+                            return! loop newStreams subs nextGp
                         with ex ->
                             reply.SetResult(Error(EnvelopeStoreError.WriteError ex.Message))
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
 
-                    | AppendAtomicOutbox(streamName, envelopes, outboxStream, outboxEnvelope, expected, reply) ->
+                    | AppendAtomicOutbox(streamName, envelopes, outboxStream, outboxEnvelopes, expected, reply) ->
                         try
                             let bucket =
                                 streams.TryGetValue streamName
@@ -219,120 +364,43 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
                                     )
                                 )
 
-                                return! loop streams subs
+                                return! loop streams subs nextGlobalPos
 
-                            // append primary
-                            let streams', appendRes, addedPrimary = appendToStream streams streamName envelopes
-                            // append outbox to outbox stream (always append)
-                            let streams'', _, addedOutbox = appendToStream streams' outboxStream [ outboxEnvelope ]
+                            // append primary and outbox atomically inside single mailbox turn
+                            let streams', gp', appendRes, addedPrimary =
+                                appendToStream streams nextGlobalPos streamName envelopes
 
-                            // notify subscribers for both
-                            for se in addedPrimary @ addedOutbox do
-                                let ev =
-                                    envelopedOf
-                                        (if addedPrimary |> List.exists(fun s -> s = se) then
-                                             streamName
-                                         else
-                                             outboxStream)
-                                        se
+                            let streams'', gp'', _, addedOutbox =
+                                appendToStream streams' gp' outboxStream outboxEnvelopes
 
-                                for kv in subs do
-                                    let sub = kv.Value
+                            let combinedEvents =
+                                (addedPrimary |> List.map(fun se -> streamName, se))
+                                @ (addedOutbox |> List.map(fun se -> outboxStream, se))
 
-                                    let deliver =
-                                        match sub.Mode with
-                                        | SubscriptionMode.All -> true
-                                        | SubscriptionMode.Stream s when s = streamName -> true
-                                        | _ -> false
-
-                                    if deliver then
-                                        Task.Run(fun () ->
-                                            task {
-                                                try
-                                                    do! sub.Handler ev
-                                                with _ ->
-                                                    ()
-                                            }
-                                            :> Task)
-                                        |> ignore
-
+                            notifySubscribers subs combinedEvents
                             reply.SetResult(Ok appendRes)
-                            return! loop streams'' subs
+                            return! loop streams'' subs gp''
                         with ex ->
                             reply.SetResult(Error(EnvelopeStoreError.WriteError ex.Message))
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
 
                     | ReadStream(streamName, position, count, reply) ->
                         try
-                            let bucket =
-                                streams.TryGetValue streamName
-                                |> function
-                                    | true, arr -> arr
-                                    | _ -> ImmutableArray<StoredEvent>.Empty
-
-                            let startIndex =
-                                position
-                                |> Option.map(fun pos ->
-                                    match pos.StreamPosition with
-                                    | Some rev ->
-                                        let idx = bucket |> Seq.tryFindIndex(fun e -> e.StreamRevision >= rev)
-
-                                        defaultArg idx 0
-                                    | _ -> 0)
-                                |> Option.defaultValue 0
-
-                            let maxCount = defaultArg count Int32.MaxValue
-
-                            let lastIndex = min (bucket.Length - 1) (startIndex + maxCount - 1)
-
-                            let take =
-                                if bucket.IsEmpty || startIndex > lastIndex then
-                                    []
-                                else
-                                    [ for i in startIndex..lastIndex -> bucket[i] ]
-
-                            let items = take |> List.map(fun se -> envelopedOf streamName se)
-
+                            let items = readStreamEvents streams streamName position count
                             reply.SetResult(Ok items)
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.WriteError ex.Message))
-                            return! loop streams subs
+                            reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
+                            return! loop streams subs nextGlobalPos
 
                     | ReadAll(posOpt, count, reply) ->
                         try
-                            // flatten and sort by GlobalPosition
-                            let all =
-                                streams
-                                |> Seq.collect(fun kv -> kv.Value |> Seq.map(fun se -> (kv.Key, se)))
-                                |> Seq.sortBy(fun (_, se) -> se.GlobalPosition)
-                                |> Seq.toArray
-
-                            let startIdx =
-                                match posOpt with
-                                | None -> 0
-                                | Some p ->
-                                    match p.GlobalPosition with
-                                    | None -> 0
-                                    | Some gp ->
-                                        let idx = Array.tryFindIndex (fun (_, se) -> se.GlobalPosition > gp) all
-                                        defaultArg idx 0
-
-                            let maxCount = defaultArg count Int32.MaxValue
-
-                            let takeArr =
-                                if all.Length = 0 then
-                                    [||]
-                                else
-                                    all[startIdx .. min (all.Length - 1) (startIdx + maxCount - 1)]
-
-                            let items = takeArr |> Array.map(fun (s, se) -> envelopedOf s se) |> Array.toList
-
+                            let items = readAllEvents streams posOpt count
                             reply.SetResult(Ok items)
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
                         with ex ->
                             reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
 
                     | ReadLast(streamName, countOpt, reply) ->
                         try
@@ -348,10 +416,10 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
                             let items = [ for i in start .. bucket.Length - 1 -> envelopedOf streamName bucket[i] ]
 
                             reply.SetResult(Ok items)
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
                         with ex ->
                             reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
 
                     | GetLastRevision(streamName, reply) ->
                         try
@@ -366,83 +434,65 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
                             else
                                 reply.SetResult(Ok(Some(positionOf bucket[bucket.Length - 1])))
 
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
                         with ex ->
                             reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
 
                     | Subscribe(mode, start, handler, reply) ->
                         try
                             let id = Guid.NewGuid()
+                            let postToSubscriber = startSubscriberDeliveryAgent handler CancellationToken.None
+
+                            // Snapshot historical events synchronously before registering live appends
+                            // so historical catch-up and live events are strictly ordered without gaps or duplicates.
+                            let historicalEvents =
+                                match mode with
+                                | SubscriptionMode.All -> readAllEvents streams start None
+                                | SubscriptionMode.Stream s -> readStreamEvents streams s start None
+
+                            for e in historicalEvents do
+                                postToSubscriber(Deliver e)
 
                             let sub =
-                                { Id = id
-                                  Mode = mode
-                                  Start = start
-                                  Handler = handler }
+                                {
+                                    Id = id
+                                    Mode = mode
+                                    Start = start
+                                    Handler = handler
+                                    Post = postToSubscriber
+                                }
 
                             let newSubs = subs.Add(id, sub)
 
-                            // deliver historical depending on mode and start
-                            match mode with
-                            | SubscriptionMode.All ->
-                                // schedule historical delivery asynchronously
-                                Task.Run(fun () ->
-                                    task {
-                                        // read from agent state via synchronous call to agent (simple approach: ask for ReadAll)
-                                        let tcs =
-                                            TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>()
-
-                                        inbox.Post(ReadAll(start, None, tcs))
-                                        let! res = tcs.Task
-
-                                        match res with
-                                        | Ok evs ->
-                                            for e in evs do
-                                                try
-                                                    do! handler e
-                                                with _ ->
-                                                    ()
-                                        | Error _ -> ()
-                                    }
-                                    :> Task)
-                                |> ignore
-                            | SubscriptionMode.Stream s ->
-                                Task.Run(fun () ->
-                                    task {
-                                        let tcs =
-                                            TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>()
-
-                                        inbox.Post(ReadStream(s, start, None, tcs))
-
-                                        let! res = tcs.Task
-
-                                        match res with
-                                        | Ok evs ->
-                                            for e in evs do
-                                                try
-                                                    do! handler e
-                                                with _ ->
-                                                    ()
-                                        | Error _ -> ()
-                                    }
-                                    :> Task)
-                                |> ignore
-
                             let handle =
-                                { Id = id
-                                  Unsubscribe = fun () -> task { } //Task.FromResult(agent.Post(Unsubscribe id))
+                                {
+                                    Id = id
+                                    Unsubscribe =
+                                        fun () ->
+                                            let unsubTcs =
+                                                TaskCompletionSource<unit>(
+                                                    TaskCreationOptions.RunContinuationsAsynchronously
+                                                )
+
+                                            inbox.Post(Unsubscribe(id, unsubTcs))
+                                            unsubTcs.Task
                                 }
 
                             reply.SetResult(Ok handle)
-                            return! loop streams newSubs
+                            return! loop streams newSubs nextGlobalPos
                         with ex ->
                             reply.SetResult(Error(EnvelopeStoreError.UnknownError ex.Message))
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
 
-                    | Unsubscribe id ->
+                    | Unsubscribe(id, reply) ->
+                        match subs.TryGetValue id with
+                        | true, sub -> sub.Post StopDelivery
+                        | _ -> ()
+
                         let newSubs = subs.Remove id
-                        return! loop streams newSubs
+                        reply.SetResult()
+                        return! loop streams newSubs nextGlobalPos
 
                     | ClearStream(streamName, reply) ->
                         try
@@ -450,33 +500,30 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
                                 if streams.ContainsKey(streamName) then streams.Remove(streamName) else streams
 
                             reply.SetResult(Ok())
-                            return! loop newStreams subs
+                            return! loop newStreams subs nextGlobalPos
                         with ex ->
                             reply.SetResult(Error(WriteError ex.Message))
-                            return! loop streams subs
+                            return! loop streams subs nextGlobalPos
                 }
 
-            loop initialStreams initialSubs)
-
-    // Adapter functions that post messages to the agent and return Task<Result<...>>
-    let postAsync f =
-        let tcs = TaskCompletionSource<_>(TaskCreationOptions.RunContinuationsAsynchronously)
-
-        f tcs
+            loop initialStreams initialSubs 0L)
 
     let publish
         (streamName: string)
         (envs: Envelope list)
         (expected: ExpectedRevision)
-        (_: CancellationToken)
+        (ct: CancellationToken)
         : TaskResult<AppendResult, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            )
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(Append(streamName, envs, expected, tcs))
-        tcs.Task
+            agent.Post(Append(streamName, envs, expected, tcs))
+            tcs.Task
 
     let publishSingle
         (streamName: string)
@@ -490,94 +537,161 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
         (streamName: string)
         (envs: Envelope list)
         (outboxStream: string)
-        (outboxEnvelope: Envelope)
+        (outboxEnvelopes: Envelope list)
         (expected: ExpectedRevision)
-        (_: CancellationToken)
+        (ct: CancellationToken)
         : TaskResult<AppendResult, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            )
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(AppendAtomicOutbox(streamName, envs, outboxStream, outboxEnvelope, expected, tcs))
-        tcs.Task |> TaskResult.ofTask
+            agent.Post(AppendAtomicOutbox(streamName, envs, outboxStream, outboxEnvelopes, expected, tcs))
+            tcs.Task
 
     let readStream
         (streamName: string)
         (position: Position option)
         (count: int option)
-        (_: CancellationToken)
+        (ct: CancellationToken)
         : TaskResult<EnvelopedEvent list, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            )
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(ReadStream(streamName, position, count, tcs))
-        tcs.Task |> TaskResult.ofTask
+            agent.Post(ReadStream(streamName, position, count, tcs))
+            tcs.Task
 
     let readAll
         (posOpt: Position option)
         (count: int option)
-        (_: CancellationToken)
+        (ct: CancellationToken)
         : TaskResult<EnvelopedEvent list, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            )
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(ReadAll(posOpt, count, tcs))
-        tcs.Task |> TaskResult.ofTask
+            agent.Post(ReadAll(posOpt, count, tcs))
+            tcs.Task
 
     let readLast
         (streamName: string)
         (count: int64 option)
-        (_: CancellationToken)
+        (ct: CancellationToken)
         : TaskResult<EnvelopedEvent list, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            )
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(ReadLast(streamName, count, tcs))
-        tcs.Task |> TaskResult.ofTask
+            agent.Post(ReadLast(streamName, count, tcs))
+            tcs.Task
 
-    let getLastRevision (streamName: string) (_: CancellationToken) : TaskResult<Position option, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<Position option, EnvelopeStoreError>>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            )
+    let getLastRevision (streamName: string) (ct: CancellationToken) : TaskResult<Position option, EnvelopeStoreError> =
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<Position option, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(GetLastRevision(streamName, tcs))
-        tcs.Task |> TaskResult.ofTask
+            agent.Post(GetLastRevision(streamName, tcs))
+            tcs.Task
 
     let subscribe
         (mode: SubscriptionMode)
         (startPos: Position option)
         (handler: EnvelopedEvent -> Task<unit>)
-        (_: CancellationToken)
+        (ct: CancellationToken)
         : TaskResult<SubscriptionHandle, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<SubscriptionHandle, EnvelopeStoreError>>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            )
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<SubscriptionHandle, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(Subscribe(mode, startPos, handler, tcs))
-        tcs.Task |> TaskResult.ofTask
+            agent.Post(Subscribe(mode, startPos, handler, tcs))
+            tcs.Task
 
-    let clearStream (streamName: string) (_: CancellationToken) : TaskResult<unit, EnvelopeStoreError> =
-        let tcs =
-            TaskCompletionSource<Result<unit, EnvelopeStoreError>>(TaskCreationOptions.RunContinuationsAsynchronously)
+    let clearStream (streamName: string) (ct: CancellationToken) : TaskResult<unit, EnvelopeStoreError> =
+        if ct.IsCancellationRequested then
+            TaskResult.fail EnvelopeStoreError.Cancelled
+        else
+            let tcs =
+                TaskCompletionSource<Result<unit, EnvelopeStoreError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
 
-        agent.Post(ClearStream(streamName, tcs))
-        tcs.Task |> TaskResult.ofTask
+            agent.Post(ClearStream(streamName, tcs))
+            tcs.Task
 
-    { Publish = publish
-      PublishSingle = publishSingle
-      PublishAtomicOutbox = publishAtomicOutbox
-      ReadStream = readStream
-      ReadAll = readAll
-      ReadLast = readLast
-      GetLastRevision = getLastRevision
-      Subscribe = subscribe
-      ClearStream = clearStream }
+    let stop (_ct: CancellationToken) : Task<unit> =
+        let tcs = TaskCompletionSource<unit>(TaskCreationOptions.RunContinuationsAsynchronously)
+        agent.Post(Stop tcs)
+        tcs.Task
+
+    let ops =
+        {
+            Publish = publish
+            PublishSingle = publishSingle
+            PublishAtomicOutbox = publishAtomicOutbox
+            ReadStream = readStream
+            ReadAll = readAll
+            ReadLast = readLast
+            GetLastRevision = getLastRevision
+            Subscribe = subscribe
+            ClearStream = clearStream
+        }
+
+    (ops, stop)
+
+/// Backwards-compatible wrapper accepting a mandatory RetryConfig.
+let createEnvelopeStoreMemWithHandler
+    (retryConfig: RetryConfig)
+    (onDeliveryFailure: EnvelopedEvent -> int -> string -> Task<unit>)
+    : EnvelopeStoreOps =
+    createEnvelopeStoreMemWithOptions (Some retryConfig) onDeliveryFailure |> fst
+
+/// Default in-memory EnvelopeStoreOps reusing RetryConfig backoff and bounded DeadLetterQueue storage.
+let createEnvelopeStoreMem () : EnvelopeStoreOps =
+    let dlq = createInMemoryDeadLetterQueue<Envelope> 10000 None
+
+    let defaultFailureHandler (ev: EnvelopedEvent) (attempts: int) (reason: string) : Task<unit> =
+        task {
+            let entry =
+                DeadLetterHelpers.createEntry
+                    ev.Envelope
+                    (EventId.toString ev.Envelope.EventId)
+                    reason
+                    "EnvelopeStoreMem.Deliver"
+                    ev.Envelope.CapabilityId
+                    attempts
+                    (Some(Map [ "EventType", ev.Envelope.EventType ]))
+
+            match! dlq.AddAsync entry with
+            | Ok() ->
+                eprintfn
+                    $"[EnvelopeStoreMem][DEAD-LETTER] EventType={ev.Envelope.EventType} EventId={ev.Envelope.EventId} Attempts={attempts} Reason={reason}"
+            | Error dlqErr ->
+                eprintfn
+                    $"[EnvelopeStoreMem][DEAD-LETTER-ENQUEUE-FAILED] EventId={ev.Envelope.EventId} DlqError={dlqErr} OriginalReason={reason}"
+        }
+
+    createEnvelopeStoreMemWithHandler (RetryConfig.Default()) defaultFailureHandler

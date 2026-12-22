@@ -31,7 +31,7 @@ let create
         taskResult {
             let! cmd: PublishDistributionPlanCmd = liftValidation (ACL.toPublishCmd req)
 
-            do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+            do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
 
             // Retrieve active distribution recommendation facts via decoupled port
             let! (activeRecFacts: ActiveDistributionRecommendationFact list) =

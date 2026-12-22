@@ -19,7 +19,7 @@ module ExecutionStrategies =
             match outcome with
             | Completed _ -> Finish
             | Failed _ -> Finish
-            | Cancelled -> Finish
+            | ExecutionOutcome.Cancelled -> Finish
 
     let retryOnInfrastructure: ExecutionStrategy<'TOk, ApplicationError> =
         fun outcome ->

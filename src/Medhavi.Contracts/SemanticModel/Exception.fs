@@ -1,4 +1,4 @@
-namespace Medhavi.Contracts.Core.Exception
+namespace Medhavi.Contracts.SemanticModel
 
 open System
 open System.Threading.Tasks

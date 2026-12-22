@@ -43,8 +43,8 @@ let create
                 |> Result.mapError(mapSemanticValidationToDomainError >> ApplicationError.fromDomainError)
                 |> TaskResult.ofResult
 
-            do! requireEntityExists ports.PlanningScopeExists scopeId "PlanningScope" PlanningScopeId.value
-            do! requireEntityExists ports.EvaluationPeriodExists periodId "EvaluationPeriod" EvaluationPeriodId.value
+            do! requireEntityExistsOfTask ports.PlanningScopeExists scopeId "PlanningScope" PlanningScopeId.value
+            do! requireEntityExistsOfTask ports.EvaluationPeriodExists periodId "EvaluationPeriod" EvaluationPeriodId.value
 
             let! prereqs = protect(ports.GetScopePrerequisites scopeId horizon periodId)
             let! outcomes = protect(ports.GetDimensionalOutcomesForScope scopeId horizon periodId)

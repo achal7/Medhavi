@@ -35,7 +35,7 @@ module DemandClassificationActions =
             Icon = "edit_attributes"
             Scope = SingleEntityScope
             ExecutionMode =
-                RequiresConfirmation "Override demand behavior pattern classification for this item-location?"
+                Parameterized("demand-classification-override-form", "Override Demand Behavior Classification")
             RequiredRoles = [ "Planner"; "LeadPlanner" ]
             IsPrimary = false
         }

@@ -16,39 +16,65 @@ open Model
 open Policies
 
 type AggregateApi =
-    { AssessImpact: AssessInterventionImpactReq -> Task<Result<DemandInterventionImpact, ApplicationError>>
-      PublishImpact: PublishInterventionImpactReq -> Task<Result<DemandInterventionImpact, ApplicationError>>
-      GetById: DemandInterventionImpactId -> Task<Result<DemandInterventionImpact option, ApplicationError>> }
+    {
+        AssessImpact: AssessInterventionImpactReq -> Task<Result<DemandInterventionImpact, ApplicationError>>
+        PublishImpact: PublishInterventionImpactReq -> Task<Result<DemandInterventionImpact, ApplicationError>>
+        GetById: DemandInterventionImpactId -> Task<Result<DemandInterventionImpact option, ApplicationError>>
+    }
 
 let create
     (repo: Repository<DemandInterventionImpact, DemandInterventionImpactId, DemandInterventionImpactEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (policy: InterventionModelingGovernancePolicy)
+    (getPolicy: unit -> Task<InterventionModelingGovernancePolicy>)
     (deps: AggregateStages.EnvelopeStoreDependencies<DemandInterventionImpactEvent>)
     (ports: DemandPorts)
     : AggregateApi =
 
-    let assessImpact (req: AssessInterventionImpactReq) : Task<Result<DemandInterventionImpact, ApplicationError>> =
+    let assessImpact (req: AssessInterventionImpactReq) : TaskResult<DemandInterventionImpact, ApplicationError> =
         taskResult {
             // Step 1: Lift applicative validation
-            let! cmd: AssessInterventionImpactCmd = liftValidation (ACL.toAssessImpactCmd req)
+            let! cmd: AssessInterventionImpactCmd = liftValidation(ACL.toAssessImpactCmd req)
+            let! policy = protect(getPolicy())
 
             // Step 2: Ensure Item, Location exist and Intervention is active
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
+            do! requireEntityExists ports.IsItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExists ports.IsLocationExists cmd.Location "Location" LocationId.value
 
-            let! isActive = protect (ports.IsScenarioAdjustmentActive cmd.InterventionReference)
+            let! isActive = protect(ports.IsScenarioAdjustmentActive cmd.InterventionReference)
+
             if not isActive then
                 return!
                     TaskResult.fail(
                         ApplicationError.fromDomainError(
                             DomainError.rule(
-                                "Scenario adjustment '" + (ScenarioAdjustmentId.value cmd.InterventionReference) + "' is not active per BR-D-415",
+                                "Scenario adjustment '"
+                                + (ScenarioAdjustmentId.value cmd.InterventionReference)
+                                + "' is not active per BR-D-415",
                                 rule = ArsIdentifiers.Rules.interventionReferenceValidity.Id
                             )
                         )
                     )
             else
+                // Enrich missing baseline and analog item fallback via DemandPorts (BA-D-016)
+                let! baselineOpt =
+                    match cmd.BaselineDemand with
+                    | Some b -> TaskResult.return'(Some b)
+                    | None -> ports.GetBaseline cmd.Item cmd.Location |> TaskResult.map(Option.map fst)
+
+                let! analogItemOpt = ports.GetAnalogItem cmd.Item
+
+                let! analogBaselineOpt =
+                    match analogItemOpt with
+                    | Some analogItem ->
+                        ports.GetBaseline analogItem cmd.Location |> TaskResult.map(Option.map fst)
+                    | None -> TaskResult.return' None
+
+                let enrichedCmd =
+                    { cmd with
+                        BaselineDemand = baselineOpt
+                        AnalogBaselineDemand = analogBaselineOpt
+                    }
+
                 // Step 3: Execute pipeline
                 let pipeline =
                     CommandPipeline.create
@@ -57,18 +83,18 @@ let create
                         (Behaviors.assessInterventionImpact policy)
                         deps
 
-                return! runPipeline pipeline publishKnowledge id cmd
+                return! runPipeline pipeline publishKnowledge id enrichedCmd
         }
 
     let publishImpact (req: PublishInterventionImpactReq) : Task<Result<DemandInterventionImpact, ApplicationError>> =
         taskResult {
             // Step 1: Lift applicative validation
-            let! cmd: PublishInterventionImpactCmd = liftValidation (ACL.toPublishImpactCmd req)
+            let! cmd: PublishInterventionImpactCmd = liftValidation(ACL.toPublishImpactCmd req)
+            let! policy = protect(getPolicy())
 
             // Step 2: Retrieve existing Draft
             let! (existingOpt: DemandInterventionImpact option) =
-                repo.Get cmd.ImpactId
-                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                repo.Get cmd.ImpactId |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
             match existingOpt with
             | None ->
@@ -82,23 +108,22 @@ let create
                         )
                     )
             | Some draftImpact ->
-                let! isActive = protect (ports.IsScenarioAdjustmentActive draftImpact.InterventionReference)
+                let! isActive = protect(ports.IsScenarioAdjustmentActive draftImpact.InterventionReference)
 
                 // Search for any existing published version to supersede
                 let! (allImpacts: DemandInterventionImpact list) =
-                    repo.GetAll ()
-                    |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                    repo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
                 let previousPublishedOpt =
                     allImpacts
-                    |> List.tryFind (fun (imp: DemandInterventionImpact) ->
+                    |> List.tryFind(fun (imp: DemandInterventionImpact) ->
                         imp.InterventionReference = draftImpact.InterventionReference
                         && imp.Item = draftImpact.Item
                         && imp.Location = draftImpact.Location
                         && imp.LifecycleState = Published
                         && imp.ImpactId <> draftImpact.ImpactId)
 
-                let prevIdOpt = previousPublishedOpt |> Option.map (fun imp -> imp.ImpactId)
+                let prevIdOpt = previousPublishedOpt |> Option.map(fun imp -> imp.ImpactId)
 
                 let pipeline =
                     CommandPipeline.create
@@ -111,9 +136,10 @@ let create
         }
 
     let getById (id: DemandInterventionImpactId) : Task<Result<DemandInterventionImpact option, ApplicationError>> =
-        repo.Get id
-        |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+        repo.Get id |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
-    { AssessImpact = assessImpact
-      PublishImpact = publishImpact
-      GetById = getById }
+    {
+        AssessImpact = assessImpact
+        PublishImpact = publishImpact
+        GetById = getById
+    }

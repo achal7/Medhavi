@@ -55,6 +55,13 @@ type InitializeBaselineReq =
       BaselineMean: decimal
       BaselineStdDev: decimal }
 
+/// External request to refresh baseline parameters for an existing Item-Location assessment (BN-D-001)
+type RefreshBaselineReq =
+    { Item: string
+      Location: string
+      BaselineMean: decimal
+      BaselineStdDev: decimal }
+
 /// External request to evaluate an incoming demand signal against the baseline
 type EvaluateDemandSignalReq =
     { Item: string
@@ -65,11 +72,12 @@ type EvaluateDemandSignalReq =
       IsHighPriority: bool }
 
 /// External request to evaluate whether Critical state warrants an out-of-cycle forecast refresh (DE-D-007)
+/// Optional inputs allow callers or FS-D-010 to resolve forecast age from SE-D-003 and apply PO-D-032 inconclusive handling when improvement is unknown.
 type EvaluateForecastRefreshReq =
     { Item: string
       Location: string
-      ForecastAgeHours: int
-      ExpectedAccuracyImprovementWape: decimal }
+      ForecastAgeHours: int option
+      ExpectedAccuracyImprovementWape: decimal option }
 
 /// DTO representing the outcome of forecast refresh evaluation (DE-D-007)
 type ForecastRefreshDecisionDto =
@@ -80,6 +88,7 @@ type ForecastRefreshDecisionDto =
 /// Public API for Demand Behavior Assessment (SE-D-004)
 type DemandBehaviorAssessmentApi =
     { InitializeBaseline: InitializeBaselineReq -> Task<Result<DemandBehaviorAssessmentDto, ApiError>>
+      RefreshBaseline: RefreshBaselineReq -> Task<Result<DemandBehaviorAssessmentDto, ApiError>>
       EvaluateSignal: EvaluateDemandSignalReq -> Task<Result<DemandBehaviorAssessmentDto, ApiError>>
       EvaluateForecastRefresh: EvaluateForecastRefreshReq -> Task<Result<ForecastRefreshDecisionDto, ApiError>> }
 

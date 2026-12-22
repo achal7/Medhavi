@@ -520,15 +520,22 @@ module CausalExplainer =
     let explainWithQueriesAsync (queries: SupplyExplanationQueries) (entityId: string) : Task<CausalExplanation option> =
         task {
             let cleanId = entityId.Trim()
-            let! byId = queries.GetById cleanId
-            match byId with
-            | Some dto -> return Some (ofDto dto)
-            | None ->
+            let! byIdRes = queries.GetById cleanId
+            match byIdRes with
+            | Ok (Some dto) -> return Some (ofDto dto)
+            | Ok None ->
                 let! matching =
                     queries.Filter (fun d ->
                         d.ExplainedArtifactId.Equals(cleanId, StringComparison.OrdinalIgnoreCase)
                         || d.ExplanationId.Equals(cleanId, StringComparison.OrdinalIgnoreCase))
                 return matching |> List.tryHead |> Option.map ofDto
+            | Error err when err.Code = "VALIDATION_FAILED" ->
+                let! matching =
+                    queries.Filter (fun d ->
+                        d.ExplainedArtifactId.Equals(cleanId, StringComparison.OrdinalIgnoreCase)
+                        || d.ExplanationId.Equals(cleanId, StringComparison.OrdinalIgnoreCase))
+                return matching |> List.tryHead |> Option.map ofDto
+            | Error _ -> return None
         }
 
     /// Dynamic explain query function with fallback to dynamic explanation when not found in queries

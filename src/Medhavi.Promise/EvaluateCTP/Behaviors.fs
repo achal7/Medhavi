@@ -9,7 +9,6 @@ open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Promise
 open Medhavi.Promise.ArsIdentifiers
-open Medhavi.Promise.EvaluateATP.Model
 open Model
 open Rules
 open Decisions

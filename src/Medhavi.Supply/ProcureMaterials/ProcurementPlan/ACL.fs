@@ -35,3 +35,13 @@ let toPublishPlanCmd (req: PublishProcurementPlanReq) : Validation<PublishProcur
         <*> cycleV
         <*> authV
         <*> timestampV
+
+/// Maps ProcurementPlanEvent to ARS event ID.
+/// NOTE: Separate EV-S-* IDs for PlanDraftComposed/PlanSuperseded are not yet registered in ArsIdentifiers.fs;
+/// they remain mapped to procurementPlanPublished.Id pending Supply specification amendment.
+let toArsEventId (evt: ProcurementPlanEvent) : string =
+    match evt with
+    | ProcurementPlanEvent.PlanDraftComposed _
+    | ProcurementPlanEvent.PlanPublished _
+    | ProcurementPlanEvent.PlanSuperseded _ ->
+        Medhavi.Supply.ArsIdentifiers.EnterpriseEvents.procurementPlanPublished.Id

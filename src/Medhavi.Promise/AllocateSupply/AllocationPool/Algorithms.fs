@@ -16,6 +16,7 @@ let calculateCompositePriority
     (unitSellingPrice: decimal)
     (standardCogs: decimal)
     (dailyPenaltyRatePct: decimal)
+    (itemCriticalityOpt: decimal option)
     (orderSubmissionTime: Timestamp)
     (currentTime: Timestamp)
     : DynamicOrderPriority =
@@ -23,9 +24,9 @@ let calculateCompositePriority
     // 1. Customer Tier Factor (0-100)
     let tierScore =
         match customerTier.Trim().ToLowerInvariant() with
-        | "tier1" | "tier 1" | "strategic" | "platinum" -> 100.0m
-        | "tier2" | "tier 2" | "preferred" | "gold" -> 75.0m
-        | "tier3" | "tier 3" | "standard" | "silver" -> 50.0m
+        | "tier1" | "tier 1" | "tier1_strategic" | "strategic" | "platinum" -> 100.0m
+        | "tier2" | "tier 2" | "tier2_enterprise" | "preferred" | "gold" -> 75.0m
+        | "tier3" | "tier 3" | "tier3_industrial" | "standard" | "silver" -> 50.0m
         | _ -> 25.0m
 
     // 2. Margin Contribution Factor (0-100)
@@ -44,8 +45,11 @@ let calculateCompositePriority
         Math.Max(0.0, diff.TotalHours) |> decimal
     let ageScore = Math.Clamp((ageHours / 72.0m) * 100.0m, 0.0m, 100.0m)
 
-    // 5. Strategic Criticality Factor (0-100)
-    let criticalityScore = if tierScore >= 75.0m then 90.0m else 40.0m
+    // 5. Strategic Criticality Factor (0-100) sourced from Demand Prioritization (CA-D-006) when available
+    let criticalityScore =
+        itemCriticalityOpt
+        |> Option.map (fun s -> Math.Clamp(s, 0.0m, 100.0m))
+        |> Option.defaultWith (fun () -> if tierScore >= 75.0m then 90.0m else 40.0m)
 
     // Weighted Composite Score
     let composite =

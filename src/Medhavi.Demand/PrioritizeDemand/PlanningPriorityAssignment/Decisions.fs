@@ -90,7 +90,7 @@ let evaluateOverride
                 |> List.map(fun e -> e.Evidence |> String.concat "; ")
                 |> String.concat " | "
 
-            return! Error(DomainError.rule(failureMsg, rule = "BR-D-310-OVR"))
+            return! Error(DomainError.rule(failureMsg, rule = ArsIdentifiers.Policies.prioritizationOverridePolicy.Id))
         else
             return
                 { Outcome = newPriority

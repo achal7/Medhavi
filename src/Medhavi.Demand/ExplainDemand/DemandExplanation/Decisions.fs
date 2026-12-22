@@ -1,4 +1,4 @@
-/// DE-D-014 — Approve Demand Explanation Decision
+/// CA-D-009 — Deterministic Explanation Governance Evaluation (PO-D-047 / BR-D-124)
 module Medhavi.Demand.ExplainDemand.DemandExplanation.Decisions
 
 open Medhavi.Common
@@ -9,7 +9,7 @@ open Rules
 open Policies
 open Model
 
-/// Evaluates DE-D-014: Approve Demand Explanation against governance rules
+/// Evaluates deterministic explanation governance rules (PO-D-047 / BR-D-124; CA-D-009 has no DE-D-* decision per Spec Appendix B)
 let evaluateExplanationApproval
     (rules: Rule<ExplanationRuleInput> list)
     (input: ExplanationRuleInput)
@@ -26,7 +26,7 @@ let evaluateExplanationApproval
                 |> List.map (fun e -> e.Evidence |> String.concat "; ")
                 |> String.concat " | "
 
-            return! Error (DomainError.rule (failureMsg, rule = ArsIdentifiers.Decisions.approveDemandExplanation.Id))
+            return! Error (DomainError.rule (failureMsg, rule = ArsIdentifiers.Rules.explanationImmutability.Id))
         else
             return
                 { Outcome = true

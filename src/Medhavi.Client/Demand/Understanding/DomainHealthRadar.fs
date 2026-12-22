@@ -181,12 +181,48 @@ let schema: SchemaDefinition =
 
 let definition: SchemaDefinition = schema
 
+let private formatStatus<'T> (status: InterpretationStatus<'T>) : string =
+    match status with
+    | Known v -> sprintf "%A" v
+    | Incomplete reason -> $"Incomplete ({reason})"
+
 let adapter: ProjectionAdapter<DemandUnderstandingDto> =
-    match ProjectionCompiler.compile<DemandUnderstandingDto> schema with
-    | Valid a -> a
-    | Invalid errs ->
-        let msg = errs |> String.concat "; "
-        invalidOp $"DomainHealthRadar compilation failed: {msg}"
+    { ToUniversal =
+        fun dto ->
+            let interp = dto.Interpretation
+
+            let healthStr, scorePct =
+                match interp.Health with
+                | Known HealthStatus.Healthy -> "Healthy", 95.0m
+                | Known HealthStatus.AtRisk -> "AtRisk", 65.0m
+                | Known HealthStatus.Critical -> "Critical", 25.0m
+                | Known HealthStatus.Incomplete -> "Incomplete", 50.0m
+                | Incomplete reason -> $"Incomplete ({reason})", 50.0m
+
+            let patternStr = formatStatus interp.Pattern
+            let confStr = formatStatus interp.PatternConfidence
+            let continuityStr = formatStatus interp.Continuity
+            let volatilityStr = formatStatus interp.Volatility
+
+            let pubTimeCell =
+                match dto.LastPublishedTime with
+                | Some dt -> DateTimeValue dt
+                | None -> EmptyValue
+
+            { Key = dto.PlanningScopeId
+              Cells =
+                Map.ofList
+                    [ "PlanningScopeId", TextValue dto.PlanningScopeId
+                      "VersionNumber", NumberValue(decimal dto.VersionNumber)
+                      "State", TextValue dto.State
+                      "LastPublishedTime", pubTimeCell
+                      "HealthStatus", TextValue healthStr
+                      "PatternStatus", TextValue patternStr
+                      "PatternConfidence", TextValue confStr
+                      "ContinuityStatus", TextValue continuityStr
+                      "VolatilityLevel", TextValue volatilityStr
+                      "ScorePct", NumberValue scorePct
+                      "Interpretation", TextValue $"Health={healthStr}; Pattern={patternStr}; Continuity={continuityStr}; Volatility={volatilityStr}" ] } }
 
 let componentDefinition: ComponentDefinition =
     {
@@ -194,7 +230,7 @@ let componentDefinition: ComponentDefinition =
         DisplayName = "APS Domain Intelligence Radar"
         Icon = "radar"
         Category = ComponentCategory.Visualization
-        RequiredSchemaCapabilities = [ "Radar"; "Scorecard" ]
+        RequiredSchemaCapabilities = [ "Tabular" ]
         DefaultGridSpan = GridSpan.literal 6 5
         DefaultSchemaId = Some schemaId
         DefaultStoreId = Some storeId
@@ -241,14 +277,14 @@ let private mapRowToItem (row: UniversalRow) : DomainHealthItem =
         | _ -> fallback
 
     let scopeId = getCellText "PlanningScopeId" row.Key
-    let state = getCellText "State" "Active"
-    let version = getCellText "VersionNumber" "1"
+    let state = getCellText "State" "Unknown"
+    let version = getCellText "VersionNumber" "0"
 
     let healthStatus = getCellText "HealthStatus" ""
-    let pattern = getCellText "PatternStatus" "Normal"
-    let confidence = getCellText "PatternConfidence" "Medium"
-    let continuity = getCellText "ContinuityStatus" "Stable"
-    let volatility = getCellText "VolatilityLevel" "Low"
+    let pattern = getCellText "PatternStatus" "Unknown"
+    let confidence = getCellText "PatternConfidence" "Unknown"
+    let continuity = getCellText "ContinuityStatus" "Unknown"
+    let volatility = getCellText "VolatilityLevel" "Unknown"
 
     let health =
         if not(String.IsNullOrEmpty healthStatus) then
@@ -270,13 +306,7 @@ let private mapRowToItem (row: UniversalRow) : DomainHealthItem =
     let scorePct =
         match Map.tryFind "ScorePct" row.Cells with
         | Some(NumberValue n) -> float n
-        | _ ->
-            // Fallback derivation based on health category and state
-            match health with
-            | Healthy -> 95.0
-            | Warning -> 65.0
-            | Critical -> 25.0
-            | Neutral -> 50.0
+        | _ -> 0.0
 
     let statusText =
         if not(String.IsNullOrEmpty healthStatus) then
@@ -388,9 +418,29 @@ let render (context: ComponentRenderContext) (dispatch: ComponentEvent -> unit) 
 
                             span { item.KeyMetric + " · " + item.SubMetric }
 
-                            span {
-                                attr.style "font-weight: 600; color: var(--rz-primary); cursor: pointer;"
-                                item.ActionLabel
+                            div {
+                                attr.style "display: flex; align-items: center; gap: 0.65rem;"
+
+                                span {
+                                    attr.style "font-weight: 600; color: var(--rz-primary); cursor: pointer;"
+                                    on.stopPropagation "click" true
+                                    on.click (fun _ -> dispatch(ActionRequested(DomainHealthActions.revise.Id, [ item.EntityKey ], NoPayload)))
+                                    item.ActionLabel
+                                }
+
+                                span {
+                                    attr.style "font-weight: 600; color: var(--rz-success); cursor: pointer;"
+                                    on.stopPropagation "click" true
+                                    on.click (fun _ -> dispatch(ActionRequested(DomainHealthActions.publish.Id, [ item.EntityKey ], NoPayload)))
+                                    "Publish"
+                                }
+
+                                span {
+                                    attr.style "font-weight: 600; color: var(--rz-info); cursor: pointer;"
+                                    on.stopPropagation "click" true
+                                    on.click (fun _ -> dispatch(ActionRequested(DomainHealthActions.explain.Id, [ item.EntityKey ], NoPayload)))
+                                    "Explain"
+                                }
                             }
                         }
                     })

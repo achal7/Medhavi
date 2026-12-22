@@ -15,15 +15,17 @@ open Model
 open Policies
 
 type DemandUnderstandingAggregateApi =
-    { Revise: ReviseDemandUnderstandingReq -> Task<Result<DemandUnderstanding, ApplicationError>>
-      Publish: PublishDemandUnderstandingReq -> Task<Result<DemandUnderstanding, ApplicationError>> }
+    {
+        Revise: ReviseDemandUnderstandingReq -> Task<Result<DemandUnderstanding, ApplicationError>>
+        Publish: PublishDemandUnderstandingReq -> Task<Result<DemandUnderstanding, ApplicationError>>
+    }
 
 /// CA-D-001 — Demand Understanding command capabilities (FS-D-003 Revise, FS-D-004 Publish).
 let create
     (repo: Repository<DemandUnderstanding, PlanningScopeId, DemandUnderstandingEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (materialityPolicy: MaterialityPolicy)
-    (cadencePolicy: CadencePolicy)
+    (getMaterialityPolicy: unit -> Task<MaterialityPolicy>)
+    (getCadencePolicy: unit -> Task<CadencePolicy>)
     (deps: AggregateStages.EnvelopeStoreDependencies<DemandUnderstandingEvent>)
     (ports: DemandPorts)
     : DemandUnderstandingAggregateApi =
@@ -32,13 +34,19 @@ let create
     let revise (req: ReviseDemandUnderstandingReq) : Task<Result<DemandUnderstanding, ApplicationError>> =
         taskResult {
             // Step 1: Lift validation
-            let! cmd: ReviseCmd = liftValidation (ACL.toReviseCmd req)
+            let! cmd: ReviseCmd = liftValidation(ACL.toReviseCmd req)
 
             // Step 2: Ensure the Planning Scope exists (BR-D-002)
-            do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+            do!
+                requireEntityExists
+                    ports.IsPlanningScopeExists
+                    cmd.PlanningScopeId
+                    "PlanningScope"
+                    PlanningScopeId.value
 
             // Step 3: Load the latest Published Enterprise Picture demand facts (BR-D-400, FS-D-003)
-            let! facts: PictureFacts = protect (ports.GetPictureDemandFacts cmd.PlanningScopeId)
+            let! facts: PictureFacts = protect(ports.GetPictureDemandFacts cmd.PlanningScopeId)
+            let! materialityPolicy = protect(getMaterialityPolicy())
 
             let enrichedCmd: ReviseCmd = { cmd with PictureFacts = facts }
 
@@ -47,7 +55,7 @@ let create
                 CommandPipeline.create
                     repo
                     (fun (c: ReviseCmd) -> c.PlanningScopeId)
-                    Behaviors.revise
+                    (Behaviors.revise materialityPolicy)
                     deps
 
             return! runPipeline pipeline publishKnowledge id enrichedCmd
@@ -57,7 +65,9 @@ let create
     let publish (req: PublishDemandUnderstandingReq) : Task<Result<DemandUnderstanding, ApplicationError>> =
         taskResult {
             // Step 1: Lift validation
-            let! cmd: PublishCmd = liftValidation (ACL.toPublishCmd req)
+            let! cmd: PublishCmd = liftValidation(ACL.toPublishCmd req)
+            let! materialityPolicy = protect(getMaterialityPolicy())
+            let! cadencePolicy = protect(getCadencePolicy())
 
             // Step 2: Execute the pipeline
             let pipeline =
@@ -70,5 +80,4 @@ let create
             return! runPipeline pipeline publishKnowledge id cmd
         }
 
-    { Revise = revise
-      Publish = publish }
+    { Revise = revise; Publish = publish }

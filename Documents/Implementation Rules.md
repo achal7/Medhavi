@@ -385,11 +385,12 @@ Use the existing `CommandPipeline` from `Medhavi.Foundation`:
 
 ---
 
-## 6. Event Bus and Notifications
+## 6. Event Transport and Notifications
 
-- Use `DomainEventBus` from Foundation to publish events in‑process.
-- Projections subscribe to events via `DomainEventBus.Subscribe`.
-- Business notifications (`BN‑xxx`) are simple records defined in `Medhavi.Contracts`. They are published manually in `FunctionalSpecifications.fs` after successful persistence (or via a separate dispatcher). They are not part of the event sourcing stream.
+- Publish and subscribe to events via `EventTransportOps` (`Medhavi.Foundation.Contracts.PlatformPorts`) implemented by `Medhavi.Infrastructure` (`PlatformAdapters` + `EnvelopeStoreMem` or broker-backed adapter).
+- Projections subscribe to events via `EventTransportOps.Subscribe` (deferred through `ModuleRuntime` until Phase 2 `Start`).
+- Enterprise Events (`EV-*`) are internal aggregate facts stored in event streams.
+- Business Notifications (`BN-*`) are publisher-owned inter-BC contracts defined in `Medhavi.SharedKernel/Notifications/<BC>.fs` (never in `Medhavi.Contracts`), typed with `Medhavi.SemanticModel` value objects, and emitted **only** by governed Business Workflow Notification Nodes **after** their referenced `EV-*` commits via `PublishAtomicOutbox`.
 
 ---
 

@@ -76,10 +76,10 @@ let create
         taskResult {
             let! cmd = liftValidation (ACL.toReceiveCmd req)
 
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExistsOfTask ports.ItemExists cmd.Item "Item" ItemId.value
             let! (_: unit) =
                 match cmd.SupplierIdentifier with
-                | Some supp -> requireEntityExists ports.SupplierExists supp "Supplier" SupplierId.value
+                | Some supp -> requireEntityExistsOfTask ports.SupplierExists supp "Supplier" SupplierId.value
                 | None -> TaskResult.return' ()
 
             let! (_: unit) = ensureNoDuplicate repo policy (Some cmd.RecordId) cmd.Item cmd.Location cmd.Quantity cmd.BusinessTime cmd.ObservationTime

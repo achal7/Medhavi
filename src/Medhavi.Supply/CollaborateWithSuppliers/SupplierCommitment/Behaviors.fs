@@ -65,7 +65,7 @@ let recordRequest
                   AcceptanceOutcome = None
                   DataQualityFlag = None }
 
-            let events = [ SupplierCommitmentChanged(commitment, childEvent) ]
+            let events = [ SupplierCommitmentChanged(commitment, childEvent, None) ]
             let outcome = RequestRecorded(commitmentId, nextSeq)
             let traceOutcome = { Outcome = outcome; Evaluations = [] }
 
@@ -144,7 +144,7 @@ let recordResponse
                         AcceptanceOutcome = Some evaluation.AcceptanceOutcome
                         DataQualityFlag = evaluation.DataQualityFlag }
 
-                let events = [ SupplierCommitmentChanged(updatedCommitment, childEvent) ]
+                let events = [ SupplierCommitmentChanged(updatedCommitment, childEvent, Some current.CurrentState) ]
                 let outcome = ResponseRecorded(current.CommitmentId, evaluation.NewState, evaluation.AcceptanceOutcome)
                 let traceOutcome = { Outcome = outcome; Evaluations = [] }
 

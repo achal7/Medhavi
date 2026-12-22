@@ -9,16 +9,8 @@ module Helpers =
     open Medhavi.SemanticModel
 
     let mapAppErrorToApiError (appError: ApplicationError) : ApiError =
-        match appError with
-        | Domain d ->
-            match d with
-            | DomainError.ValidationFailed(_, errs) -> ApiError.validation(String.concat "; " (errs |> List.map snd))
-            | DomainError.BusinessRuleViolated(_, ruleId, msg) -> ApiError.businessRule($"[{ruleId}] {msg}")
-            | DomainError.InvariantViolated(_, msg) -> ApiError.conflict(msg)
-            | DomainError.EntityNotFound(_, entityType, entityId) -> ApiError.notFound entityType entityId
-            | DomainError.Conflict(_, msg) -> ApiError.conflict(msg)
-        | Validation errs -> ApiError.validation(String.concat "; " (errs |> List.map snd))
-        | Infrastructure i -> ApiError.infrastructureError i.Message
+        let code, msg, details = ApplicationError.toBoundaryError appError
+        ApiError.create code msg details
 
     let mapSemanticValidationToDomainError (failure: SemanticValidationError) : DomainError =
         match failure with
@@ -41,22 +33,8 @@ module Helpers =
         | SemanticValidationError.InvalidCompositeIdentity(message) -> DomainError.validation(message)
         | SemanticValidationError.InvalidLifecycleTransition(message) -> DomainError.validation(message)
 
-    let validateDemandId demandId =
-        DemandId.create demandId |> Result.mapError mapSemanticValidationToDomainError |> fromResult
-
+    let mapSemanticValidationToApplicationError = mapSemanticValidationToDomainError >> ApplicationError.fromDomainError
     let validateItemId item = ItemId.create item |> Result.mapError mapSemanticValidationToDomainError |> fromResult
-
-    let validateLocationId location =
-        LocationId.create location |> Result.mapError mapSemanticValidationToDomainError |> fromResult
-
-    let validateCustomerId customer =
-        match customer with
-        | None -> Valid None
-        | Some c ->
-            CustomerId.create c |> Result.mapError mapSemanticValidationToDomainError |> Result.map Some |> fromResult
-
-    let validateQuantity quantity =
-        Quantity.create quantity |> Result.mapError mapSemanticValidationToDomainError |> fromResult
 
     let validateTimestamp timestamp =
         Timestamp.create timestamp |> Result.mapError mapSemanticValidationToDomainError |> fromResult

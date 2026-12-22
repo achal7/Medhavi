@@ -88,18 +88,24 @@ let private evaluatePattern (input: MaterialityInput) : MaterialityResult =
                     abs (order d - order p)
                 | _ -> 0
 
-            match draft, pub with
-            | StepChange, _
-            | _, StepChange -> Material "StepChangeTransition"
-            | Normal, Seasonal
-            | Seasonal, Normal
-            | Normal, Irregular
-            | Irregular, Normal -> Material "PatternStatusTransition"
-            | _ ->
+            if draft = pub then
                 if confidenceDelta > 1 then
                     Material "PatternConfidenceMoreThanOneLevel"
                 else
                     NotMaterial "NoMaterialPatternTransition"
+            else
+                match draft, pub with
+                | StepChange, _
+                | _, StepChange -> Material "StepChangeTransition"
+                | Normal, Seasonal
+                | Seasonal, Normal
+                | Normal, Irregular
+                | Irregular, Normal -> Material "PatternStatusTransition"
+                | _ ->
+                    if confidenceDelta > 1 then
+                        Material "PatternConfidenceMoreThanOneLevel"
+                    else
+                        NotMaterial "NoMaterialPatternTransition"
 
 /// BA-D-001 §10.3 — Demand Health Interpretation.
 let private evaluateHealth (input: MaterialityInput) : MaterialityResult =

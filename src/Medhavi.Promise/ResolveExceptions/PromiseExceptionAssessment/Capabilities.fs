@@ -14,9 +14,6 @@ open Medhavi.Promise
 open Model
 open Policies
 
-type CommitmentEntity = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitment
-type CommitmentEvent = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent
-
 type PromiseExceptionAggregateApi =
     { RaiseException: RaisePromiseExceptionReq -> Task<Result<PromiseExceptionAssessment, ApplicationError>>
       ResolveException: ResolvePromiseExceptionReq -> Task<Result<PromiseExceptionAssessment, ApplicationError>> }
@@ -26,17 +23,14 @@ let create
     (publishKnowledge: KnowledgeRepresentation)
     (policy: DisruptionMitigationPolicy)
     (deps: AggregateStages.EnvelopeStoreDependencies<PromiseExceptionEvent>)
-    (commitmentRepo: Repository<CommitmentEntity, OrderCommitmentId, CommitmentEvent>)
+    (ports: PromisePorts)
     : PromiseExceptionAggregateApi =
 
     let raiseException (req: RaisePromiseExceptionReq) : Task<Result<PromiseExceptionAssessment, ApplicationError>> =
         taskResult {
             let! cmd: RaisePromiseExceptionCmd = liftValidation (ACL.toRaiseCmd req)
 
-            let! (commitmentOpt: CommitmentEntity option) =
-                commitmentRepo.Get cmd.CommitmentId
-                |> TaskResult.ofTask
-                |> TaskResult.mapError (fun e -> Infrastructure(Database(sprintf "%A" e)))
+            let! (commitmentOpt: CommitmentSummaryFact option) = protect (ports.GetCommitmentSummary cmd.CommitmentId)
 
             let decideFn = Behaviors.raise policy commitmentOpt.IsSome
             let pipeline = CommandPipeline.create repo (fun (c: RaisePromiseExceptionCmd) -> c.ExceptionId) decideFn deps

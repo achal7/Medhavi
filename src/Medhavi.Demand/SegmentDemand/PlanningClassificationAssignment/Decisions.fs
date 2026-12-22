@@ -5,6 +5,7 @@ module Medhavi.Demand.SegmentDemand.PlanningClassificationAssignment.Decisions
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
+open Medhavi.Demand
 open Model
 open Policies
 open Algorithms
@@ -83,7 +84,7 @@ let evaluateOverride
                 |> List.map(fun e -> e.Evidence |> String.concat "; ")
                 |> String.concat " | "
 
-            return! Error(DomainError.rule (failureMsg, rule = "BR-D-306-OVR"))
+            return! Error(DomainError.rule (failureMsg, rule = ArsIdentifiers.Policies.segmentationOverridePolicy.Id))
         else
             return
                 { Outcome = newClassification

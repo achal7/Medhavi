@@ -7,12 +7,34 @@ open Microsoft.AspNetCore.Components
 open Microsoft.AspNetCore.Components.Web
 open Radzen.Blazor
 open Medhavi.Contracts.Client
+open Medhavi.Nexus.Configuration
 
 [<Route "/{*path}">]
 type Index() =
     inherit Component()
 
-    override _.Render() =
+    [<Inject>]
+    member val Config: NexusConfig = Unchecked.defaultof<NexusConfig> with get, set
+
+    override this.Render() =
+        let themeCss =
+            match this.Config.Radzen.Theme.Trim().ToLowerInvariant() with
+            | "material" -> VisualTheme.cssName VisualTheme.Material
+            | "material-dark"
+            | "materialdark" -> VisualTheme.cssName VisualTheme.MaterialDark
+            | "standard" -> VisualTheme.cssName VisualTheme.Standard
+            | "standard-dark"
+            | "standarddark" -> VisualTheme.cssName VisualTheme.StandardDark
+            | "default" -> VisualTheme.cssName VisualTheme.Default
+            | "default-dark"
+            | "defaultdark" -> VisualTheme.cssName VisualTheme.DefaultDark
+            | "humanistic" -> VisualTheme.cssName VisualTheme.Humanistic
+            | "humanistic-dark"
+            | "humanisticdark" -> VisualTheme.cssName VisualTheme.HumanisticDark
+            | "software-dark"
+            | "softwaredark" -> VisualTheme.cssName VisualTheme.SoftwareDark
+            | "software" -> VisualTheme.cssName VisualTheme.Software
+            | other -> other
         doctypeHtml {
             html {
                 attr.lang "en"
@@ -27,7 +49,7 @@ type Index() =
 
                     title { text "Medhavi APS" }
 
-                    comp<RadzenTheme> { "Theme" => VisualTheme.cssName VisualTheme.Software }
+                    comp<RadzenTheme> { "Theme" => themeCss }
 
                     style {
                         rawHtml

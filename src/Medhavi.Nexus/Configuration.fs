@@ -27,11 +27,53 @@ type TelemetryConfig =
       BatchSize: int
       FlushIntervalMs: int }
 
+type PlatformHostConfig =
+    { DataRoot: string
+      PolicyStorageRoot: string
+      DeadLetterMaxEntries: int
+      RetryMaxAttempts: int
+      RetryBaseDelayMs: int
+      RetryMaxDelayMs: int
+      RetryBackoffMultiplier: float }
+
+type SeedConfig = { Enabled: bool }
+
+type CoreModuleConfig = { DefaultPlanningScopeId: string }
+
+type DemandModuleConfig =
+    { DefaultPlanningScopeId: string
+      DefaultLocationId: string
+      DefaultItemId: string }
+
+type SupplyModuleConfig =
+    { DefaultPlanningScopeId: string
+      DefaultHorizonId: string
+      DefaultPeriodId: string
+      DefaultLocationId: string
+      DefaultResourceId: string
+      DefaultSupplierId: string
+      DefaultItemId: string
+      DefaultProcurementReqId: string
+      DefaultProcurementPlanId: string
+      DefaultCycleId: string
+      DefaultPublicationAuthority: string }
+
+type PromiseModuleConfig = { DefaultPlanningScopeId: string }
+
+type ModuleDefaultsConfig =
+    { Core: CoreModuleConfig
+      Demand: DemandModuleConfig
+      Supply: SupplyModuleConfig
+      Promise: PromiseModuleConfig }
+
 type NexusConfig =
     { Server: ServerConfig
       Radzen: RadzenConfig
       Logging: LoggingConfig
-      Telemetry: TelemetryConfig }
+      Telemetry: TelemetryConfig
+      Platform: PlatformHostConfig
+      Seed: SeedConfig
+      Modules: ModuleDefaultsConfig }
 
 type ConfigurationFailure =
     | MissingValue of Key: string
@@ -59,11 +101,13 @@ module NexusConfig =
 
     let private readString (config: IConfiguration) (primaryKey: string) (fallbackKey: string option) (defaultVal: string) : string =
         match config.GetValue<string>(primaryKey) with
-        | null | "" ->
+        | null
+        | "" ->
             match fallbackKey with
             | Some fb ->
                 match config.GetValue<string>(fb) with
-                | null | "" -> defaultVal
+                | null
+                | "" -> defaultVal
                 | s -> s
             | None -> defaultVal
         | s -> s
@@ -90,29 +134,52 @@ module NexusConfig =
                 | _ -> defaultVal
             | None -> defaultVal
 
+    let private readFloat (config: IConfiguration) (primaryKey: string) (defaultVal: float) : float =
+        match config.GetValue<Nullable<float>>(primaryKey) with
+        | v when v.HasValue -> v.Value
+        | _ -> defaultVal
+
+    let private requiredString (config: IConfiguration) (key: string) : Validation<string, ConfigurationFailure> =
+        match config[key] with
+        | null -> Invalid [ MissingValue key ]
+        | v when String.IsNullOrWhiteSpace v -> Invalid [ MissingValue key ]
+        | v -> Valid(v.Trim())
+
     let private portValidation (port: int) : Validation<int, ConfigurationFailure> =
         if port > 0 && port <= 65535 then Valid port
         else Invalid [ InvalidValue("Server:Port", $"Port must be between 1 and 65535, got {port}") ]
 
-    let private minLogLevelValidation (level: string) : Validation<string, ConfigurationFailure> =
+    let private minLogLevelValidation (key: string) (level: string) : Validation<string, ConfigurationFailure> =
         match level.ToLowerInvariant() with
-        | "trace" | "debug" | "information" | "warning" | "error" | "critical" | "none" -> Valid level
-        | other -> Invalid [ InvalidValue("Logging:MinimumLevel", $"Unknown log level '{other}'") ]
+        | "trace"
+        | "debug"
+        | "information"
+        | "warning"
+        | "error"
+        | "errors"
+        | "critical"
+        | "none" -> Valid level
+        | other -> Invalid [ InvalidValue(key, $"Unknown level '{other}'") ]
 
-    let private logFilePathValidation (path: string) : Validation<string, ConfigurationFailure> =
-        if String.IsNullOrWhiteSpace(path) then Invalid [ MissingValue("Logging:File:Path") ]
+    let private nonBlankPathValidation (key: string) (path: string) : Validation<string, ConfigurationFailure> =
+        if String.IsNullOrWhiteSpace(path) then Invalid [ MissingValue key ]
         else Valid path
 
     let private positiveIntValidation (key: string) (v: int) : Validation<int, ConfigurationFailure> =
         if v > 0 then Valid v
         else Invalid [ InvalidValue(key, $"Value must be strictly positive (> 0), got {v}") ]
 
+    let private positiveFloatValidation (key: string) (v: float) : Validation<float, ConfigurationFailure> =
+        if v >= 1.0 then Valid v
+        else Invalid [ InvalidValue(key, $"Value must be >= 1.0, got {v}") ]
+
     let private serverConfigValidation (config: IConfiguration) : Validation<ServerConfig, ConfigurationFailure> =
         let rawPort = readInt config "Server:Port" None 5000
         let rawLogLevel = readString config "Server:LogMinimumLevel" None "Information"
-        lift2 (fun p l -> { Port = p; LogMinimumLevel = l })
-              (portValidation rawPort)
-              (minLogLevelValidation rawLogLevel)
+        lift2
+            (fun p l -> { Port = p; LogMinimumLevel = l })
+            (portValidation rawPort)
+            (minLogLevelValidation "Server:LogMinimumLevel" rawLogLevel)
 
     let private radzenConfigValidation (config: IConfiguration) : Validation<RadzenConfig, ConfigurationFailure> =
         let theme = readString config "Radzen:Theme" None "Material"
@@ -127,16 +194,17 @@ module NexusConfig =
         let rawBatchSize = readInt config "Logging:File:BatchSize" (Some "Logging:MailboxBatchSize") 50
         let rawTimeoutMs = readInt config "Logging:File:FlushIntervalMs" (Some "Logging:MailboxTimeoutMs") 500
 
-        lift5 (fun p l b t c ->
-            { ConsoleEnabled = c
-              FileEnabled = fileEnabled
-              FilePath = p
-              MinimumLevel = l
-              UseMailboxLogger = useMailbox
-              MailboxBatchSize = b
-              MailboxTimeoutMs = t })
-            (logFilePathValidation rawPath)
-            (minLogLevelValidation rawMinLevel)
+        lift5
+            (fun p l b t c ->
+                { ConsoleEnabled = c
+                  FileEnabled = fileEnabled
+                  FilePath = p
+                  MinimumLevel = l
+                  UseMailboxLogger = useMailbox
+                  MailboxBatchSize = b
+                  MailboxTimeoutMs = t })
+            (nonBlankPathValidation "Logging:File:Path" rawPath)
+            (minLogLevelValidation "Logging:File:MinimumLevel" rawMinLevel)
             (positiveIntValidation "Logging:File:BatchSize" rawBatchSize)
             (positiveIntValidation "Logging:File:FlushIntervalMs" rawTimeoutMs)
             (Valid consoleEnabled)
@@ -149,42 +217,125 @@ module NexusConfig =
         let rawBatchSize = readInt config "Telemetry:BatchSize" None 25
         let rawFlushInterval = readInt config "Telemetry:FlushIntervalMs" None 500
 
-        lift4 (fun p s b f ->
-            { ConsoleEnabled = consoleEnabled
-              FileEnabled = fileEnabled
-              FilePath = p
-              MinimumSeverity = s
-              BatchSize = b
-              FlushIntervalMs = f })
-            (if String.IsNullOrWhiteSpace rawPath then Invalid [ MissingValue "Telemetry:File:Path" ] else Valid rawPath)
-            (minLogLevelValidation rawSeverity)
+        lift4
+            (fun p s b f ->
+                { ConsoleEnabled = consoleEnabled
+                  FileEnabled = fileEnabled
+                  FilePath = p
+                  MinimumSeverity = s
+                  BatchSize = b
+                  FlushIntervalMs = f })
+            (nonBlankPathValidation "Telemetry:File:Path" rawPath)
+            (minLogLevelValidation "Telemetry:MinimumSeverity" rawSeverity)
             (positiveIntValidation "Telemetry:BatchSize" rawBatchSize)
             (positiveIntValidation "Telemetry:FlushIntervalMs" rawFlushInterval)
 
+    let private platformConfigValidation (config: IConfiguration) : Validation<PlatformHostConfig, ConfigurationFailure> =
+        let dataRoot = requiredString config "Platform:DataRoot"
+        let policyRoot = requiredString config "Platform:PolicyStorageRoot"
+        let dlqMax = readInt config "Platform:DeadLetterMaxEntries" None 10000
+        let retryMaxAttempts = readInt config "Platform:RetryMaxAttempts" None 3
+        let retryBaseMs = readInt config "Platform:RetryBaseDelayMs" None 100
+        let retryMaxMs = readInt config "Platform:RetryMaxDelayMs" None 10000
+        let retryBackoff = readFloat config "Platform:RetryBackoffMultiplier" 2.0
+
+        (fun dr pr dlq ra rb rm bm ->
+            { DataRoot = dr
+              PolicyStorageRoot = pr
+              DeadLetterMaxEntries = dlq
+              RetryMaxAttempts = ra
+              RetryBaseDelayMs = rb
+              RetryMaxDelayMs = rm
+              RetryBackoffMultiplier = bm })
+        <!> dataRoot
+        <*> policyRoot
+        <*> positiveIntValidation "Platform:DeadLetterMaxEntries" dlqMax
+        <*> positiveIntValidation "Platform:RetryMaxAttempts" retryMaxAttempts
+        <*> positiveIntValidation "Platform:RetryBaseDelayMs" retryBaseMs
+        <*> positiveIntValidation "Platform:RetryMaxDelayMs" retryMaxMs
+        <*> positiveFloatValidation "Platform:RetryBackoffMultiplier" retryBackoff
+
+    let private seedConfigValidation (config: IConfiguration) : Validation<SeedConfig, ConfigurationFailure> =
+        Valid { Enabled = readBool config "Seed:Enabled" None false }
+
+    let private modulesConfigValidation (config: IConfiguration) : Validation<ModuleDefaultsConfig, ConfigurationFailure> =
+        let coreV =
+            (fun scope -> { CoreModuleConfig.DefaultPlanningScopeId = scope })
+            <!> requiredString config "Modules:Core:DefaultPlanningScopeId"
+
+        let demandV =
+            (fun scope loc item ->
+                { DemandModuleConfig.DefaultPlanningScopeId = scope
+                  DefaultLocationId = loc
+                  DefaultItemId = item })
+            <!> requiredString config "Modules:Demand:DefaultPlanningScopeId"
+            <*> requiredString config "Modules:Demand:DefaultLocationId"
+            <*> requiredString config "Modules:Demand:DefaultItemId"
+
+        let supplyV =
+            (fun scope horizon period loc res sup item reqId planId cycleId auth ->
+                { SupplyModuleConfig.DefaultPlanningScopeId = scope
+                  DefaultHorizonId = horizon
+                  DefaultPeriodId = period
+                  DefaultLocationId = loc
+                  DefaultResourceId = res
+                  DefaultSupplierId = sup
+                  DefaultItemId = item
+                  DefaultProcurementReqId = reqId
+                  DefaultProcurementPlanId = planId
+                  DefaultCycleId = cycleId
+                  DefaultPublicationAuthority = auth })
+            <!> requiredString config "Modules:Supply:DefaultPlanningScopeId"
+            <*> requiredString config "Modules:Supply:DefaultHorizonId"
+            <*> requiredString config "Modules:Supply:DefaultPeriodId"
+            <*> requiredString config "Modules:Supply:DefaultLocationId"
+            <*> requiredString config "Modules:Supply:DefaultResourceId"
+            <*> requiredString config "Modules:Supply:DefaultSupplierId"
+            <*> requiredString config "Modules:Supply:DefaultItemId"
+            <*> requiredString config "Modules:Supply:DefaultProcurementReqId"
+            <*> requiredString config "Modules:Supply:DefaultProcurementPlanId"
+            <*> requiredString config "Modules:Supply:DefaultCycleId"
+            <*> requiredString config "Modules:Supply:DefaultPublicationAuthority"
+
+        let promiseV =
+            (fun scope -> { PromiseModuleConfig.DefaultPlanningScopeId = scope })
+            <!> requiredString config "Modules:Promise:DefaultPlanningScopeId"
+
+        lift4
+            (fun c d s p -> { Core = c; Demand = d; Supply = s; Promise = p })
+            coreV
+            demandV
+            supplyV
+            promiseV
+
     let nexusConfigValidation (config: IConfiguration) : Validation<NexusConfig, ConfigurationFailure> =
-        lift4 (fun s r l t ->
+        (fun s r l t p seed m ->
             { Server = s
               Radzen = r
               Logging = l
-              Telemetry = t })
-            (serverConfigValidation config)
-            (radzenConfigValidation config)
-            (loggingConfigValidation config)
-            (telemetryConfigValidation config)
+              Telemetry = t
+              Platform = p
+              Seed = seed
+              Modules = m })
+        <!> serverConfigValidation config
+        <*> radzenConfigValidation config
+        <*> loggingConfigValidation config
+        <*> telemetryConfigValidation config
+        <*> platformConfigValidation config
+        <*> seedConfigValidation config
+        <*> modulesConfigValidation config
 
-    let load (configuration: IConfiguration) : NexusConfig =
-        match nexusConfigValidation configuration with
-        | Valid cfg -> cfg
-        | Invalid errors ->
-            let formattedErrors =
-                errors
-                |> List.map (function
-                    | MissingValue k -> $"Missing configuration key: '{k}'"
-                    | InvalidInteger(k, v) -> $"Invalid integer for '{k}': '{v}'"
-                    | InvalidValue(k, r) -> $"Invalid value for '{k}': {r}"
-                    | DevelopmentAdapterForbidden -> "Development adapter forbidden in non-development environment")
-                |> String.concat "; "
-            failwith $"[NexusConfig] Host configuration validation failed with {errors.Length} error(s): {formattedErrors}"
+    let formatFailures (errors: ConfigurationFailure list) : string =
+        errors
+        |> List.map (function
+            | MissingValue k -> $"Missing configuration key: '{k}'"
+            | InvalidInteger(k, v) -> $"Invalid integer for '{k}': '{v}'"
+            | InvalidValue(k, r) -> $"Invalid value for '{k}': {r}"
+            | DevelopmentAdapterForbidden -> "Development adapter forbidden in non-development environment")
+        |> String.concat "; "
+
+    let load (configuration: IConfiguration) : Result<NexusConfig, ConfigurationFailure list> =
+        nexusConfigValidation configuration |> Validation.toResult
 
 let clientConfigValidation
     (environmentName: string)
@@ -205,17 +356,19 @@ let clientConfigValidation
             | false, _ -> Invalid [ InvalidInteger(key, value) ]
 
     let developmentEnabled = configuration.GetValue<bool>("Adapters:Development:Enabled")
+
     let devEnvValidation =
         if developmentEnabled && not (String.Equals(environmentName, "Development", StringComparison.Ordinal)) then
             Invalid [ DevelopmentAdapterForbidden ]
         else
             Valid developmentEnabled
 
-    lift4 (fun name envLabel devEnabled maxRisk ->
-        { Medhavi.Contracts.Client.ClientConfiguration.ProductName = name
-          EnvironmentLabel = envLabel
-          DevelopmentAdapterEnabled = devEnabled
-          MaximumRiskRows = maxRisk })
+    lift4
+        (fun name envLabel devEnabled maxRisk ->
+            { Medhavi.Contracts.Client.ClientConfiguration.ProductName = name
+              EnvironmentLabel = envLabel
+              DevelopmentAdapterEnabled = devEnabled
+              MaximumRiskRows = maxRisk })
         (requiredValidation "Product:Name")
         (requiredValidation "Product:EnvironmentLabel")
         devEnvValidation

@@ -91,7 +91,7 @@ let evaluateForecastQuality
                 buildDecisionTrace
                     (Some policy.PolicyId)
                     (Some policy.Version)
-                    "DE-D-014-EVAL"
+                    ArsIdentifiers.Capabilities.evaluateDemandQuality.Id
                     dummyDecision
                     state
                     events

@@ -6,6 +6,7 @@ open System.Threading.Tasks
 type InfrastructureError =
     | Network of message: string
     | Timeout of message: string
+    | Cancelled of message: string
     | Database of message: string
     | EventStore of message: string
     | Serialization of message: string
@@ -16,6 +17,7 @@ type InfrastructureError =
         match this with
         | Network msg
         | Timeout msg
+        | Cancelled msg
         | Database msg
         | EventStore msg
         | Serialization msg
@@ -123,6 +125,7 @@ type ApplicationError =
             match e with
             | Network _ -> ErrorCodes.NetworkError
             | Timeout _ -> ErrorCodes.Timeout
+            | Cancelled _ -> ErrorCodes.OperationCanceled
             | Database _ -> ErrorCodes.EventStoreError
             | EventStore _ -> ErrorCodes.EventStoreError
             | Serialization _ -> ErrorCodes.OtherInfra
@@ -143,8 +146,8 @@ module ApplicationError =
 
     let rec fromExceptionToInfra (ex: exn) : InfrastructureError =
         match ex with
-        | :? TaskCanceledException as tce -> Timeout tce.Message
-        | :? OperationCanceledException as oce -> Timeout oce.Message
+        | :? TaskCanceledException as tce -> Cancelled tce.Message
+        | :? OperationCanceledException as oce -> Cancelled oce.Message
         | :? TimeoutException as t -> Timeout t.Message
         | :? AggregateException as ae ->
             ae.Flatten().InnerExceptions
@@ -153,6 +156,37 @@ module ApplicationError =
             |> Option.defaultValue(Database ae.Message)
         | :? Net.Http.HttpRequestException as h -> Network h.Message
         | _ -> Database ex.Message
+
+    /// Canonical projection from ApplicationError to flat boundary tuple (code, message, details).
+    /// Keeps Foundation free of Medhavi.Contracts while removing duplicated BC error-mapping logic.
+    let toBoundaryError (err: ApplicationError) : string * string * Map<string, string> =
+        let pairListToMap (pairs: (string * string) list) : Map<string, string> =
+            pairs
+            |> List.mapi(fun idx (field, msg) ->
+                let key = if String.IsNullOrWhiteSpace field then $"field_{idx}" else field
+                key, msg)
+            |> Map.ofList
+
+        match err with
+        | Validation errors ->
+            ("VALIDATION_FAILED", "Request validation failed", pairListToMap errors)
+        | Domain(DomainError.ValidationFailed(_, errors)) ->
+            ("VALIDATION_FAILED", "Request validation failed", pairListToMap errors)
+        | Domain(DomainError.BusinessRuleViolated(_, ruleId, msg)) ->
+            let details = if String.IsNullOrWhiteSpace ruleId then Map.empty else Map [ "ruleId", ruleId ]
+            ("BUSINESS_RULE_VIOLATION", msg, details)
+        | Domain(DomainError.InvariantViolated(_, msg)) ->
+            ("BUSINESS_LOGIC_ERROR", msg, Map.empty)
+        | Domain(DomainError.EntityNotFound(_, entityType, entityId)) ->
+            ("NOT_FOUND", $"{entityType} '{entityId}' not found", Map [ "entityType", entityType; "entityId", entityId ])
+        | Domain(DomainError.Conflict(_, msg)) ->
+            ("CONFLICT", msg, Map.empty)
+        | Infrastructure(InfrastructureError.Timeout msg) ->
+            ("TIMEOUT", msg, Map.empty)
+        | Infrastructure(InfrastructureError.Cancelled msg) ->
+            ("CANCELLED", (if String.IsNullOrWhiteSpace msg then "Operation was cancelled" else msg), Map.empty)
+        | Infrastructure infra ->
+            ("INFRASTRUCTURE_ERROR", infra.Message, Map.empty)
 
     let fromException (ex: exn) : ApplicationError = Infrastructure(fromExceptionToInfra ex)
 

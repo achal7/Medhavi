@@ -101,29 +101,46 @@ module ExecutionContext =
             | Some mid -> m |> Map.add "messageId" mid
             | None -> m
 
+        let m =
+            if List.isEmpty ctx.CausalDecisionIds then
+                m
+            else
+                m |> Map.add "causalDecisionIds" (System.Text.Json.JsonSerializer.Serialize(ctx.CausalDecisionIds))
+
         m
 
+    let private parseCausalDecisionIds (metadata: Map<string, string>) : string list =
+        match metadata.TryFind "causalDecisionIds" with
+        | None -> []
+        | Some raw when String.IsNullOrWhiteSpace raw -> []
+        | Some raw ->
+            try
+                match System.Text.Json.JsonSerializer.Deserialize<string list>(raw) with
+                | null -> []
+                | ids -> ids
+            with _ ->
+                []
+
+    let tryFromMetadataMap (metadata: Map<string, string>) (createdUtc: DateTimeOffset) : ExecutionContext option =
+        match metadata.TryFind "correlationId" |> Option.bind CorrelationId.fromString with
+        | None -> None
+        | Some correlationId ->
+            Some
+                { CorrelationId = correlationId
+                  CausationId = metadata.TryFind "causationId" |> Option.bind CorrelationId.fromString
+                  Principal = metadata.TryFind "principal"
+                  Timestamp = createdUtc
+                  TenantId = metadata.TryFind "tenantId"
+                  MessageId = metadata.TryFind "messageId"
+                  CausalDecisionIds = parseCausalDecisionIds metadata }
+
     let fromMetadataMap (metadata: Map<string, string>) (createdUtc: DateTimeOffset) =
-        let correlationId =
-            metadata.TryFind "correlationId"
-            |> Option.bind CorrelationId.fromString
-            |> Option.defaultValue(CorrelationId.create())
-
-        let causationId = metadata.TryFind "causationId" |> Option.bind CorrelationId.fromString
-        let principal = metadata.TryFind "principal"
-        let tenantId = metadata.TryFind "tenantId"
-        let messageId = metadata.TryFind "messageId"
-
-        let causalDecisionIds =
-            metadata.TryFind "causalDecisionIds"
-            |> Option.map(fun s -> s.Split ',')
-            |> Option.map List.ofArray
-            |> Option.defaultValue []
-
-        { CorrelationId = correlationId
-          CausationId = causationId
-          Principal = principal
-          Timestamp = createdUtc
-          TenantId = tenantId
-          MessageId = messageId
-          CausalDecisionIds = causalDecisionIds }
+        tryFromMetadataMap metadata createdUtc
+        |> Option.defaultWith(fun () ->
+            { CorrelationId = CorrelationId.create()
+              CausationId = metadata.TryFind "causationId" |> Option.bind CorrelationId.fromString
+              Principal = metadata.TryFind "principal"
+              Timestamp = createdUtc
+              TenantId = metadata.TryFind "tenantId"
+              MessageId = metadata.TryFind "messageId"
+              CausalDecisionIds = parseCausalDecisionIds metadata })

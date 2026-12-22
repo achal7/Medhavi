@@ -3,6 +3,7 @@ module Medhavi.Demand.SenseDemand.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -27,8 +28,8 @@ let create
     (deps: EnvelopeStoreDependencies<DemandBehaviorEvent>)
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<DemandBehaviorEvent, DemandBehaviorAssessmentDto, DemandBehaviorAssessmentId>)
-    (sensingPolicy: DemandSensingPolicy)
-    (triggerPolicy: ForecastRefreshTriggerPolicy)
+    (getSensingPolicy: unit -> Task<DemandSensingPolicy>)
+    (getTriggerPolicy: unit -> Task<ForecastRefreshTriggerPolicy>)
     (ports: DemandPorts)
     : TaskResult<SenseDemandContext, ApplicationError> =
     taskResult {
@@ -55,26 +56,30 @@ let create
             DemandBehaviorAssessment.Capabilities.create
                 repo
                 publishKnowledge
-                sensingPolicy
-                triggerPolicy
+                getSensingPolicy
+                getTriggerPolicy
                 deps
                 ports
 
         // 4. Instantiate parent capability API
-        let commands = Capabilities.create aggregateApi deps.DispatchEnvelope
+        let commands = Capabilities.create aggregateApi
 
         // 5. Wire workflows
-        let workflowDeps: CriticalBehaviorWorkflowDependencies =
-            { Codec = Medhavi.Foundation.Codec.json
-              ObservationCodec = Medhavi.Foundation.Codec.json
+        let workflowDeps: SenseDemandWorkflowDependencies =
+            { BehaviorEventCodec = Medhavi.Foundation.Codec.json
+              ObservationAcceptedCodec = Medhavi.Foundation.Codec.json
+              UnderstandingPublishedCodec = Medhavi.Foundation.Codec.json
               Subscribe = deps.Subscribe
-              CapabilityApi = commands }
+              DispatchEnvelope = deps.DispatchEnvelope
+              Ports = ports
+              CapabilityApi = commands
+              ListExistingAssessments = queryCtx.QueryService.GetAll }
 
-        let! critSub: IDisposable =
-            createCriticalBehaviorWorkflow workflowDeps CancellationToken.None
+        let! notifEscSub: IDisposable =
+            createBehaviorNotificationAndEscalationWorkflow workflowDeps CancellationToken.None
             |> TaskResult.ofTaskValue
             |> TaskResult.mapError(fun err ->
-                Infrastructure(EventStore($"Failed to create critical demand behavior workflow: {err}")))
+                Infrastructure(EventStore($"Failed to create sense demand notification/escalation workflow: {err}")))
 
         let! obsSub: IDisposable =
             createDemandObservationSensingWorkflow workflowDeps CancellationToken.None
@@ -82,11 +87,18 @@ let create
             |> TaskResult.mapError(fun err ->
                 Infrastructure(EventStore($"Failed to create observation sensing workflow: {err}")))
 
+        let! baselineSub: IDisposable =
+            createBaselineRefreshWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError(fun err ->
+                Infrastructure(EventStore($"Failed to create baseline refresh workflow: {err}")))
+
         // 6. Combine lifecycle disposables
         let dispose () =
             queryCtx.Dispose()
-            critSub.Dispose()
+            notifEscSub.Dispose()
             obsSub.Dispose()
+            baselineSub.Dispose()
 
         return
             { Commands = commands

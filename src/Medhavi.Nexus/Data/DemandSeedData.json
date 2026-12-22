@@ -131,6 +131,952 @@
       "BusinessTime": "2026-11-02T12:00:00Z",
       "ObservationTime": "2026-11-02T12:15:00Z",
       "SourceSystemProvenance": "EDI-GLOBAL-LOG"
+    },
+    {
+      "ObservationId": "OBS-HIST-201",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 265.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-08T10:00:00Z",
+      "ObservationTime": "2026-10-08T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-202",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 278.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-10T10:00:00Z",
+      "ObservationTime": "2026-10-10T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-203",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 292.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-12T10:00:00Z",
+      "ObservationTime": "2026-10-12T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-204",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 284.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-14T10:00:00Z",
+      "ObservationTime": "2026-10-14T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-205",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 305.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-16T10:00:00Z",
+      "ObservationTime": "2026-10-16T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-206",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 312.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-18T10:00:00Z",
+      "ObservationTime": "2026-10-18T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-207",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 298.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-20T10:00:00Z",
+      "ObservationTime": "2026-10-20T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-208",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 318.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-22T10:00:00Z",
+      "ObservationTime": "2026-10-22T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-209",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 308.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-24T10:00:00Z",
+      "ObservationTime": "2026-10-24T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-210",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 325.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-26T10:00:00Z",
+      "ObservationTime": "2026-10-26T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-211",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 315.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-28T10:00:00Z",
+      "ObservationTime": "2026-10-28T10:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-212",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 215.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-06T14:00:00Z",
+      "ObservationTime": "2026-10-06T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-213",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 225.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-08T14:00:00Z",
+      "ObservationTime": "2026-10-08T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-214",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 230.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-10T14:00:00Z",
+      "ObservationTime": "2026-10-10T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-215",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 220.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-12T14:00:00Z",
+      "ObservationTime": "2026-10-12T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-216",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 238.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-14T14:00:00Z",
+      "ObservationTime": "2026-10-14T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-217",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 244.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-16T14:00:00Z",
+      "ObservationTime": "2026-10-16T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-218",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 232.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-18T14:00:00Z",
+      "ObservationTime": "2026-10-18T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-219",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 250.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-20T14:00:00Z",
+      "ObservationTime": "2026-10-20T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-220",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 236.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-22T14:00:00Z",
+      "ObservationTime": "2026-10-22T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-221",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 242.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-24T14:00:00Z",
+      "ObservationTime": "2026-10-24T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-222",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 248.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-26T14:00:00Z",
+      "ObservationTime": "2026-10-26T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-223",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 235.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-28T14:00:00Z",
+      "ObservationTime": "2026-10-28T14:30:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-224",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 90.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-06T08:00:00Z",
+      "ObservationTime": "2026-10-06T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-225",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 0.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-08T08:00:00Z",
+      "ObservationTime": "2026-10-08T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-226",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 100.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-10T08:00:00Z",
+      "ObservationTime": "2026-10-10T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-227",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 0.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-12T08:00:00Z",
+      "ObservationTime": "2026-10-12T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-228",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 85.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-14T08:00:00Z",
+      "ObservationTime": "2026-10-14T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-229",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 110.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-16T08:00:00Z",
+      "ObservationTime": "2026-10-16T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-230",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 0.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-18T08:00:00Z",
+      "ObservationTime": "2026-10-18T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-231",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 95.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-20T08:00:00Z",
+      "ObservationTime": "2026-10-20T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-232",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 0.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-22T08:00:00Z",
+      "ObservationTime": "2026-10-22T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-233",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 105.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-24T08:00:00Z",
+      "ObservationTime": "2026-10-24T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-234",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 88.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-26T08:00:00Z",
+      "ObservationTime": "2026-10-26T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-235",
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "Quantity": 92.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "B2BPortal",
+      "BusinessTime": "2026-10-28T08:00:00Z",
+      "ObservationTime": "2026-10-28T08:30:00Z",
+      "SourceSystemProvenance": "PORTAL-NORDIC"
+    },
+    {
+      "ObservationId": "OBS-HIST-236",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 710.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-06T10:00:00Z",
+      "ObservationTime": "2026-10-06T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-237",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 725.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-08T10:00:00Z",
+      "ObservationTime": "2026-10-08T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-238",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 740.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-10T10:00:00Z",
+      "ObservationTime": "2026-10-10T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-239",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 730.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-12T10:00:00Z",
+      "ObservationTime": "2026-10-12T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-240",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 755.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-14T10:00:00Z",
+      "ObservationTime": "2026-10-14T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-241",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 760.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-16T10:00:00Z",
+      "ObservationTime": "2026-10-16T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-242",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 745.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-18T10:00:00Z",
+      "ObservationTime": "2026-10-18T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-243",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 770.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-20T10:00:00Z",
+      "ObservationTime": "2026-10-20T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-244",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 765.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-22T10:00:00Z",
+      "ObservationTime": "2026-10-22T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-245",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 780.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-24T10:00:00Z",
+      "ObservationTime": "2026-10-24T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-246",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 760.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-26T10:00:00Z",
+      "ObservationTime": "2026-10-26T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-247",
+      "Item": "StorageController",
+      "Location": "MunichPlant",
+      "Quantity": 755.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-28T10:00:00Z",
+      "ObservationTime": "2026-10-28T10:30:00Z",
+      "SourceSystemProvenance": "MES-ASSEMBLY"
+    },
+    {
+      "ObservationId": "OBS-HIST-248",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 920.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-06T10:30:00Z",
+      "ObservationTime": "2026-10-06T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-249",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 945.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-08T10:30:00Z",
+      "ObservationTime": "2026-10-08T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-250",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 960.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-10T10:30:00Z",
+      "ObservationTime": "2026-10-10T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-251",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 935.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-12T10:30:00Z",
+      "ObservationTime": "2026-10-12T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-252",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 970.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-14T10:30:00Z",
+      "ObservationTime": "2026-10-14T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-253",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 990.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-16T10:30:00Z",
+      "ObservationTime": "2026-10-16T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-254",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 965.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-18T10:30:00Z",
+      "ObservationTime": "2026-10-18T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-255",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 1005.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-20T10:30:00Z",
+      "ObservationTime": "2026-10-20T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-256",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 975.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-22T10:30:00Z",
+      "ObservationTime": "2026-10-22T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-257",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 995.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-24T10:30:00Z",
+      "ObservationTime": "2026-10-24T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-258",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 1015.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-26T10:30:00Z",
+      "ObservationTime": "2026-10-26T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-259",
+      "Item": "LithiumCell-48V",
+      "Location": "MunichPlant",
+      "Quantity": 985.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-28T10:30:00Z",
+      "ObservationTime": "2026-10-28T11:00:00Z",
+      "SourceSystemProvenance": "MES-BATTERY"
+    },
+    {
+      "ObservationId": "OBS-HIST-260",
+      "Item": "Drive-2TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 135.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-08T08:30:00Z",
+      "ObservationTime": "2026-10-08T08:45:00Z",
+      "SourceSystemProvenance": "EDI-APEX-DATA"
+    },
+    {
+      "ObservationId": "OBS-HIST-261",
+      "Item": "Drive-2TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 140.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-12T08:30:00Z",
+      "ObservationTime": "2026-10-12T08:45:00Z",
+      "SourceSystemProvenance": "EDI-APEX-DATA"
+    },
+    {
+      "ObservationId": "OBS-HIST-262",
+      "Item": "Drive-2TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 145.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-16T08:30:00Z",
+      "ObservationTime": "2026-10-16T08:45:00Z",
+      "SourceSystemProvenance": "EDI-APEX-DATA"
+    },
+    {
+      "ObservationId": "OBS-HIST-263",
+      "Item": "Drive-2TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 150.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-20T08:30:00Z",
+      "ObservationTime": "2026-10-20T08:45:00Z",
+      "SourceSystemProvenance": "EDI-APEX-DATA"
+    },
+    {
+      "ObservationId": "OBS-HIST-264",
+      "Item": "Drive-2TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 155.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-24T08:30:00Z",
+      "ObservationTime": "2026-10-24T08:45:00Z",
+      "SourceSystemProvenance": "EDI-APEX-DATA"
+    },
+    {
+      "ObservationId": "OBS-HIST-265",
+      "Item": "Battery-Pro",
+      "Location": "ViennaHub",
+      "Quantity": 95.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-08T09:00:00Z",
+      "ObservationTime": "2026-10-08T09:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-266",
+      "Item": "Battery-Pro",
+      "Location": "ViennaHub",
+      "Quantity": 100.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-12T09:00:00Z",
+      "ObservationTime": "2026-10-12T09:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-267",
+      "Item": "Battery-Pro",
+      "Location": "ViennaHub",
+      "Quantity": 105.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-16T09:00:00Z",
+      "ObservationTime": "2026-10-16T09:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-268",
+      "Item": "Battery-Pro",
+      "Location": "ViennaHub",
+      "Quantity": 112.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-20T09:00:00Z",
+      "ObservationTime": "2026-10-20T09:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-269",
+      "Item": "Battery-Pro",
+      "Location": "ViennaHub",
+      "Quantity": 115.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-10-24T09:00:00Z",
+      "ObservationTime": "2026-10-24T09:30:00Z",
+      "SourceSystemProvenance": "SAP-ERP-EMEA"
+    },
+    {
+      "ObservationId": "OBS-HIST-270",
+      "Item": "Drive-1TB",
+      "Location": "ViennaHub",
+      "Quantity": 125.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-08T09:30:00Z",
+      "ObservationTime": "2026-10-08T10:00:00Z",
+      "SourceSystemProvenance": "WMS-VIENNA"
+    },
+    {
+      "ObservationId": "OBS-HIST-271",
+      "Item": "Drive-1TB",
+      "Location": "ViennaHub",
+      "Quantity": 135.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-12T09:30:00Z",
+      "ObservationTime": "2026-10-12T10:00:00Z",
+      "SourceSystemProvenance": "WMS-VIENNA"
+    },
+    {
+      "ObservationId": "OBS-HIST-272",
+      "Item": "Drive-1TB",
+      "Location": "ViennaHub",
+      "Quantity": 140.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-16T09:30:00Z",
+      "ObservationTime": "2026-10-16T10:00:00Z",
+      "SourceSystemProvenance": "WMS-VIENNA"
+    },
+    {
+      "ObservationId": "OBS-HIST-273",
+      "Item": "Drive-1TB",
+      "Location": "ViennaHub",
+      "Quantity": 145.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-20T09:30:00Z",
+      "ObservationTime": "2026-10-20T10:00:00Z",
+      "SourceSystemProvenance": "WMS-VIENNA"
+    },
+    {
+      "ObservationId": "OBS-HIST-274",
+      "Item": "Drive-1TB",
+      "Location": "ViennaHub",
+      "Quantity": 155.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-24T09:30:00Z",
+      "ObservationTime": "2026-10-24T10:00:00Z",
+      "SourceSystemProvenance": "WMS-VIENNA"
+    },
+    {
+      "ObservationId": "OBS-HIST-275",
+      "Item": "PowerSupply-850W",
+      "Location": "MunichPlant",
+      "Quantity": 340.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-08T11:30:00Z",
+      "ObservationTime": "2026-10-08T12:00:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-276",
+      "Item": "PowerSupply-850W",
+      "Location": "MunichPlant",
+      "Quantity": 355.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-12T11:30:00Z",
+      "ObservationTime": "2026-10-12T12:00:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-277",
+      "Item": "PowerSupply-850W",
+      "Location": "MunichPlant",
+      "Quantity": 360.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-16T11:30:00Z",
+      "ObservationTime": "2026-10-16T12:00:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-278",
+      "Item": "PowerSupply-850W",
+      "Location": "MunichPlant",
+      "Quantity": 370.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-20T11:30:00Z",
+      "ObservationTime": "2026-10-20T12:00:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-279",
+      "Item": "PowerSupply-850W",
+      "Location": "MunichPlant",
+      "Quantity": 375.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "ShipmentActual",
+      "BusinessTime": "2026-10-24T11:30:00Z",
+      "ObservationTime": "2026-10-24T12:00:00Z",
+      "SourceSystemProvenance": "WMS-MUNICH"
+    },
+    {
+      "ObservationId": "OBS-HIST-280",
+      "Item": "Battery-Pro",
+      "Location": "FrankfurtDC",
+      "Quantity": 230.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-08T12:00:00Z",
+      "ObservationTime": "2026-10-08T12:20:00Z",
+      "SourceSystemProvenance": "EDI-GLOBAL-LOG"
+    },
+    {
+      "ObservationId": "OBS-HIST-281",
+      "Item": "Battery-Pro",
+      "Location": "FrankfurtDC",
+      "Quantity": 235.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-12T12:00:00Z",
+      "ObservationTime": "2026-10-12T12:20:00Z",
+      "SourceSystemProvenance": "EDI-GLOBAL-LOG"
+    },
+    {
+      "ObservationId": "OBS-HIST-282",
+      "Item": "Battery-Pro",
+      "Location": "FrankfurtDC",
+      "Quantity": 240.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-16T12:00:00Z",
+      "ObservationTime": "2026-10-16T12:20:00Z",
+      "SourceSystemProvenance": "EDI-GLOBAL-LOG"
+    },
+    {
+      "ObservationId": "OBS-HIST-283",
+      "Item": "Battery-Pro",
+      "Location": "FrankfurtDC",
+      "Quantity": 245.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-20T12:00:00Z",
+      "ObservationTime": "2026-10-20T12:20:00Z",
+      "SourceSystemProvenance": "EDI-GLOBAL-LOG"
+    },
+    {
+      "ObservationId": "OBS-HIST-284",
+      "Item": "Battery-Pro",
+      "Location": "FrankfurtDC",
+      "Quantity": 250.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-10-24T12:00:00Z",
+      "ObservationTime": "2026-10-24T12:20:00Z",
+      "SourceSystemProvenance": "EDI-GLOBAL-LOG"
+    },
+    {
+      "ObservationId": "OBS-QUAR-901",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 335.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "CustomerEDI",
+      "BusinessTime": "2026-11-02T06:00:00Z",
+      "ObservationTime": "2026-11-02T12:00:00Z",
+      "SourceSystemProvenance": "EDI-UNVERIFIED-FEED"
+    },
+    {
+      "ObservationId": "OBS-QUAR-902",
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 490.0,
+      "UnitOfMeasure": "EA",
+      "ObservationType": "PointOfSale",
+      "BusinessTime": "2026-11-02T05:00:00Z",
+      "ObservationTime": "2026-11-02T11:30:00Z",
+      "SourceSystemProvenance": "EDI-UNVERIFIED-FEED"
     }
   ],
   "Understanding": [
@@ -139,6 +1085,261 @@
       "EvidencePictureVersion": 1,
       "Publish": true,
       "IsPeriodicRefresh": false
+    }
+  ],
+  "Locations": [
+    "FrankfurtDC",
+    "MunichPlant",
+    "ViennaHub"
+  ],
+  "PlanningScopes": [
+    "GlobalSupplyChain",
+    "PS-GLOBAL-SUPPLY-CHAIN"
+  ],
+  "SourceReliabilities": {
+    "SAP-ERP-EMEA": 0.98,
+    "WMS-WEST": 0.96,
+    "WMS-MUNICH": 0.96,
+    "WMS-VIENNA": 0.95,
+    "EDI-GATEWAY-01": 0.95,
+    "EDI-TITAN-CLOUD": 0.96,
+    "EDI-GLOBAL-LOG": 0.95,
+    "EDI-APEX-DATA": 0.94,
+    "PORTAL-B2B": 0.92,
+    "PORTAL-NORDIC": 0.93,
+    "PORTAL-GLOBAL": 0.93,
+    "MES-ASSEMBLY": 0.97,
+    "MES-BATTERY": 0.97,
+    "EDI-UNVERIFIED-FEED": 0.72
+  },
+  "EntityBusinessAttributes": {
+    "Drive-1TB": {
+      "RevenueContribution": 16000000.0,
+      "StrategicImportance": 8.5,
+      "RiskExposure": 5.5,
+      "ContractualObligation": 8.8
+    },
+    "Battery-Pro": {
+      "RevenueContribution": 11000000.0,
+      "StrategicImportance": 7.5,
+      "RiskExposure": 6.5,
+      "ContractualObligation": 7.0
+    },
+    "PowerSupply-850W": {
+      "RevenueContribution": 7000000.0,
+      "StrategicImportance": 6.0,
+      "RiskExposure": 4.5,
+      "ContractualObligation": 5.5
+    },
+    "StorageController": {
+      "RevenueContribution": 18500000.0,
+      "StrategicImportance": 9.2,
+      "RiskExposure": 6.5,
+      "ContractualObligation": 9.0
+    },
+    "LithiumCell-48V": {
+      "RevenueContribution": 14000000.0,
+      "StrategicImportance": 8.2,
+      "RiskExposure": 8.0,
+      "ContractualObligation": 7.5
+    },
+    "Drive-2TB": {
+      "RevenueContribution": 3000000.0,
+      "StrategicImportance": 4.0,
+      "RiskExposure": 2.5,
+      "ContractualObligation": 3.5
+    },
+    "TitanCloud": {
+      "RevenueContribution": 17500000.0,
+      "StrategicImportance": 9.0,
+      "RiskExposure": 4.5,
+      "ContractualObligation": 9.5
+    },
+    "GlobalLogistics": {
+      "RevenueContribution": 14500000.0,
+      "StrategicImportance": 8.0,
+      "RiskExposure": 5.0,
+      "ContractualObligation": 9.0
+    },
+    "NordicMfg": {
+      "RevenueContribution": 9000000.0,
+      "StrategicImportance": 7.5,
+      "RiskExposure": 3.5,
+      "ContractualObligation": 6.5
+    },
+    "ApexData": {
+      "RevenueContribution": 4500000.0,
+      "StrategicImportance": 5.0,
+      "RiskExposure": 3.0,
+      "ContractualObligation": 4.5
+    }
+  },
+  "ScenarioAdjustments": [
+    {
+      "AdjustmentId": "ADJ-PROMO-Q4-DRIVE1TB",
+      "InterventionType": "Promotion",
+      "Magnitude": 25.0,
+      "TemporalWindow": {
+        "Start": "2026-11-15T00:00:00Z",
+        "End": "2026-12-15T00:00:00Z"
+      },
+      "IsActive": true
+    },
+    {
+      "AdjustmentId": "ADJ-PRICE-DROP-BATTERY",
+      "InterventionType": "PriceChange",
+      "Magnitude": 10.0,
+      "TemporalWindow": {
+        "Start": "2026-11-10T00:00:00Z",
+        "End": "2026-12-20T00:00:00Z"
+      },
+      "IsActive": true
+    },
+    {
+      "AdjustmentId": "ADJ-INACTIVE-OLD",
+      "InterventionType": "MarketingEvent",
+      "Magnitude": 15.0,
+      "TemporalWindow": {
+        "Start": "2026-09-01T00:00:00Z",
+        "End": "2026-09-30T00:00:00Z"
+      },
+      "IsActive": false
+    }
+  ],
+  "SensingBaselines": [
+    {
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "BaselineMean": 300.0,
+      "BaselineStdDev": 35.0
+    },
+    {
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "BaselineMean": 235.0,
+      "BaselineStdDev": 20.0
+    },
+    {
+      "Item": "PowerSupply-850W",
+      "Location": "ViennaHub",
+      "BaselineMean": 95.0,
+      "BaselineStdDev": 15.0
+    }
+  ],
+  "SensingSignals": [
+    {
+      "Item": "Battery-Pro",
+      "Location": "MunichPlant",
+      "Quantity": 245.0,
+      "SignalTimestamp": "2026-11-02T14:00:00Z",
+      "CorroboratingSources": [ "WMS-MUNICH" ],
+      "IsHighPriority": true
+    },
+    {
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "Quantity": 520.0,
+      "SignalTimestamp": "2026-11-02T15:00:00Z",
+      "CorroboratingSources": [ "SAP-ERP-EMEA", "EDI-TITAN-CLOUD" ],
+      "IsHighPriority": true
+    }
+  ],
+  "ForecastCycles": [
+    {
+      "PlanningScopeId": "GlobalSupplyChain",
+      "HorizonStart": "2026-11-03T00:00:00Z",
+      "HorizonEnd": "2026-12-03T00:00:00Z",
+      "InitiationReason": "Q4 Consensus Monthly Forecast Cycle",
+      "ChampionModelId": "HoltWinters",
+      "ProduceProjection": true,
+      "Publish": true
+    }
+  ],
+  "QualityEvaluations": [
+    {
+      "ScopeId": "GlobalSupplyChain",
+      "EvaluationPeriodStart": "2026-10-08T00:00:00Z",
+      "EvaluationPeriodEnd": "2026-10-28T00:00:00Z",
+      "CompletenessScore": 92.5,
+      "Publish": true,
+      "Observations": [
+        {
+          "ItemId": "Drive-1TB",
+          "LocationId": "FrankfurtDC",
+          "Period": "2026-10-10T10:00:00Z",
+          "SystemForecast": 290.0,
+          "FinalForecast": 285.0,
+          "ActualDemand": 278.0
+        },
+        {
+          "ItemId": "Drive-1TB",
+          "LocationId": "FrankfurtDC",
+          "Period": "2026-10-16T10:00:00Z",
+          "SystemForecast": 295.0,
+          "FinalForecast": 300.0,
+          "ActualDemand": 305.0
+        },
+        {
+          "ItemId": "Drive-1TB",
+          "LocationId": "FrankfurtDC",
+          "Period": "2026-10-22T10:00:00Z",
+          "SystemForecast": 300.0,
+          "FinalForecast": 310.0,
+          "ActualDemand": 318.0
+        },
+        {
+          "ItemId": "Battery-Pro",
+          "LocationId": "MunichPlant",
+          "Period": "2026-10-12T14:00:00Z",
+          "SystemForecast": 230.0,
+          "FinalForecast": 225.0,
+          "ActualDemand": 220.0
+        },
+        {
+          "ItemId": "Battery-Pro",
+          "LocationId": "MunichPlant",
+          "Period": "2026-10-20T14:00:00Z",
+          "SystemForecast": 235.0,
+          "FinalForecast": 245.0,
+          "ActualDemand": 250.0
+        },
+        {
+          "ItemId": "StorageController",
+          "LocationId": "MunichPlant",
+          "Period": "2026-10-16T10:00:00Z",
+          "SystemForecast": 740.0,
+          "FinalForecast": 750.0,
+          "ActualDemand": 760.0
+        }
+      ]
+    }
+  ],
+  "Interventions": [
+    {
+      "ImpactId": "IMP-PROMO-Q4-DRIVE1TB",
+      "InterventionReference": "ADJ-PROMO-Q4-DRIVE1TB",
+      "Item": "Drive-1TB",
+      "Location": "FrankfurtDC",
+      "InterventionType": "Promotion",
+      "InterventionMagnitude": 25.0,
+      "TemporalValidityStart": "2026-11-15T00:00:00Z",
+      "TemporalValidityEnd": "2026-12-15T00:00:00Z",
+      "BaselineDemand": 300.0,
+      "Publish": true,
+      "HistoricalPairs": [
+        { "Quantity": 260.0, "Price": 120.0 },
+        { "Quantity": 270.0, "Price": 118.0 },
+        { "Quantity": 280.0, "Price": 115.0 },
+        { "Quantity": 290.0, "Price": 112.0 },
+        { "Quantity": 300.0, "Price": 110.0 },
+        { "Quantity": 310.0, "Price": 108.0 },
+        { "Quantity": 325.0, "Price": 105.0 },
+        { "Quantity": 340.0, "Price": 103.0 },
+        { "Quantity": 355.0, "Price": 100.0 },
+        { "Quantity": 370.0, "Price": 98.0 },
+        { "Quantity": 385.0, "Price": 95.0 },
+        { "Quantity": 400.0, "Price": 92.0 }
+      ]
     }
   ]
 }

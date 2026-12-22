@@ -62,6 +62,14 @@ type InitializeBaselineCmd =
       BaselineMean: decimal
       BaselineStdDev: decimal }
 
+/// AB-D-010 Command: Refresh Baseline from latest Demand Understanding / Forecast (BN-D-001)
+type RefreshBaselineCmd =
+    { AssessmentId: DemandBehaviorAssessmentId
+      Item: ItemId
+      Location: LocationId
+      BaselineMean: decimal
+      BaselineStdDev: decimal }
+
 /// AB-D-010 Command: Evaluate Signal
 type EvaluateSignalCmd =
     { AssessmentId: DemandBehaviorAssessmentId
@@ -77,12 +85,14 @@ type EvaluateForecastRefreshCmd =
     { AssessmentId: DemandBehaviorAssessmentId
       Item: ItemId
       Location: LocationId
-      ForecastAgeHours: int
-      ExpectedAccuracyImprovementWape: decimal }
+      ForecastAgeHours: int option
+      ExpectedAccuracyImprovementWape: decimal option
+      IsCriticalItem: bool }
 
 /// Enterprise Events emitted by Demand Behavior Assessment aggregate
 type DemandBehaviorEvent =
     | BaselineInitialized of DemandBehaviorAssessment
+    | BaselineRefreshed of DemandBehaviorAssessment
     | DemandBehaviorStateChanged of
         Assessment: DemandBehaviorAssessment *
         PreviousState: DemandBehaviorState *
@@ -94,6 +104,7 @@ let evolve: Medhavi.Foundation.Contracts.Evolve<DemandBehaviorAssessment, Demand
     fun (_: DemandBehaviorAssessment option) (event: DemandBehaviorEvent) ->
         match event with
         | BaselineInitialized assessment -> Some assessment
+        | BaselineRefreshed assessment -> Some assessment
         | DemandBehaviorStateChanged(assessment, _, _) -> Some assessment
         | CriticalDemandBehaviorDetected(assessment, _) -> Some assessment
 

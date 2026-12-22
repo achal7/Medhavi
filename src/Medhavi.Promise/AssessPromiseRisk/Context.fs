@@ -17,9 +17,6 @@ open Medhavi.Promise.AssessPromiseRisk.PromiseRiskAssessment.Policies
 open Medhavi.Promise.AssessPromiseRisk.Workflows
 open Capabilities
 
-type CommitmentEntity = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitment
-type CommitmentEvent = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent
-
 /// Public context exposing commands, queries, and lifecycle management for Assess Promise Risk
 type AssessPromiseRiskContext =
     { Commands: AssessPromiseRiskApis
@@ -34,7 +31,6 @@ let create
     (riskPolicy: PromiseRiskAssessmentPolicy)
     (publishKnowledge: KnowledgeRepresentation)
     (ports: PromisePorts)
-    (commitmentRepo: Repository<CommitmentEntity, OrderCommitmentId, CommitmentEvent>)
     (defaultScopeId: PlanningScopeId)
     : TaskResult<AssessPromiseRiskContext, ApplicationError> =
     taskResult {
@@ -64,7 +60,6 @@ let create
                 riskPolicy
                 riskDeps
                 ports
-                commitmentRepo
                 defaultScopeId
 
         // 3. Instantiate Parent Capability API

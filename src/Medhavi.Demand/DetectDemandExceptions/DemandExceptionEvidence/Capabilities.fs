@@ -28,13 +28,14 @@ let private liftValidation validationResult =
 let create
     (repo: Repository<DemandExceptionEvidenceAggregate, DemandExceptionEvidenceId, DemandExceptionEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (policy: DemandExceptionEvidencePolicy)
+    (getPolicy: unit -> Task<DemandExceptionEvidencePolicy>)
     (deps: EnvelopeStoreDependencies<DemandExceptionEvent>)
     : AggregateApi =
 
     let evaluate (req: EvaluateDemandExceptionReq) : Task<Result<DemandExceptionEvidenceAggregate, ApplicationError>> =
         taskResult {
             let! cmd = liftValidation (ACL.toEvaluateCmd req)
+            let! policy = protect(getPolicy ())
 
             let pipeline =
                 CommandPipeline.create

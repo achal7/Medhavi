@@ -1,7 +1,7 @@
 module Medhavi.Infrastructure.DeadLetterQueue
 
 open System
-open System.Collections.Concurrent
+open System.Collections.Immutable
 open System.Threading
 open System.Threading.Tasks
 open Microsoft.Extensions.Logging
@@ -49,204 +49,188 @@ type DeadLetterStore<'T> =
       GetByIdAsync: Guid -> Task<Result<DeadLetterEntry<'T> option, string>>
       RemoveAsync: Guid -> Task<Result<unit, string>>
       GetStatsAsync: unit -> Task<Result<DeadLetterStats, string>>
-      // Replay entries using user-provided processor. Returns number of successes.
       ReplayAsync: (DeadLetterEntry<'T> -> Task<Result<unit, string>>) -> ReplayOptions -> Task<Result<int, string>> }
+
+type private DlqMsg<'T> =
+    | Add of DeadLetterEntry<'T> * AsyncReplyChannel<Result<unit, string>>
+    | GetAll of AsyncReplyChannel<Result<DeadLetterEntry<'T> list, string>>
+    | GetById of Guid * AsyncReplyChannel<Result<DeadLetterEntry<'T> option, string>>
+    | Remove of Guid * AsyncReplyChannel<Result<unit, string>>
+    | GetStats of AsyncReplyChannel<Result<DeadLetterStats, string>>
 
 // -------------------- Implementation --------------------
 
-/// In-memory dead-letter queue: bounded by maxEntries. Evicts oldest entries when full.
-let createInMemoryDeadLetterQueue<'T> maxEntries (logger: ILogger option) =
-    let logger = logger
-    let entries = ConcurrentDictionary<Guid, DeadLetterEntry<'T>>()
-    // keeps insertion order of keys; can contain keys already removed (we lazily skip those)
-    let orderQueue = ConcurrentQueue<Guid>()
+/// In-memory dead-letter queue backed by a single MailboxProcessor (eliminates ConcurrentDictionary/Queue TOCTOU races).
+let createInMemoryDeadLetterQueue<'T> maxEntries (logger: ILogger option) : DeadLetterStore<'T> =
+    let capacity = max 1 maxEntries
 
-    let ensureCapacity () =
-        while entries.Count > maxEntries do
-            match orderQueue.TryDequeue() with
-            | true, id -> entries.TryRemove(id) |> ignore
-            | false, _ -> ()
+    let rec trimToCapacity
+        (entries: Map<Guid, DeadLetterEntry<'T>>)
+        (orderQueue: ImmutableQueue<Guid>)
+        : Map<Guid, DeadLetterEntry<'T>> * ImmutableQueue<Guid> =
+        if entries.Count <= capacity || orderQueue.IsEmpty then
+            entries, orderQueue
+        else
+            let oldest = orderQueue.Peek()
+            let rest = orderQueue.Dequeue()
+            trimToCapacity (Map.remove oldest entries) rest
 
-    // Add or update entry (thread-safe). Evict oldest if at capacity.
-    let addAsync (entry: DeadLetterEntry<'T>) =
+    let agent =
+        MailboxProcessor<DlqMsg<'T>>.Start(fun inbox ->
+            let rec loop (entries: Map<Guid, DeadLetterEntry<'T>>) (orderQueue: ImmutableQueue<Guid>) =
+                async {
+                    let! msg = inbox.Receive()
+
+                    match msg with
+                    | Add(entry, reply) ->
+                        try
+                            let updatedEntries, updatedQueue =
+                                match Map.tryFind entry.Id entries with
+                                | Some existing ->
+                                    let next =
+                                        { existing with
+                                            RetryCount = existing.RetryCount + 1
+                                            LastAttempt = Some DateTimeOffset.UtcNow
+                                            FailureReason = entry.FailureReason
+                                            ProcessingStage = entry.ProcessingStage
+                                            Metadata = entry.Metadata }
+
+                                    Map.add entry.Id next entries, orderQueue
+                                | None ->
+                                    Map.add entry.Id entry entries, orderQueue.Enqueue(entry.Id)
+
+                            let trimmedEntries, trimmedQueue = trimToCapacity updatedEntries updatedQueue
+                            logger |> Option.iter(fun l -> l.LogDebug("InMemoryDeadLetterQueue: added/updated entry {Key}", entry.Key))
+                            reply.Reply(Ok())
+                            return! loop trimmedEntries trimmedQueue
+                        with ex ->
+                            logger |> Option.iter(fun l -> l.LogError(ex, "DeadLetter(inmem): add failed"))
+                            reply.Reply(Error ex.Message)
+                            return! loop entries orderQueue
+
+                    | GetAll reply ->
+                        let list =
+                            entries
+                            |> Map.values
+                            |> Seq.toList
+                            |> List.sortBy(fun e -> e.FailureTimestamp)
+
+                        reply.Reply(Ok list)
+                        return! loop entries orderQueue
+
+                    | GetById(eventId, reply) ->
+                        reply.Reply(Ok(Map.tryFind eventId entries))
+                        return! loop entries orderQueue
+
+                    | Remove(eventId, reply) ->
+                        let updated = Map.remove eventId entries
+                        if updated.Count < entries.Count then
+                            logger |> Option.iter(fun l -> l.LogDebug("InMemoryDeadLetterQueue: removed entry {Key}", eventId))
+                        reply.Reply(Ok())
+                        return! loop updated orderQueue
+
+                    | GetStats reply ->
+                        let snapshot = entries |> Map.values |> Seq.toList
+                        let total = snapshot.Length
+
+                        let byReason =
+                            snapshot
+                            |> Seq.groupBy(fun e -> e.FailureReason)
+                            |> Seq.map(fun (k, g) -> k, Seq.length g)
+                            |> Map.ofSeq
+
+                        let byStage =
+                            snapshot
+                            |> Seq.groupBy(fun e -> e.ProcessingStage)
+                            |> Seq.map(fun (k, g) -> k, Seq.length g)
+                            |> Map.ofSeq
+
+                        let oldest =
+                            if snapshot.IsEmpty then None
+                            else Some((snapshot |> Seq.minBy(fun e -> e.FailureTimestamp)).FailureTimestamp)
+
+                        let newest =
+                            if snapshot.IsEmpty then None
+                            else Some((snapshot |> Seq.maxBy(fun e -> e.FailureTimestamp)).FailureTimestamp)
+
+                        reply.Reply(
+                            Ok
+                                { TotalEntries = total
+                                  EntriesByReason = byReason
+                                  EntriesByStage = byStage
+                                  OldestEntry = oldest
+                                  NewestEntry = newest }
+                        )
+
+                        return! loop entries orderQueue
+                }
+
+            loop Map.empty ImmutableQueue<Guid>.Empty)
+
+    let addAsync entry = agent.PostAndAsyncReply(fun ch -> Add(entry, ch)) |> Async.StartAsTask
+    let getAllAsync () = agent.PostAndAsyncReply GetAll |> Async.StartAsTask
+    let getByEventIdAsync eventId = agent.PostAndAsyncReply(fun ch -> GetById(eventId, ch)) |> Async.StartAsTask
+    let removeAsync eventId = agent.PostAndAsyncReply(fun ch -> Remove(eventId, ch)) |> Async.StartAsTask
+    let getStatsAsync () = agent.PostAndAsyncReply GetStats |> Async.StartAsTask
+
+    let rec attemptReplay
+        (processFunction: DeadLetterEntry<'T> -> Task<Result<unit, string>>)
+        (entry: DeadLetterEntry<'T>)
+        (maxRetries: int)
+        (removeOnSuccess: bool)
+        (removeOnMaxRetries: bool)
+        (attempt: int)
+        (ct: CancellationToken)
+        : Task<bool> =
         task {
-            try
-                // use AddOrUpdate with explicit lambdas (wrapped in parentheses to avoid indentation issues)
-                let _ =
-                    entries.AddOrUpdate(
-                        entry.Id,
-                        (fun _key ->
-                            // add factory: enqueue order and return the new entry
-                            orderQueue.Enqueue(entry.Id)
-                            entry),
-                        (fun _key existing ->
-                            // update factory: increment retry count & update metadata
-                            { existing with
-                                RetryCount = existing.RetryCount + 1
-                                LastAttempt = Some DateTimeOffset.UtcNow
-                                FailureReason = entry.FailureReason
-                                ProcessingStage = entry.ProcessingStage
-                                Metadata = entry.Metadata })
-                    )
-
-                // Ensure capacity by evicting oldest keys from orderQueue until size <= maxEntries
-                let mutable loop = true
-
-                while loop && entries.Count > maxEntries do
-                    match orderQueue.TryDequeue() with
-                    | true, key ->
-                        // TryRemove returns (bool, value). We ignore the removed value.
-                        let _ = entries.TryRemove(key)
-                        // continue loop until entries.Count <= maxEntries
-                        loop <- (entries.Count > maxEntries)
-                    | false, _ ->
-                        // no more items to dequeue
-                        loop <- false
-
-                logger
-                |> Option.iter(fun l -> l.LogDebug("InMemoryDeadLetterQueue: added/updated entry {Key}", entry.Key))
-
-                return Ok()
-            with ex ->
-                logger |> Option.iter(fun l -> l.LogError(ex, "DeadLetter(inmem): add failed"))
-
-                return Error ex.Message
-        }
-
-    let getAllAsync () =
-        task {
-            try
-                // snapshot and sort by FailureTimestamp ascending
-                let list = entries.Values |> Seq.toList |> List.sortBy(fun e -> e.FailureTimestamp)
-
-                return Ok list
-            with ex ->
-                logger |> Option.iter(fun l -> l.LogError(ex, "DeadLetter(inmem): GetAll failed"))
-
-                return Error ex.Message
-        }
-
-    let getByEventIdAsync (eventId: Guid) =
-        task {
-            try
-                match entries.TryGetValue(eventId) with
-                | true, e -> return Ok(Some e)
-                | false, _ -> return Ok None
-            with ex ->
-                logger |> Option.iter(fun l -> l.LogError(ex, "DeadLetter(inmem): GetById failed"))
-
-                return Error ex.Message
-        }
-
-    let removeAsync (eventId: Guid) =
-        task {
-            try
-                let removed, _ = entries.TryRemove(eventId)
-
-                if removed then
-                    logger |> Option.iter(fun l -> l.LogDebug("InMemoryDeadLetterQueue: removed entry {Key}", eventId))
-
-                return Ok()
-            with ex ->
-                logger |> Option.iter(fun l -> l.LogError(ex, "DeadLetter(inmem): Remove failed"))
-
-                return Error ex.Message
-        }
-
-    let getStatsAsync () =
-        task {
-            try
-                let snapshot = entries.Values |> Seq.toList
-                let total = snapshot.Length
-
-                let byReason =
-                    snapshot
-                    |> Seq.groupBy(fun e -> e.FailureReason)
-                    |> Seq.map(fun (k, g) -> k, Seq.length g)
-                    |> Map.ofSeq
-
-                let byStage =
-                    snapshot
-                    |> Seq.groupBy(fun e -> e.ProcessingStage)
-                    |> Seq.map(fun (k, g) -> k, Seq.length g)
-                    |> Map.ofSeq
-
-                let oldest =
-                    if snapshot.IsEmpty then
-                        None
+            if ct.IsCancellationRequested || attempt > maxRetries then
+                if attempt > maxRetries && removeOnMaxRetries then
+                    let! _ = removeAsync entry.Id
+                    return false
+                else
+                    return false
+            else
+                match! processFunction entry with
+                | Ok() ->
+                    if removeOnSuccess then
+                        let! _ = removeAsync entry.Id
+                        return true
                     else
-                        snapshot |> Seq.minBy(fun e -> e.FailureTimestamp) |> (fun e -> Some e.FailureTimestamp)
-
-                let newest =
-                    if snapshot.IsEmpty then
-                        None
-                    else
-                        snapshot |> Seq.maxBy(fun e -> e.FailureTimestamp) |> (fun e -> Some e.FailureTimestamp)
-
-                return
-                    Ok(
-                        { TotalEntries = total
-                          EntriesByReason = byReason
-                          EntriesByStage = byStage
-                          OldestEntry = oldest
-                          NewestEntry = newest }
-
-                    )
-            with ex ->
-                logger |> Option.iter(fun l -> l.LogError(ex, "DeadLetter(inmem): GetStats failed"))
-
-                return Error ex.Message
+                        return true
+                | Error _ ->
+                    return! attemptReplay processFunction entry maxRetries removeOnSuccess removeOnMaxRetries (attempt + 1) ct
         }
 
-    let replayAsync (processFunction, replyOptions) =
+    let replayAsync (processFunction, replayOptions) =
         task {
             try
-                let maxConcurrency = defaultArg replyOptions.MaxConcurrency Environment.ProcessorCount
+                let maxConcurrency = max 1 (defaultArg replayOptions.MaxConcurrency Environment.ProcessorCount)
+                let maxRetries = defaultArg replayOptions.MaxRetries Int32.MaxValue
+                let removeOnSuccess = defaultArg replayOptions.RemoveOnSuccess true
+                let removeOnMaxRetries = defaultArg replayOptions.RemoveOnMaxRetries false
+                let ct = defaultArg replayOptions.CancellationToken CancellationToken.None
 
-                let maxRetries = defaultArg replyOptions.MaxRetries Int32.MaxValue
-                let removeOnSuccess = defaultArg replyOptions.RemoveOnSuccess true
-                let removeOnMaxRetries = defaultArg replyOptions.RemoveOnMaxRetries false
-                let ct = defaultArg replyOptions.CancellationToken CancellationToken.None
+                match! getAllAsync() with
+                | Error e -> return Error e
+                | Ok snapshot ->
+                    use sem = new SemaphoreSlim(maxConcurrency)
 
-                // snapshot entries to avoid modifying the collection while iterating
-                let snapshot = entries.Values |> Seq.toList
-                let successes = ref 0
-                use sem = new Threading.SemaphoreSlim(maxConcurrency)
+                    let tasks =
+                        snapshot
+                        |> List.map(fun entry ->
+                            task {
+                                do! sem.WaitAsync(ct)
 
-                let tasks =
-                    snapshot
-                    |> Seq.map(fun entry ->
-                        task {
-                            do! sem.WaitAsync(ct)
+                                try
+                                    return! attemptReplay processFunction entry maxRetries removeOnSuccess removeOnMaxRetries 1 ct
+                                finally
+                                    sem.Release() |> ignore
+                            })
 
-                            try
-                                let mutable attempt = 1
-                                let mutable ok = false
-
-                                while not ok && attempt <= maxRetries && not ct.IsCancellationRequested do
-                                    match! processFunction entry with
-                                    | Ok() ->
-                                        ok <- true
-
-                                        if removeOnSuccess then
-                                            entries.TryRemove(entry.Id) |> ignore
-
-                                        Interlocked.Increment(successes) |> ignore
-                                    | Error _ -> attempt <- attempt + 1
-
-                                if not ok && removeOnMaxRetries then
-                                    entries.TryRemove(entry.Id) |> ignore
-                            finally
-                                sem.Release() |> ignore
-                        }
-                        :> Task)
-                    |> Seq.toArray
-
-                do! Task.WhenAll(tasks)
-                return Ok(successes.Value)
+                    let! outcomes = Task.WhenAll tasks
+                    return Ok(outcomes |> Array.filter id |> Array.length)
             with ex ->
                 logger |> Option.iter(fun l -> l.LogError(ex, "DeadLetter(inmem): Replay failed"))
-
                 return Error ex.Message
         }
 
@@ -258,7 +242,6 @@ let createInMemoryDeadLetterQueue<'T> maxEntries (logger: ILogger option) =
       ReplayAsync = fun processFn opts -> replayAsync(processFn, opts) }
 
 module DeadLetterHelpers =
-    /// Create a basic entry (Key must be unique per event)
     let createEntry<'T>
         (event: 'T)
         (key: string)
@@ -298,26 +281,3 @@ module DeadLetterHelpers =
         (retryCount: int)
         =
         createEntry event key error processingStage originalSource retryCount None
-
-// -------------------- Usage Example (small) --------------------
-(*
-open System.Net.Http
-
-let example () =
-    let logger: ILogger option = None
-    let q = DeadLetterQueueFactory.CreateInMemory<HttpResponseMessage>(500, ?logger = logger)
-
-    // add an entry
-    let entry = DeadLetterHelpers.createEntry (null: HttpResponseMessage) "evt-1" "timeout" "publish" "origin" 0 None
-    q.AddAsync(entry).Wait()
-
-    // obtain stats
-    let stats = q.GetStatsAsync().Result
-    printfn "Total entries: %d" stats.TotalEntries
-
-    // replay with a fake processor
-    let processor (resp: HttpResponseMessage) : Task<Result<unit,string>> =
-        Task.FromResult(Ok ())
-    let replayed = q.ReplayAsync(processor, maxConcurrency = 4, maxRetries = 3, removeOnMaxRetries = true).Result
-    printfn "Replayed %d entries" replayed
-*)

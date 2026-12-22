@@ -32,7 +32,7 @@ type PictureVersion =
     { VersionNumber: PictureVersionId
       DemandReferences: DemandId list
       SupplyReferences: SupplyId list
-      InventoryReferences: InventoryIdentity list
+      InventoryReferences: InventoryId list
       PublicationTime: Timestamp option
       LifecycleState: PictureVersionLifecycleState }
 

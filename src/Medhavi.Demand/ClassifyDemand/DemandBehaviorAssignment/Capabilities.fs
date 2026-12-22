@@ -27,14 +27,15 @@ let private liftValidation validationResult =
 let create
     (repo: Repository<DemandBehaviorAssignment, DemandBehaviorAssignmentId, DemandBehaviorEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (policy: ClassificationPolicy)
-    (overridePolicy: ClassificationOverridePolicy)
+    (getPolicy: unit -> Task<ClassificationPolicy>)
+    (getOverridePolicy: unit -> Task<ClassificationOverridePolicy>)
     (deps: EnvelopeStoreDependencies<DemandBehaviorEvent>)
     : AggregateApi =
 
     let classify (req: ClassifyDemandBehaviorReq) : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
         taskResult {
             let! cmd = liftValidation(ACL.toClassifyCmd req)
+            let! policy = protect(getPolicy ())
 
             let pipeline =
                 CommandPipeline.create
@@ -51,6 +52,7 @@ let create
         : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
         taskResult {
             let! cmd = liftValidation(ACL.toOverrideCmd req)
+            let! overridePolicy = protect(getOverridePolicy ())
 
             let pipeline =
                 CommandPipeline.create

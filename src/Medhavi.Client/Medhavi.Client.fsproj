@@ -37,6 +37,7 @@
     <Compile Include="DomainServices.fs" />
     <Compile Include="ActionExecution.fs" />
     <Compile Include="ApplicationContext.fs" />
+    <Compile Include="Components\ActionParameterSchemas.fs" />
 
     <Compile Include="Components\ProjectionCompiler.fs" />
     <Compile Include="Components\RadzenOutlets.fs" />
@@ -173,6 +174,7 @@
     
     <!-- UI & Shell -->
     <Compile Include="Components\SettingsDialog.fs" />
+    <Compile Include="Components\DemandPoliciesDialog.fs" />
     <Compile Include="Components\ComponentCatalog.fs" />
     <Compile Include="Components\ViewCatalog.fs" />
     <Compile Include="Shells\Utility.fs" />

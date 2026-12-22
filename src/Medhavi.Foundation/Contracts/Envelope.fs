@@ -215,7 +215,12 @@ module Envelope =
                 |> (fun m ->
                     match ctx.MessageId with
                     | Some mid -> Map.add "messageId" mid m
-                    | None -> m) }
+                    | None -> m)
+                |> (fun m ->
+                    if List.isEmpty ctx.CausalDecisionIds then
+                        m
+                    else
+                        Map.add "causalDecisionIds" (System.Text.Json.JsonSerializer.Serialize(ctx.CausalDecisionIds)) m) }
 
     let withDecisionTrace (codec: Codec<DecisionTrace>) (trace: DecisionTrace) (env: Envelope) =
         codec.Encode trace

@@ -55,8 +55,8 @@ let classificationRules: Rule<ClassificationRuleInput> list =
 /// Mandatory justification rule for manual planner overrides (PO-D-038)
 let overrideJustificationRule: Rule<OverrideRuleInput> =
     Rule.create
-        "BR-D-308-OVR"
-        "Manual classification overrides require non-empty business justification and registered planner"
+        ArsIdentifiers.Policies.classificationOverridePolicy.Id
+        ArsIdentifiers.Policies.classificationOverridePolicy.Explanation
         (fun input ->
             if input.Policy.RequireJustification then
                 not (System.String.IsNullOrWhiteSpace input.Justification)

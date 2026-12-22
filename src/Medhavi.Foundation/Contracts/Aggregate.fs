@@ -7,10 +7,16 @@ open Medhavi.Foundation.Failure
 /// Versioned aggregate for optimistic concurrency
 type VersionedAggregate<'Aggregate> = { Aggregate: 'Aggregate; Version: int }
 
+type AggregateEvent<'A> =
+    | Created of 'A
+    | Updated of 'A
+
 type Decision<'State, 'Event> =
-    { NewState: 'State
-      Events: 'Event list
-      Trace: DecisionTrace option }
+    {
+        NewState: 'State
+        Events: 'Event list
+        Trace: DecisionTrace option
+    }
 
 /// Shared decide/evolve function signatures for event-sourced aggregates.
 type Decide<'State, 'Command, 'Event> = 'Command -> 'State option -> Result<Decision<'State, 'Event>, DomainError>
@@ -20,15 +26,19 @@ type Evolve<'State, 'Event> = 'State option -> 'Event -> 'State option
 type CommandValidator<'Command> = 'Command -> Validation<'Command, DomainError>
 
 type NotificationPublisher =
-    { Publish: obj -> unit // type‑safe overloads will be added per type
-      PublishAsync: obj -> Task<unit> }
+    {
+        Publish: obj -> unit // type‑safe overloads will be added per type
+        PublishAsync: obj -> Task<unit>
+    }
 
 module NotificationPublisher =
     let publish<'T> (pub: NotificationPublisher) (notification: 'T) = pub.Publish(box notification)
 
     let nullPublisher =
-        { Publish = fun _ -> ()
-          PublishAsync = fun _ -> task { () } }
+        {
+            Publish = fun _ -> ()
+            PublishAsync = fun _ -> task { () }
+        }
 
 module Decision =
     /// Replays a sequence of events on top of an initial state.
@@ -37,11 +47,13 @@ module Decision =
     let buildDecision<'State, 'Event> (evolve: Evolve<'State, 'Event>) stateOpt events traceOpt =
         let newState = events |> List.fold evolve stateOpt
 
-        { NewState =
-            newState
-            |> Option.defaultWith(fun () -> failwith $"{newState.GetType()} state must exist after applying events")
-          Events = events
-          Trace = traceOpt }
+        {
+            NewState =
+                newState
+                |> Option.defaultWith(fun () -> failwith $"{newState.GetType()} state must exist after applying events")
+            Events = events
+            Trace = traceOpt
+        }
 
     /// Executes a command against an aggregate's historical events.
     let handleCommandFromHistory
@@ -88,17 +100,21 @@ module Decision =
         let evidence = evaluations |> List.collect(fun r -> r.Evidence)
 
         let trace: DecisionTrace =
-            { DecisionId = decisionId
-              CausalDecisionIds = causalDecisionIds @ [ decisionId ]
-              CapabilityId = capabilityId
-              Outcome = outcomeStr
-              RulesEvaluated = evaluations
-              PolicyId = policyId
-              PolicyVersion = policyVersion
-              SemanticObjectIds = semanticObjectIds
-              Rationale =
-                { Summary = summary
-                  Evidence = evidence
-                  Alternatives = [] } }
+            {
+                DecisionId = decisionId
+                CausalDecisionIds = causalDecisionIds @ [ decisionId ]
+                CapabilityId = capabilityId
+                Outcome = outcomeStr
+                RulesEvaluated = evaluations
+                PolicyId = policyId
+                PolicyVersion = policyVersion
+                SemanticObjectIds = semanticObjectIds
+                Rationale =
+                    {
+                        Summary = summary
+                        Evidence = evidence
+                        Alternatives = []
+                    }
+            }
 
         buildDecision evolve stateOpt events (Some trace)

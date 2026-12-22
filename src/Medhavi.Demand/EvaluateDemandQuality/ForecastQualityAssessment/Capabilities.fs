@@ -27,13 +27,14 @@ let private liftValidation validationResult =
 let create
     (repo: Repository<ForecastQualityAssessment, ForecastQualityAssessmentId, ForecastQualityEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (policy: ForecastMeasurementPolicy)
+    (getPolicy: unit -> Task<ForecastMeasurementPolicy>)
     (deps: EnvelopeStoreDependencies<ForecastQualityEvent>)
     : AggregateApi =
 
     let evaluate (req: EvaluateForecastQualityReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
         taskResult {
             let! cmd = liftValidation(ACL.toEvaluateCmd req)
+            let! policy = protect(getPolicy ())
 
             let pipeline =
                 CommandPipeline.create
@@ -48,6 +49,7 @@ let create
     let publish (req: PublishForecastQualityAssessmentReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
         taskResult {
             let! cmd = liftValidation(ACL.toPublishCmd req)
+            let! policy = protect(getPolicy ())
 
             let pipeline =
                 CommandPipeline.create

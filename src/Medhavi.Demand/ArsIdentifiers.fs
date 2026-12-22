@@ -58,6 +58,9 @@ module Capabilities =
             "CA-D-011"
             "Assesses the demand impact of planned commercial interventions and publishes deterministic impact assessments for consumption by the forecast capability"
 
+    let manageEnterpriseDemand =
+        ofCapability "CA-D-012" "Records and governs the enterprise fact ledger of historical demand signals"
+
 module Responsibilities =
     let receiveDemandObservation = ofResponsibility "CR-D-001" "Establishes a Demand Observation with full provenance"
 
@@ -126,9 +129,7 @@ module Responsibilities =
             "Derives and records immutable enterprise learnings from multi-period historical evidence"
 
     let assessDemandInterventionImpact =
-        ofResponsibility
-            "CR-D-018"
-            "Produces a deterministic impact assessment for a planned commercial intervention"
+        ofResponsibility "CR-D-018" "Produces a deterministic impact assessment for a planned commercial intervention"
 
     let publishDemandInterventionImpact =
         ofResponsibility
@@ -197,11 +198,6 @@ module Decisions =
             "DE-D-013"
             "Selects the champion forecasting model for a forecast cycle based on statistical accuracy and governance criteria"
 
-    let approveDemandExplanation =
-        ofDecision
-            "DE-D-014"
-            "Evaluates demand explanation graph completeness and governs immutable persistence per PO-D-047"
-
     let approveDemandLearning =
         ofDecision
             "DE-D-015"
@@ -211,6 +207,10 @@ module Decisions =
         ofDecision
             "DE-D-014"
             "Determines whether a Demand Intervention Impact meets confidence and completeness criteria for authoritative publication per PO-D-050"
+
+    let evaluateDemandRecording = ofDecision "DE-D-016" "Determines whether a demand fact can be recorded"
+    let evaluateDemandSatisfaction = ofDecision "DE-D-017" "Determines whether a demand fact can be satisfied"
+    let evaluateDemandCancellation = ofDecision "DE-D-018" "Determines whether a demand fact can be cancelled"
 
 module Rules =
     let demandSignalTimeliness = ofRule "BR-D-200" "Demand signal latency must not exceed the governed maximum"
@@ -339,35 +339,33 @@ module Rules =
             "Forecasting method is selected per governed matrix based on series classification and sparsity"
 
     let forecastabilityMinimumData =
-        ofRule "BR-D-201" "Series must meet minimum historical data point threshold to be statistically forecastable"
+        ofRule "BR-D-206" "Series must meet minimum historical data point threshold to be statistically forecastable"
 
     let overrideAuthorizationThresholds =
         ofRule
-            "BR-D-202"
-            "Planner overrides must not exceed maximum percentage deviation without elevated authorization"
+            "BR-D-209"
+            "Planner overrides must not exceed maximum percentage deviation without Demand Manager authorization"
 
-    let overrideReasonCodeMandatory =
-        ofRule "BR-D-203" "All planner overrides must carry a non-empty business justification and valid reason code"
-
-    let horizonCoverageValidation =
-        ofRule "BR-D-204" "Forecast publication must cover all planning periods in the defined horizon"
-
-    let unforecastableSeriesHandling =
-        ofRule "BR-D-205" "Unforecastable series must receive a designated fallback forecast per PO-D-019"
+    let overrideReasonCodeMandatory = ofRule "BR-D-208" "Every override must contain a non-empty business justification"
 
     let publicationCompletenessGovernance =
-        ofRule "BR-D-206" "Forecast publication completeness score must meet minimum threshold defined in PO-D-020"
+        ofRule "BR-D-207" "Completeness threshold must be met for forecast publication"
 
     let authorisedForecastingStrategy =
         ofRule "BR-D-401" "Champion model selection must conform to PO-D-017 model governance criteria"
 
-    let interventionImpactNonNegativity =
-        ofRule "BR-D-414" "Assessed Demand Lift must be non-negative"
+    let interventionImpactNonNegativity = ofRule "BR-D-414" "Assessed Demand Lift must be non-negative"
 
     let interventionReferenceValidity =
         ofRule
             "BR-D-415"
             "The Intervention Reference in a Demand Intervention Impact must point to an active Scenario Adjustment"
+
+    let demandMustNotExist = ofRule "BR-D-019" "A demand fact with the same identity must not already exist"
+    let demandMustBeActiveForSatisfaction = ofRule "BR-D-020" "Only Active demand can transition to Satisfied"
+    let demandMustBeActiveForCancellation = ofRule "BR-D-021" "Only Active demand can transition to Cancelled"
+    let demandMustExistForSatisfaction = ofRule "BR-D-022" "Demand must exist before satisfaction"
+    let demandMustExistForCancellation = ofRule "BR-D-023" "Demand must exist before cancellation"
 
 module Policies =
     let demandDataAcceptance =
@@ -518,6 +516,14 @@ module SemanticObjects =
             "SE-D-018"
             "The enterprise-recognised assessment of how a planned commercial intervention affects demand for a specific item-location"
 
+    let demandObject = ofSemanticObject "SE-C-013" "The enterprise fact representing a single confirmed demand event"
+
+module ExternalSemanticObjects =
+    let coreException =
+        ofSemanticObject
+            "SE-C-019"
+            "Authoritative enterprise Exception aggregate owned by Core Exception Management (CA-C-020)"
+
 module EnterpriseEvents =
     let demandObservationReceived =
         ofEnterpriseEvent "EV-D-001" "Fired when a new Demand Observation is established in Received state"
@@ -576,3 +582,85 @@ module EnterpriseEvents =
 
     let demandInterventionImpactPublished =
         ofEnterpriseEvent "EV-D-023" "Fired when an authoritative Demand Intervention Impact is published"
+
+    let demandRecorded =
+        ofEnterpriseEvent "EV-D-031" "Fired when a new demand fact is recorded in the enterprise ledger"
+
+    let demandSatisfied = ofEnterpriseEvent "EV-D-032" "Fired when a demand fact transitions to Satisfied"
+    let demandCancelled = ofEnterpriseEvent "EV-D-033" "Fired when a demand fact transitions to Cancelled"
+
+module BusinessNotifications =
+    let demandUnderstandingPublished =
+        ofBusinessNotification "BN-D-001" "Published when a Demand Understanding version is published (EV-D-004)"
+
+    let demandObservationQuarantined =
+        ofBusinessNotification "BN-D-002" "Published when a Demand Observation is quarantined (EV-D-002)"
+
+    let demandObservationRejected =
+        ofBusinessNotification "BN-D-003" "Published when a Demand Observation is rejected (EV-D-002)"
+
+    let demandObservationReceived =
+        ofBusinessNotification "BN-D-005" "Published when a Demand Observation is received (EV-D-001)"
+
+    let demandObservationAccepted =
+        ofBusinessNotification "BN-D-006" "Published when a Demand Observation is accepted (EV-D-002)"
+
+    let forecastGenerationEstablished =
+        ofBusinessNotification
+            "BN-D-010"
+            "Published when a Forecast Publication generation context is established (EV-D-010)"
+
+    let forecastPublished =
+        ofBusinessNotification
+            "BN-D-011"
+            "Published when a Forecast Publication is released as authoritative (EV-D-013)"
+
+    let forecastOverrideApplied =
+        ofBusinessNotification
+            "BN-D-012"
+            "Published when an authorized planner forecast override is recorded (EV-D-012)"
+
+    let forecastPublicationSuppressed =
+        ofBusinessNotification "BN-D-014" "Published when forecast publication is suppressed per governance (EV-D-013)"
+
+    let demandBehaviorChanged =
+        ofBusinessNotification "BN-D-015" "Published when demand behavior state transitions (EV-D-015)"
+
+    let criticalDemandBehaviorRequiresAction =
+        ofBusinessNotification "BN-D-016" "Published when critical demand behavior requires action (EV-D-016)"
+
+    let planningClassificationChanged =
+        ofBusinessNotification "BN-D-017" "Published when an entity planning classification changes (EV-D-017)"
+
+    let demandBehaviorClassificationChanged =
+        ofBusinessNotification "BN-D-019" "Published when demand behavior classification changes (EV-D-019)"
+
+    let planningPriorityChanged =
+        ofBusinessNotification "BN-D-020" "Published when planning priority changes (EV-D-020)"
+
+    let forecastQualityAssessmentPublished =
+        ofBusinessNotification "BN-D-021" "Published when a Forecast Quality Assessment is published (EV-D-021)"
+
+    let demandExceptionDetectionEvidence =
+        ofBusinessNotification "BN-D-022" "Published when demand exception detection evidence exists (EV-D-022)"
+
+    let demandExceptionResolutionEvidence =
+        ofBusinessNotification "BN-D-023" "Published when demand exception resolution evidence exists (EV-D-022)"
+
+    let demandExplanationEstablished =
+        ofBusinessNotification "BN-D-024" "Published when an immutable Demand Explanation is established (EV-D-024)"
+
+    let demandLearningEstablished =
+        ofBusinessNotification "BN-D-025" "Published when an immutable Demand Learning is established (EV-D-025)"
+
+    let demandInterventionImpactPublished =
+        ofBusinessNotification "BN-D-026" "Published when a Demand Intervention Impact is published (EV-D-023)"
+
+module ExternalNotifications =
+    let enterprisePicturePublished =
+        ofBusinessNotification "BN-C-001" "Consumed when Core publishes an Enterprise Picture version"
+
+    let scenarioAdjustmentPublished =
+        ofBusinessNotification
+            "SE-C-039"
+            "Consumed when a Scenario Adjustment is released or updated for demand intervention modeling"

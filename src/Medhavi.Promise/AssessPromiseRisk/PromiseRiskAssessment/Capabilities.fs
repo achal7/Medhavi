@@ -14,9 +14,6 @@ open Medhavi.Promise
 open Model
 open Policies
 
-type CommitmentEntity = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitment
-type CommitmentEvent = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent
-
 type PromiseRiskAggregateApi =
     { Assess: AssessCommitmentRiskReq -> Task<Result<PromiseRiskAssessment, ApplicationError>>
       Escalate: EscalateRiskBreachReq -> Task<Result<PromiseRiskAssessment, ApplicationError>> }
@@ -27,7 +24,6 @@ let create
     (policy: PromiseRiskAssessmentPolicy)
     (deps: AggregateStages.EnvelopeStoreDependencies<PromiseRiskEvent>)
     (ports: PromisePorts)
-    (commitmentRepo: Repository<CommitmentEntity, OrderCommitmentId, CommitmentEvent>)
     (defaultScopeId: PlanningScopeId)
     : PromiseRiskAggregateApi =
 
@@ -36,16 +32,13 @@ let create
             let! cmd: AssessCommitmentRiskCmd = liftValidation (ACL.toAssessCmd req)
 
             let! itemExists = protect (ports.ItemExists cmd.Item)
-            let! (commitmentOpt: CommitmentEntity option) =
-                commitmentRepo.Get cmd.CommitmentId
-                |> TaskResult.ofTask
-                |> TaskResult.mapError (fun e -> Infrastructure(Database(sprintf "%A" e)))
+            let! (commitmentOpt: CommitmentSummaryFact option) = protect (ports.GetCommitmentSummary cmd.CommitmentId)
 
             let! disruptionSignals = protect (ports.GetActiveDisruptionSignals defaultScopeId)
 
             let committedDeliveryDate =
                 commitmentOpt
-                |> Option.map (fun c -> c.LatestRevision.CommittedDeliveryDate)
+                |> Option.map (fun c -> c.CommittedDeliveryDate)
                 |> Option.defaultValue cmd.AssessmentTime
 
             let decideFn = Behaviors.assess policy commitmentOpt.IsSome itemExists committedDeliveryDate disruptionSignals

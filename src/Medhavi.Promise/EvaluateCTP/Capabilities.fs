@@ -29,18 +29,19 @@ let create
             let! plantExists = protect (ports.LocationExists cmd.PlantLocation)
             let! custExists = protect (ports.CustomerExists cmd.CustomerId)
             let! bomComponents = protect (ports.GetBomComponentFacts cmd.Item)
-            let! itemCost = protect (ports.GetItemCostFact cmd.Item)
+            let! itemCostOpt = protect (ports.GetItemCostFact cmd.Item)
+            let! itemCost =
+                match itemCostOpt with
+                | Some cost -> TaskResult.return' cost
+                | None -> TaskResult.fail(ApplicationError.Domain(DomainError.notFound("ItemCost", ItemId.value cmd.Item)))
+
             let! lane = protect (ports.GetTransportationLaneFact cmd.PlantLocation cmd.DestinationLocation)
 
-            let! defaultResource = liftValidation (validatePhysicalResourceId "PLANT-MACH-01")
             let shiftEnd =
                 let fin = (Timestamp.value cmd.RequestedDeliveryDate).AddDays(30.0)
                 Timestamp.create fin |> Result.defaultWith (fun _ -> cmd.RequestedDeliveryDate)
 
-            let! capacitySlots = protect (ports.GetCapacitySlotFacts defaultResource cmd.RequestedDeliveryDate shiftEnd)
-
-            let standardCogs = itemCost |> Option.map (fun c -> c.StandardCogs) |> Option.defaultValue 0.0m
-            let listPrice = itemCost |> Option.map (fun c -> c.ListPrice) |> Option.defaultValue 0.0m
+            let! capacitySlots = protect (ports.GetCapacitySlotFacts cmd.ResourceId cmd.RequestedDeliveryDate shiftEnd)
 
             let assessmentResult =
                 Behaviors.evaluateCTP
@@ -52,8 +53,8 @@ let create
                     bomComponents
                     capacitySlots
                     lane
-                    standardCogs
-                    listPrice
+                    itemCost.StandardCogs
+                    itemCost.ListPrice
                     cmd
 
             return! assessmentResult |> Result.mapError ApplicationError.fromDomainError |> TaskResult.ofResult

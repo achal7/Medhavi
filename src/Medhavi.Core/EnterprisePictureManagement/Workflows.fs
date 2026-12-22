@@ -19,7 +19,7 @@ type CompositionDependencies =
       GetCurrentTime: unit -> Timestamp
       GetActiveDemandReferences: PlanningScopeId -> Task<DemandId list>
       GetAvailableSupplyReferences: PlanningScopeId -> Task<SupplyId list>
-      GetCurrentInventoryReferences: PlanningScopeId -> Task<InventoryIdentity list> }
+      GetCurrentInventoryReferences: PlanningScopeId -> Task<InventoryId list> }
 
 module PictureComposition =
     /// One scheduled composition cycle (FS-C-001). Pure orchestration; no business reasoning here.
@@ -33,7 +33,7 @@ module PictureComposition =
                 { PlanningScopeId = PlanningScopeId.value deps.PlanningScopeId
                   DemandReferences = demandRefs |> List.map DemandId.value
                   SupplyReferences = supplyRefs |> List.map SupplyId.value
-                  InventoryReferences = inventoryRefs |> List.map InventoryIdentity.toString
+                  InventoryReferences = inventoryRefs |> List.map InventoryId.toString
                   CompositionTime = System.DateTimeOffset.UtcNow }
 
             let! result = deps.EnterprisePictureApi.Compose req
@@ -72,4 +72,108 @@ module PicturePublication =
                     ct
 
             return subscription
+        }
+
+/// Governed notification node: publishes BN-C-001 strictly after EV-C-002 (PictureVersionPublished) exists.
+module PictureNotification =
+    type NotificationDependencies =
+        { Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
+          DispatchEnvelope: Envelope -> Task<unit>
+          LoadPicture: PlanningScopeId -> Task<Result<Medhavi.SemanticModel.EnterprisePicture option, Medhavi.Foundation.Contracts.RepositoryError>>
+          EventCodec: Medhavi.Common.Codec<Model.EnterprisePictureEvent> }
+
+    let create (deps: NotificationDependencies) (ct: CancellationToken) : Task<IDisposable> =
+        task {
+            let handlePublished (envelope: Envelope) : Task<unit> =
+                task {
+                    match deps.EventCodec.Decode envelope.DataJson with
+                    | Ok (Model.PictureVersionPublished(scopeId, versionId, pubTime)) ->
+                        let publishedNum = PictureVersionId.value versionId
+
+                        let! picRes = deps.LoadPicture scopeId
+
+                        let supersededOpt, materialSummary, demandRefs, supplyRefs, invRefs =
+                            match picRes with
+                            | Ok (Some pic) ->
+                                let currentVerOpt =
+                                    pic.Versions
+                                    |> List.tryFind (fun v -> v.VersionNumber = versionId)
+
+                                let priorVerOpt =
+                                    pic.Versions
+                                    |> List.filter (fun v ->
+                                        v.LifecycleState = Medhavi.SemanticModel.PictureVersionLifecycleState.Superseded
+                                        && PictureVersionId.value v.VersionNumber < publishedNum)
+                                    |> List.sortByDescending (fun v -> PictureVersionId.value v.VersionNumber)
+                                    |> List.tryHead
+
+                                let supNum = priorVerOpt |> Option.map (fun v -> PictureVersionId.value v.VersionNumber)
+
+                                let summary: MaterialChangeSummary =
+                                    match currentVerOpt, priorVerOpt with
+                                    | Some cur, Some prev ->
+                                        { DemandChanged = cur.DemandReferences <> prev.DemandReferences
+                                          SupplyChanged = cur.SupplyReferences <> prev.SupplyReferences
+                                          InventoryChanged = cur.InventoryReferences <> prev.InventoryReferences
+                                          ChangeDetails = Map.empty }
+                                    | Some cur, None ->
+                                        { DemandChanged = not cur.DemandReferences.IsEmpty
+                                          SupplyChanged = not cur.SupplyReferences.IsEmpty
+                                          InventoryChanged = not cur.InventoryReferences.IsEmpty
+                                          ChangeDetails = Map.empty }
+                                    | None, _ ->
+                                        { DemandChanged = true
+                                          SupplyChanged = true
+                                          InventoryChanged = true
+                                          ChangeDetails = Map.empty }
+
+                                let dRefs, sRefs, iRefs =
+                                    match currentVerOpt with
+                                    | Some cur -> cur.DemandReferences, cur.SupplyReferences, cur.InventoryReferences
+                                    | None -> [], [], []
+
+                                supNum, summary, dRefs, sRefs, iRefs
+                            | _ ->
+                                let fallbackSup = if publishedNum > 1 then Some (publishedNum - 1) else None
+                                fallbackSup,
+                                { DemandChanged = true
+                                  SupplyChanged = true
+                                  InventoryChanged = true
+                                  ChangeDetails = Map.empty },
+                                [], [], []
+
+                        let notif: EnterprisePicturePublishedNotification =
+                            { PlanningScopeId = scopeId
+                              Version = publishedNum
+                              SupersededVersion = supersededOpt
+                              PublicationTime = pubTime
+                              MaterialChangeSummary = materialSummary
+                              PeriodicRefreshFlag = false
+                              DemandReferences = demandRefs
+                              SupplyReferences = supplyRefs
+                              InventoryReferences = invRefs }
+
+                        match Medhavi.Foundation.Codec.json.Encode notif with
+                        | Ok json ->
+                            let env =
+                                Envelope.Create(
+                                    BusinessNotifications.enterprisePicturePublished.Id,
+                                    "C",
+                                    SemanticObjects.enterprisePicture.Id,
+                                    PlanningScopeId.value scopeId,
+                                    int64 publishedNum,
+                                    Capabilities.enterprisePictureManagement.Id,
+                                    json
+                                )
+
+                            do! deps.DispatchEnvelope env
+                        | Error _ -> ()
+                    | _ -> ()
+                }
+
+            return!
+                deps.Subscribe
+                    (EnvelopeFilter.EventTypes [ EnterpriseEvents.pictureVersionPublished.Id ])
+                    handlePublished
+                    ct
         }

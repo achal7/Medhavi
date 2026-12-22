@@ -29,8 +29,8 @@ let create
         taskResult {
             let! cmd: UpdateInventoryPositionCmd = liftValidation (ACL.toUpdateCmd req)
 
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
+            do! requireEntityExistsOfTask ports.ItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExistsOfTask ports.LocationExists cmd.Location "Location" LocationId.value
 
             let! invFacts:ItemLocationInventoryFacts = protect (ports.GetItemLocationInventory cmd.Item cmd.Location)
             let! demandFacts: DemandStatisticsFact = protect (ports.GetDemandStatistics cmd.Item cmd.Location)

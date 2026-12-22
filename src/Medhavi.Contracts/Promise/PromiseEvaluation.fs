@@ -64,6 +64,7 @@ type EvaluateCTPOptionsReq =
       Item: string
       DestinationLocation: string
       PlantLocation: string
+      ResourceId: string
       RequestedQuantity: decimal
       RequestedDeliveryDate: DateTimeOffset }
 

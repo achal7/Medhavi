@@ -2,11 +2,11 @@
 module Medhavi.Core.ExceptionManagement.Projections
 
 open Medhavi.SemanticModel
-open Medhavi.Contracts.Core
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Core.ExceptionManagement.Model
 
 /// Builds the read-model DTO. Severity is sourced from events (not aggregate state).
-let mapToDto (aggregate: CoreException) (severity: VocabularyEntryId option) : Exception.ExceptionDto =
+let mapToDto (aggregate: CoreException) (severity: VocabularyEntryId option) : ExceptionDto =
     { ExceptionId = ExceptionId.value aggregate.ExceptionIdentifier
       ConstraintReference = aggregate.ConstraintReference
       Classification = VocabularyEntryId.value aggregate.Classification
@@ -20,7 +20,7 @@ let mapToDto (aggregate: CoreException) (severity: VocabularyEntryId option) : E
       LifecycleState = aggregate.LifecycleState.ToString() }
 
 /// Projection state carries severity alongside the DTO (severity lives in the read-model).
-type State = Map<ExceptionId, Exception.ExceptionDto>
+type State = Map<ExceptionId, ExceptionDto>
 let initial: State = Map.empty
 
 let apply (state: State) (event: ExceptionEvent) : State =

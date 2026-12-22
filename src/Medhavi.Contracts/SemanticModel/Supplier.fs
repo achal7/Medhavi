@@ -1,9 +1,8 @@
 // =============================================================================
-// Medhavi.Contracts.Core.Supplier
 // Traceability: SE‑C‑004 Supplier contracts
 // Contains: DTO, Commands, Notifications, API gateway record, Queries alias
 // =============================================================================
-namespace Medhavi.Contracts.Core
+namespace Medhavi.Contracts.SemanticModel
 
 open System.Threading.Tasks
 open Medhavi.Contracts

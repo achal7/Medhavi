@@ -28,13 +28,33 @@ let create
             let! destExists = protect (ports.LocationExists cmd.DestinationLocation)
             let! custExists = protect (ports.CustomerExists cmd.CustomerId)
             let! inventoryFacts = protect (ports.GetNetworkInventoryFacts cmd.Item)
-            let! itemCost = protect (ports.GetItemCostFact cmd.Item)
+            let! itemCostOpt = protect (ports.GetItemCostFact cmd.Item)
+            let! itemCost =
+                match itemCostOpt with
+                | Some cost -> TaskResult.return' cost
+                | None -> TaskResult.fail(ApplicationError.Domain(DomainError.notFound("ItemCost", ItemId.value cmd.Item)))
 
-            let standardCogs = itemCost |> Option.map (fun c -> c.StandardCogs) |> Option.defaultValue 0.0m
-            let listPrice = itemCost |> Option.map (fun c -> c.ListPrice) |> Option.defaultValue 0.0m
+            let distinctOrigins = inventoryFacts |> List.map (fun f -> f.Location) |> List.distinct
+            let! laneEntries =
+                distinctOrigins
+                |> List.map (fun origin ->
+                    task {
+                        let! laneOpt = ports.GetTransportationLaneFact origin cmd.DestinationLocation
+                        return origin, laneOpt
+                    })
+                |> Task.WhenAll
+                |> protect
+
+            let laneByOrigin =
+                laneEntries
+                |> Array.choose (fun (origin, laneOpt) -> laneOpt |> Option.map (fun l -> origin, l))
+                |> Map.ofArray
 
             let laneFinder origin dest =
-                ports.GetTransportationLaneFact origin dest |> Async.AwaitTask |> Async.RunSynchronously
+                if dest = cmd.DestinationLocation then
+                    Map.tryFind origin laneByOrigin
+                else
+                    None
 
             let assessmentResult =
                 Behaviors.evaluateATP
@@ -44,8 +64,8 @@ let create
                     custExists
                     inventoryFacts
                     laneFinder
-                    standardCogs
-                    listPrice
+                    itemCost.StandardCogs
+                    itemCost.ListPrice
                     cmd
 
             return! assessmentResult |> Result.mapError ApplicationError.fromDomainError |> TaskResult.ofResult

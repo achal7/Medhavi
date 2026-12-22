@@ -43,18 +43,6 @@ module EnterprisePictureActions =
             IsPrimary = false
         }
 
-    let freezeBaseline: ActionDescriptor =
-        {
-            Id = ActionDefId.literal "picture.freezeBaseline"
-            DisplayName = "Freeze Baseline (Publish Version)"
-            Icon = "lock"
-            Scope = SingleEntityScope
-            ExecutionMode =
-                RequiresConfirmation "Publish this picture version as the authoritative frozen enterprise baseline?"
-            RequiredRoles = [ "Planner"; "LeadPlanner" ]
-            IsPrimary = true
-        }
-
     let publish: ActionDescriptor =
         {
             Id = ActionDefId.literal "picture.publish"
@@ -67,23 +55,10 @@ module EnterprisePictureActions =
             IsPrimary = false
         }
 
-    let compose: ActionDescriptor =
-        {
-            Id = ActionDefId.literal "picture.compose"
-            DisplayName = "Compose Draft Version"
-            Icon = "add_circle"
-            Scope = GlobalScope
-            ExecutionMode = RequiresConfirmation "Compose a new Draft Enterprise Picture for the current planning scope?"
-            RequiredRoles = [ "Planner"; "LeadPlanner" ]
-            IsPrimary = false
-        }
-
-    let all: ActionDescriptor list = [ refreshPicture; freezeBaseline; publish; compose ]
+    let all: ActionDescriptor list = [ refreshPicture; publish ]
 
 let refreshPicture = EnterprisePictureActions.refreshPicture
-let freezeBaseline = EnterprisePictureActions.freezeBaseline
 let publish = EnterprisePictureActions.publish
-let compose = EnterprisePictureActions.compose
 let allActions = EnterprisePictureActions.all
 
 let schemaId = SchemaDefId.literal "core-enterprise-picture-grid-schema"
@@ -162,7 +137,7 @@ let schema: SchemaDefinition =
                 {
                     ColumnId = "DemandCount"
                     PropertyName = Some "DemandCount"
-                    Title = "Demands Pegged"
+                    Title = "Demands"
                     DefaultOrder = 3
                     DefaultWidthInPixels = Some 130
                     DefaultVisible = true
@@ -182,7 +157,7 @@ let schema: SchemaDefinition =
                 {
                     ColumnId = "SupplyCount"
                     PropertyName = Some "SupplyCount"
-                    Title = "Supplies Pegged"
+                    Title = "Supplies"
                     DefaultOrder = 4
                     DefaultWidthInPixels = Some 130
                     DefaultVisible = true
@@ -202,7 +177,7 @@ let schema: SchemaDefinition =
                 {
                     ColumnId = "InventoryCount"
                     PropertyName = Some "InventoryCount"
-                    Title = "Inventory Items"
+                    Title = "Inventories"
                     DefaultOrder = 5
                     DefaultWidthInPixels = Some 130
                     DefaultVisible = true
@@ -300,22 +275,28 @@ let adapter: ProjectionAdapter<EnterprisePictureVersionRow> =
         invalidOp $"EnterprisePictureGrid compilation failed: {msg}"
 
 let componentDefinition: ComponentDefinition =
-    { Id = definitionId
-      DisplayName = "Enterprise Picture Workbench"
-      Icon = "photo_library"
-      Category = ComponentCategory.DataDisplay
-      RequiredSchemaCapabilities = [ "Tabular" ]
-      DefaultGridSpan = GridSpan.literal 12 6
-      DefaultSchemaId = Some schemaId
-      DefaultStoreId = Some storeId
-      IsResizable = true
-      IsDraggable = true
-      SelectionMode = SingleSelection }
+    {
+        Id = definitionId
+        DisplayName = "Enterprise Picture Workbench"
+        Icon = "photo_library"
+        Category = ComponentCategory.DataDisplay
+        RequiredSchemaCapabilities = [ "Tabular" ]
+        DefaultGridSpan = GridSpan.literal 12 6
+        DefaultSchemaId = Some schemaId
+        DefaultStoreId = Some storeId
+        IsResizable = true
+        IsDraggable = true
+        SelectionMode = SingleSelection
+    }
 
 let runtime: ComponentRuntime =
-    { Render = UniversalEnterpriseGrid.render }
+    {
+        Render = UniversalEnterpriseGrid.render
+    }
 
 let registration: ComponentRegistration =
-    { Definition = componentDefinition
-      Schema = schema
-      Runtime = runtime }
+    {
+        Definition = componentDefinition
+        Schema = schema
+        Runtime = runtime
+    }

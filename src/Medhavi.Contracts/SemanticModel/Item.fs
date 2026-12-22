@@ -1,4 +1,4 @@
-namespace Medhavi.Contracts.Core
+namespace Medhavi.Contracts.SemanticModel
 
 open System.Threading.Tasks
 open Medhavi.Contracts

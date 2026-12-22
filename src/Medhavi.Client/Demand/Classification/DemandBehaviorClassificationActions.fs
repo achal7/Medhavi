@@ -8,127 +8,146 @@ open Medhavi.Client.ViewComposition.Component
 open Medhavi.Client.ActionExecution
 open Medhavi.Client
 
-let private resolveAssignment (ctx: ActionExecutionContext) : Task<DemandBehaviorAssignmentDto option> =
+let private resolveAssignment (ctx: ActionExecutionContext) : Task<Result<DemandBehaviorAssignmentDto option, string>> =
     task {
         match ActionHandler.trySingleTarget ctx with
         | Some key ->
-            let! dtoOpt = ctx.Domain.Demand.ClassifyDemand.Queries.GetById key
-            return dtoOpt
-        | None -> return None
+            match! ctx.Domain.Demand.ClassifyDemand.Queries.GetById key with
+            | Ok dtoOpt -> return Ok dtoOpt
+            | Error err -> return Error err.Message
+        | None -> return Ok None
     }
 
 let classifyBehavior: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Demand.ClassifyDemand.Commands
-            let! existingOpt = resolveAssignment ctx
+            match! resolveAssignment ctx with
+            | Error msg -> return Error msg
+            | Ok existingOpt ->
 
-            let itemId, locId, dimension =
+            let targetOpt =
                 match existingOpt with
-                | Some dto -> dto.ItemId, dto.LocationId, dto.Dimension
+                | Some dto -> Some(dto.ItemId, dto.LocationId, dto.Dimension)
                 | None ->
-                    let item, loc =
-                        match ActionHandler.trySingleTarget ctx with
-                        | Some key when key.Contains("@") ->
-                            let parts = key.Split('@')
-                            parts.[0], parts.[1]
-                        | Some key when key.Contains("#") ->
-                            let parts = key.Split('#')
-                            parts.[0], parts.[1]
-                        | Some key -> key, "LOC-CENTRAL-WH"
-                        | None -> "SKU-DRIVE-500GB", "LOC-CENTRAL-WH"
-
                     let dim =
                         match ctx.Payload with
                         | CustomParameters p ->
                             match Map.tryFind "Dimension" p with
-                            | Some(StringValue d) -> d
-                            | _ -> "Volume"
-                        | _ -> "Volume"
+                            | Some(StringValue d) when not(String.IsNullOrWhiteSpace d) -> d
+                            | _ -> "StatisticalPattern"
+                        | _ -> "StatisticalPattern"
 
-                    item, loc, dim
+                    match ActionHandler.trySingleTarget ctx with
+                    | Some key when key.Contains("@") ->
+                        let parts = key.Split('@')
+                        Some(parts.[0], parts.[1], dim)
+                    | Some key when key.Contains("#") ->
+                        let parts = key.Split('#')
+                        Some(parts.[0], parts.[1], dim)
+                    | _ -> None
 
-            let req: ClassifyDemandBehaviorReq =
-                {
-                    ItemId = itemId
-                    LocationId = locId
-                    Dimension = dimension
-                    DemandQuantities = [ 120.0m; 135.0m; 110.0m; 140.0m; 125.0m; 130.0m ]
-                }
+            match targetOpt with
+            | None -> return Error "Select an Item-Location demand behavior row to classify."
+            | Some(itemId, locId, dimension) ->
+                let! allObs = ctx.Domain.Demand.UnderstandDemand.Observation.Queries.GetAll()
 
-            match! api.ClassifyBehavior req with
-            | Ok dto ->
-                return
-                    Ok(
-                        ActionExecutionOutcome.Completed(
-                            $"Demand behavior classified for {dto.ItemId} @ {dto.LocationId}: Pattern is '{dto.CurrentClassification}' ({dto.ClassificationConfidence} confidence).",
-                            [ DemandBehaviorClassificationGrid.storeId ]
-                        )
-                    )
-            | Error err -> return Error err.Message
+                let acceptedQuantities =
+                    allObs
+                    |> List.filter(fun o ->
+                        o.LifecycleState = "Accepted"
+                        && o.Item.Equals(itemId, StringComparison.OrdinalIgnoreCase)
+                        && o.Location.Equals(locId, StringComparison.OrdinalIgnoreCase))
+                    |> List.sortBy(fun o -> o.BusinessTime)
+                    |> List.map(fun o -> o.Quantity)
+
+                if List.isEmpty acceptedQuantities then
+                    return Error $"No Accepted Demand Observations found for {itemId} @ {locId} to classify behavior."
+                else
+                    let req: ClassifyDemandBehaviorReq =
+                        {
+                            ItemId = itemId
+                            LocationId = locId
+                            Dimension = dimension
+                            DemandQuantities = acceptedQuantities
+                        }
+
+                    match! api.ClassifyBehavior req with
+                    | Ok dto ->
+                        return
+                            Ok(
+                                ActionExecutionOutcome.Completed(
+                                    $"Demand behavior classified for {dto.ItemId} @ {dto.LocationId}: Pattern is '{dto.CurrentClassification}' ({dto.ClassificationConfidence} confidence).",
+                                    [ DemandBehaviorClassificationGrid.storeId ]
+                                )
+                            )
+                    | Error err -> return Error err.Message
         }
 
 let overrideBehavior: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Demand.ClassifyDemand.Commands
-            let! existingOpt = resolveAssignment ctx
+            match! resolveAssignment ctx with
+            | Error msg -> return Error msg
+            | Ok existingOpt ->
 
-            let itemId, locId, dimension =
+            let targetOpt =
                 match existingOpt with
-                | Some dto -> dto.ItemId, dto.LocationId, dto.Dimension
+                | Some dto -> Some(dto.ItemId, dto.LocationId, dto.Dimension)
                 | None ->
-                    let item, loc =
-                        match ActionHandler.trySingleTarget ctx with
-                        | Some key when key.Contains("@") ->
-                            let parts = key.Split('@')
-                            parts.[0], parts.[1]
-                        | Some key when key.Contains("#") ->
-                            let parts = key.Split('#')
-                            parts.[0], parts.[1]
-                        | Some key -> key, "LOC-CENTRAL-WH"
-                        | None -> "SKU-DRIVE-500GB", "LOC-CENTRAL-WH"
+                    match ActionHandler.trySingleTarget ctx with
+                    | Some key when key.Contains("@") ->
+                        let parts = key.Split('@')
+                        Some(parts.[0], parts.[1], "StatisticalPattern")
+                    | Some key when key.Contains("#") ->
+                        let parts = key.Split('#')
+                        Some(parts.[0], parts.[1], "StatisticalPattern")
+                    | _ -> None
 
-                    item, loc, "Volume"
-
-            let newClass =
+            let newClassOpt =
                 match ctx.Payload with
                 | CustomParameters p ->
                     match Map.tryFind "NewClassification" p with
-                    | Some(StringValue c) -> c
-                    | _ -> "Smooth"
-                | ReasonedAction(code, _) when not(String.IsNullOrWhiteSpace code) -> code
-                | _ -> "Smooth"
+                    | Some(StringValue c) when not(String.IsNullOrWhiteSpace c) -> Some(c.Trim())
+                    | _ -> None
+                | ReasonedAction(code, _) when not(String.IsNullOrWhiteSpace code) -> Some(code.Trim())
+                | _ -> None
 
-            let justification =
+            let justOpt =
                 match ctx.Payload with
                 | CustomParameters p ->
                     match Map.tryFind "Justification" p with
-                    | Some(StringValue j) -> j
-                    | _ -> "Contractual baseload smoothing override"
-                | ReasonedAction(_, Some comment) -> comment
-                | _ -> "Contractual baseload smoothing override"
+                    | Some(StringValue j) when not(String.IsNullOrWhiteSpace j) -> Some(j.Trim())
+                    | _ -> None
+                | ReasonedAction(_, Some comment) when not(String.IsNullOrWhiteSpace comment) -> Some(comment.Trim())
+                | _ -> None
 
-            let req: OverrideDemandBehaviorReq =
-                {
-                    ItemId = itemId
-                    LocationId = locId
-                    Dimension = dimension
-                    NewClassification = newClass
-                    Justification = justification
-                    PlannerId = "Planner-Live"
-                }
+            match targetOpt, newClassOpt, justOpt with
+            | None, _, _ -> return Error "Select an Item-Location demand behavior row to override."
+            | _, None, _ -> return Error "NewClassification is required to override demand behavior."
+            | _, _, None -> return Error "Justification is required to override demand behavior."
+            | Some(itemId, locId, dimension), Some newClass, Some justification ->
+                let req: OverrideDemandBehaviorReq =
+                    {
+                        ItemId = itemId
+                        LocationId = locId
+                        Dimension = dimension
+                        NewClassification = newClass
+                        Justification = justification
+                        PlannerId = "Planner-UI"
+                    }
 
-            match! api.OverrideBehavior req with
-            | Ok dto ->
-                return
-                    Ok(
-                        ActionExecutionOutcome.Completed(
-                            $"Demand behavior pattern for {dto.ItemId} @ {dto.LocationId} overridden to '{dto.CurrentClassification}'.",
-                            [ DemandBehaviorClassificationGrid.storeId ]
+                match! api.OverrideBehavior req with
+                | Ok dto ->
+                    return
+                        Ok(
+                            ActionExecutionOutcome.Completed(
+                                $"Demand behavior pattern for {dto.ItemId} @ {dto.LocationId} overridden to '{dto.CurrentClassification}'.",
+                                [ DemandBehaviorClassificationGrid.storeId ]
+                            )
                         )
-                    )
-            | Error err -> return Error err.Message
+                | Error err -> return Error err.Message
         }
 
 let all: (ActionDefId * ActionHandler) list =

@@ -86,6 +86,9 @@ let apply (state: State) (event: ForecastPublicationEvent) : State =
         | ForecastProjectionProduced p -> p
         | ForecastOverrideRecorded(p, _) -> p
         | ForecastPublicationPublished(p, _, _) -> p
+        | ForecastPublicationApprovalRequested(p, _) -> p
+        | ForecastPublicationSuppressed(p, _) -> p
+        | ForecastPublicationSuperseded(p, _) -> p
 
     let dto = mapToDto pub
     state |> Map.add pub.PublicationId dto

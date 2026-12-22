@@ -17,9 +17,6 @@ open Medhavi.Promise.ResolveExceptions.PromiseExceptionAssessment.Policies
 open Medhavi.Promise.ResolveExceptions.Workflows
 open Capabilities
 
-type CommitmentEntity = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitment
-type CommitmentEvent = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent
-
 /// Public context exposing commands, queries, and lifecycle management for Resolve Exceptions
 type ResolveExceptionsContext =
     { Commands: ResolveExceptionsApis
@@ -33,7 +30,7 @@ let create
     (exceptionQueryService: CreateQueryService<PromiseExceptionEvent, PromiseExceptionAssessmentDto, PromiseExceptionId>)
     (exceptionPolicy: DisruptionMitigationPolicy)
     (publishKnowledge: KnowledgeRepresentation)
-    (commitmentRepo: Repository<CommitmentEntity, OrderCommitmentId, CommitmentEvent>)
+    (ports: PromisePorts)
     (defaultScopeId: PlanningScopeId)
     : TaskResult<ResolveExceptionsContext, ApplicationError> =
     taskResult {
@@ -61,7 +58,7 @@ let create
                 publishKnowledge
                 exceptionPolicy
                 exceptionDeps
-                commitmentRepo
+                ports
 
         // 3. Instantiate Parent Capability API
         let apis = Capabilities.create exceptionAggApi

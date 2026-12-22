@@ -11,6 +11,7 @@
     <Project Path="src/Medhavi.Supply/Medhavi.Supply.fsproj" />
     <Project Path="src/Medhavi.Promise/Medhavi.Promise.fsproj" />
     <Project Path="src/Medhavi.Client/Medhavi.Client.fsproj" />
+    <Project Path="src/Medhavi.MasterData/Medhavi.MasterData.fsproj" />
     <Project Path="src/Medhavi.Nexus/Medhavi.Nexus.fsproj" />
   </Folder>
 </Solution>

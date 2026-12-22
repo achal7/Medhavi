@@ -87,6 +87,7 @@ let initiateCycle: Decide<ForecastPublication, InitiateForecastCycleCmd, Forecas
 /// AB-D-006: Select Champion Forecasting Model
 let selectChampionModel
     (governancePolicy: ForecastModelGovernancePolicy)
+    (modelParamsPolicy: ForecastModelParametersPolicy)
     : Decide<ForecastPublication, SelectChampionModelCmd, ForecastPublicationEvent> =
     fun (cmd: SelectChampionModelCmd) (state: ForecastPublication option) ->
         result {
@@ -94,13 +95,36 @@ let selectChampionModel
             | None ->
                 return!
                     Error(DomainError.notFound("ForecastPublication", ForecastPublicationId.value cmd.PublicationId))
+            | Some current when current.CurrentState = Published || current.CurrentState = Superseded ->
+                return!
+                    Error(
+                        DomainError.conflict(
+                            "BR-D-108: Published or Superseded Forecast Publication cannot modify champion model",
+                            ArsIdentifiers.Capabilities.forecastDemand.Id
+                        )
+                    )
             | Some current ->
                 let activeVersion = current.Versions |> List.head
 
+                let (wapeOpt, periodsOpt) =
+                    match cmd.WapeImprovementPercentage, cmd.EvaluationPeriodsCount with
+                    | Some w, Some p -> (Some w, Some p)
+                    | _ ->
+                        match
+                            evaluateChallengerHoldout
+                                activeVersion.ChampionModelId
+                                cmd.ChampionModelId
+                                cmd.HistoricalSeries
+                                governancePolicy.MinEvaluationPeriods
+                                modelParamsPolicy
+                        with
+                        | Some(w, p) -> (Some w, Some p)
+                        | None -> (cmd.WapeImprovementPercentage, cmd.EvaluationPeriodsCount)
+
                 let input: ChampionModelSelectionInput =
                     { CandidateModelId = cmd.ChampionModelId
-                      WapeImprovementPercentage = 3.5m // Assessed against benchmark challenger runs
-                      EvaluationPeriodsCount = 6
+                      WapeImprovementPercentage = wapeOpt
+                      EvaluationPeriodsCount = periodsOpt
                       Policy = governancePolicy }
 
                 let! decision =
@@ -138,6 +162,14 @@ let produceProjection
             | None ->
                 return!
                     Error(DomainError.notFound("ForecastPublication", ForecastPublicationId.value cmd.PublicationId))
+            | Some current when current.CurrentState = Published || current.CurrentState = Superseded ->
+                return!
+                    Error(
+                        DomainError.conflict(
+                            "BR-D-108: Published or Superseded Forecast Publication is immutable",
+                            ArsIdentifiers.Capabilities.forecastDemand.Id
+                        )
+                    )
             | Some current ->
                 let activeVersion = current.Versions |> List.head
                 let horizonSteps = max 1 cmd.Buckets.Length
@@ -192,21 +224,56 @@ let produceProjection
                                     else
                                         (0.0m, 0.0m, 0.0m)
 
+                                let statisticalMean = max 0.0m meanVal
+
+                                let matchingInterventions =
+                                    cmd.PublishedInterventions
+                                    |> List.filter(fun iv ->
+                                        iv.Item = firstPoint.Item
+                                        && iv.Location = firstPoint.Location
+                                        && iv.TemporalValidityStart <= bucket.End
+                                        && iv.TemporalValidityEnd >= bucket.Start)
+
+                                let totalLift =
+                                    matchingInterventions
+                                    |> List.sumBy(fun iv -> Quantity.value iv.AssessedDemandLift)
+                                    |> max 0.0m
+
+                                let finalMean = statisticalMean + totalLift
+                                let finalLower = max 0.0m lowerVal + totalLift
+                                let finalUpper = max 0.0m upperVal + totalLift
+
+                                let originalMeanOpt =
+                                    if totalLift > 0.0m then
+                                        Some(Quantity.create statisticalMean |> Result.defaultValue(Quantity.zero))
+                                    else
+                                        None
+
+                                let provenance =
+                                    if List.isEmpty matchingInterventions then
+                                        cmd.ChampionModelId
+                                    else
+                                        let refs =
+                                            matchingInterventions
+                                            |> List.map(fun iv -> DemandInterventionImpactId.value iv.ImpactId)
+                                            |> String.concat "+"
+                                        $"{cmd.ChampionModelId} + Intervention({refs})"
+
                                 let interval: PredictionInterval =
-                                    { Lower = Quantity.create lowerVal |> Result.defaultValue(Quantity.zero)
-                                      Upper = Quantity.create upperVal |> Result.defaultValue(Quantity.zero)
+                                    { Lower = Quantity.create finalLower |> Result.defaultValue(Quantity.zero)
+                                      Upper = Quantity.create finalUpper |> Result.defaultValue(Quantity.zero)
                                       ConfidenceLevel = modelParamsPolicy.PredictionIntervalConfidence }
 
                                 { LineId = sprintf "%s-B%d" seriesKey bucketIdx
                                   Item = firstPoint.Item
                                   Location = firstPoint.Location
                                   Bucket = bucket
-                                  Mean = Quantity.create meanVal |> Result.defaultValue(Quantity.zero)
+                                  Mean = Quantity.create finalMean |> Result.defaultValue(Quantity.zero)
                                   Interval = Some interval
                                   ConfidenceScore = if isForecastable then 0.85m else 0.40m
-                                  ModelProvenance = cmd.ChampionModelId
+                                  ModelProvenance = provenance
                                   IsOverride = false
-                                  OriginalMean = None
+                                  OriginalMean = originalMeanOpt
                                   UnforecastableFlag = not isForecastable
                                   UnforecastableReason =
                                     if not isForecastable then
@@ -268,6 +335,19 @@ let applyPlannerOverride
             | None ->
                 return!
                     Error(DomainError.notFound("ForecastPublication", ForecastPublicationId.value cmd.PublicationId))
+            | Some current when
+                current.CurrentState <> Generated
+                && current.CurrentState <> Overridden
+                && current.CurrentState <> Ready ->
+                return!
+                    Error(
+                        DomainError.conflict(
+                            sprintf
+                                "BR-D-108 / DE-D-005: Overrides apply only to populated Draft publications (current state: %A)"
+                                current.CurrentState,
+                            ArsIdentifiers.Capabilities.forecastDemand.Id
+                        )
+                    )
             | Some current ->
                 let activeVersion = current.Versions |> List.head
 
@@ -297,6 +377,7 @@ let applyPlannerOverride
                         { OriginalValue = originalQty
                           OverrideValue = newQty
                           Justification = cmd.Justification
+                          IsDemandManagerApproved = cmd.IsDemandManagerApproved
                           Policy = overridePolicy }
 
                     let! decision = Decisions.evaluateForecastOverride Rules.overrideEvaluationRules input
@@ -366,26 +447,34 @@ let publishPublication
             | None ->
                 return!
                     Error(DomainError.notFound("ForecastPublication", ForecastPublicationId.value cmd.PublicationId))
+            | Some current when current.CurrentState = Published || current.CurrentState = Superseded ->
+                return!
+                    Error(
+                        DomainError.conflict(
+                            sprintf
+                                "BR-D-108: ForecastPublication cannot be published from terminal state %A"
+                                current.CurrentState,
+                            ArsIdentifiers.Capabilities.forecastDemand.Id
+                        )
+                    )
             | Some current ->
                 let activeVersion = current.Versions |> List.head
+
+                let allSignedOff =
+                    activeVersion.Assumptions
+                    |> List.forall(fun a -> a.SignoffStatus = Approved)
 
                 let input: PublicationApprovalInput =
                     { CompletenessScore = activeVersion.CompletenessScore
                       ConfidenceIndex = activeVersion.ConfidenceIndex
                       LineCount = activeVersion.Lines.Length
+                      AllAssumptionsSignedOff = allSignedOff
                       Policy = governancePolicy }
 
                 let! decision = Decisions.evaluatePublicationApproval Rules.publicationApprovalRules input
 
-                if not decision.Outcome.IsApproved then
-                    return!
-                        Error(
-                            DomainError.conflict(
-                                decision.Outcome.Rationale,
-                                ArsIdentifiers.Capabilities.forecastDemand.Id
-                            )
-                        )
-                else
+                match decision.Outcome.SelectedAlternative with
+                | Decisions.PublishAutomatically ->
                     let updatedVersion =
                         { activeVersion with
                             GenerationStatus = Published
@@ -408,4 +497,87 @@ let publishPublication
                             (Some current)
                             events
                             decision.Outcome.Rationale
+
+                | Decisions.RequirePlannerApproval reason ->
+                    let updatedVersion =
+                        { activeVersion with
+                            GenerationStatus = Ready }
+
+                    let updatedPub =
+                        { current with
+                            Versions = updatedVersion :: current.Versions.Tail
+                            CurrentState = Ready }
+
+                    let events = [ ForecastPublicationApprovalRequested(updatedPub, reason) ]
+
+                    return
+                        buildTrace
+                            (Some governancePolicy.PolicyId)
+                            (Some governancePolicy.Version)
+                            ArsIdentifiers.Decisions.approveForecastPublication.Id
+                            decision
+                            (Some current)
+                            events
+                            decision.Outcome.Rationale
+
+                | Decisions.SuppressPublication reason ->
+                    let events = [ ForecastPublicationSuppressed(current, reason) ]
+
+                    return
+                        buildTrace
+                            (Some governancePolicy.PolicyId)
+                            (Some governancePolicy.Version)
+                            ArsIdentifiers.Decisions.approveForecastPublication.Id
+                            decision
+                            (Some current)
+                            events
+                            decision.Outcome.Rationale
+        }
+
+/// AB-D-009 / BR-D-107: Supersede an existing Published Forecast Publication when a newer version is released
+let supersedePublication: Decide<ForecastPublication, SupersedeForecastPublicationCmd, ForecastPublicationEvent> =
+    fun (cmd: SupersedeForecastPublicationCmd) (state: ForecastPublication option) ->
+        result {
+            match state with
+            | None ->
+                return!
+                    Error(DomainError.notFound("ForecastPublication", ForecastPublicationId.value cmd.PublicationId))
+            | Some current when current.CurrentState <> Published ->
+                return!
+                    Error(
+                        DomainError.conflict(
+                            sprintf "Only Published ForecastPublications can be superseded (state: %A)" current.CurrentState,
+                            ArsIdentifiers.Capabilities.forecastDemand.Id
+                        )
+                    )
+            | Some current ->
+                let activeVersion = current.Versions |> List.head
+
+                let updatedVersion =
+                    { activeVersion with
+                        GenerationStatus = Superseded }
+
+                let updatedPub =
+                    { current with
+                        Versions = updatedVersion :: current.Versions.Tail
+                        CurrentState = Superseded }
+
+                let events =
+                    [ ForecastPublicationSuperseded(updatedPub, cmd.SupersededByPublicationId) ]
+
+                let decision: DecisionOutcome<string> =
+                    { Outcome = "Superseded"
+                      Evaluations = [] }
+
+                return
+                    buildTrace
+                        None
+                        None
+                        ArsIdentifiers.Capabilities.forecastDemand.Id
+                        decision
+                        (Some current)
+                        events
+                        (sprintf
+                            "Superseded by ForecastPublication %s under BR-D-107"
+                            (ForecastPublicationId.value cmd.SupersededByPublicationId))
         }

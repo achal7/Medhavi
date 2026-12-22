@@ -1,7 +1,7 @@
 module Medhavi.Client.Core.Exceptions.ExceptionGrid
 
 open System
-open Medhavi.Contracts.Core.Exception
+open Medhavi.Contracts.SemanticModel
 open Medhavi.Client.ViewComposition.Identity
 open Medhavi.Client.ViewComposition.Geometry
 open Medhavi.Client.ViewComposition.Component

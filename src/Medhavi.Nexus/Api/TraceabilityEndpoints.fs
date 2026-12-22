@@ -6,6 +6,23 @@ open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Routing
 open Microsoft.Extensions.DependencyInjection
 open Medhavi.Contracts.Traceability
+open Medhavi.Nexus.Services.TraceabilityQueryAdapter
+
+let private tryParseIntParam (raw: string) (minVal: int) (defaultVal: int) (name: string) : Result<int, string> =
+    if String.IsNullOrWhiteSpace raw then
+        Ok defaultVal
+    else
+        match Int32.TryParse raw with
+        | true, v when v >= minVal -> Ok v
+        | _ -> Error $"Invalid query parameter '{name}': expected integer >= {minVal}, got '{raw}'."
+
+let private tryParseDateParam (raw: string) (name: string) : Result<DateTimeOffset option, string> =
+    if String.IsNullOrWhiteSpace raw then
+        Ok None
+    else
+        match DateTimeOffset.TryParse raw with
+        | true, dt -> Ok(Some dt)
+        | _ -> Error $"Invalid query parameter '{name}': expected ISO-8601 timestamp, got '{raw}'."
 
 let mapTraceabilityEndpoints (app: IEndpointRouteBuilder) : IEndpointRouteBuilder =
     app.MapGet(
@@ -17,49 +34,49 @@ let mapTraceabilityEndpoints (app: IEndpointRouteBuilder) : IEndpointRouteBuilde
                 if isNull(box queryService) then
                     return Results.StatusCode(503)
                 else
-                    let toNonEmptyOpt (s: string) = if String.IsNullOrWhiteSpace s then None else Some(s.Trim())
+                    let toNonEmptyOpt (s: string) =
+                        if String.IsNullOrWhiteSpace s then None else Some(s.Trim())
 
                     let search = toNonEmptyOpt(ctx.Request.Query["search"].ToString())
                     let corrId = toNonEmptyOpt(ctx.Request.Query["correlationId"].ToString())
                     let aggId = toNonEmptyOpt(ctx.Request.Query["aggregateId"].ToString())
                     let bc = toNonEmptyOpt(ctx.Request.Query["context"].ToString())
-                    let sev = toNonEmptyOpt(ctx.Request.Query["severity"].ToString())
+                    let sevOpt = toNonEmptyOpt(ctx.Request.Query["severity"].ToString())
 
-                    let limit =
-                        match Int32.TryParse(ctx.Request.Query["limit"].ToString()) with
-                        | true, l when l > 0 -> min 10000 l
-                        | _ -> 5000
+                    let sevRes =
+                        match sevOpt with
+                        | None -> Ok None
+                        | Some s -> parseSeverity s |> Result.map (fun _ -> Some s)
 
-                    let skip =
-                        match Int32.TryParse(ctx.Request.Query["skip"].ToString()) with
-                        | true, s when s >= 0 -> s
-                        | _ -> 0
+                    let limitRes = tryParseIntParam (ctx.Request.Query["limit"].ToString()) 1 5000 "limit"
+                    let skipRes = tryParseIntParam (ctx.Request.Query["skip"].ToString()) 0 0 "skip"
+                    let startRes = tryParseDateParam (ctx.Request.Query["startTime"].ToString()) "startTime"
+                    let endRes = tryParseDateParam (ctx.Request.Query["endTime"].ToString()) "endTime"
 
-                    let startTime =
-                        match DateTimeOffset.TryParse(ctx.Request.Query["startTime"].ToString()) with
-                        | true, st -> Some st
-                        | _ -> None
+                    match sevRes, limitRes, skipRes, startRes, endRes with
+                    | Ok validSev, Ok limit, Ok skip, Ok startTime, Ok endTime ->
+                        let query: TelemetryFilterQuery =
+                            { SearchTerm = search
+                              CorrelationId = corrId
+                              AggregateId = aggId
+                              BoundedContext = bc
+                              MinimumSeverity = validSev
+                              StartTime = startTime
+                              EndTime = endTime
+                              Limit = min 10000 limit
+                              Skip = skip }
 
-                    let endTime =
-                        match DateTimeOffset.TryParse(ctx.Request.Query["endTime"].ToString()) with
-                        | true, et -> Some et
-                        | _ -> None
+                        let! result = queryService.QueryTelemetry query
+                        return Results.Ok result
+                    | _ ->
+                        let errors =
+                            [ match sevRes with Error e -> yield e | Ok _ -> ()
+                              match limitRes with Error e -> yield e | Ok _ -> ()
+                              match skipRes with Error e -> yield e | Ok _ -> ()
+                              match startRes with Error e -> yield e | Ok _ -> ()
+                              match endRes with Error e -> yield e | Ok _ -> () ]
 
-                    let query: TelemetryFilterQuery =
-                        {
-                            SearchTerm = search
-                            CorrelationId = corrId
-                            AggregateId = aggId
-                            BoundedContext = bc
-                            MinimumSeverity = sev
-                            StartTime = startTime
-                            EndTime = endTime
-                            Limit = limit
-                            Skip = skip
-                        }
-
-                    let! result = queryService.QueryTelemetry query
-                    return Results.Ok result
+                        return Results.BadRequest {| errors = errors |}
             })
     )
     |> ignore
@@ -73,16 +90,12 @@ let mapTraceabilityEndpoints (app: IEndpointRouteBuilder) : IEndpointRouteBuilde
                 if isNull(box queryService) then
                     return Results.StatusCode(503)
                 else
-                    let! dossierOpt = queryService.GetTraceDossier correlationId
-
-                    match dossierOpt with
+                    match! queryService.GetTraceDossier correlationId with
                     | Some dossier -> return Results.Ok dossier
                     | None ->
                         return
                             Results.NotFound
-                                {|
-                                    message = $"No trace dossier found for CorrelationId: {correlationId}"
-                                |}
+                                {| message = $"No trace dossier found for CorrelationId: {correlationId}" |}
             })
     )
     |> ignore
@@ -96,16 +109,12 @@ let mapTraceabilityEndpoints (app: IEndpointRouteBuilder) : IEndpointRouteBuilde
                 if isNull(box queryService) then
                     return Results.StatusCode(503)
                 else
-                    let! dossierOpt = queryService.GetHighFidelityTraceDossier correlationId
-
-                    match dossierOpt with
+                    match! queryService.GetHighFidelityTraceDossier correlationId with
                     | Some dossier -> return Results.Ok dossier
                     | None ->
                         return
                             Results.NotFound
-                                {|
-                                    message = $"No high-fidelity trace dossier found for CorrelationId: {correlationId}"
-                                |}
+                                {| message = $"No high-fidelity trace dossier found for CorrelationId: {correlationId}" |}
             })
     )
     |> ignore

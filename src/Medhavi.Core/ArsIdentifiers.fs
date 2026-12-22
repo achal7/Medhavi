@@ -18,9 +18,6 @@ module Capabilities =
             "CA-C-021"
             "Governs the lifecycle of item succession relationships ensuring all planning capabilities operate from a single authoritative transition definition"
 
-    let manageEnterpriseDemand =
-        ofCapability "CA-C-022" "Records and governs the enterprise fact ledger of historical demand signals"
-
 module Responsibilities =
     let composeEnterprisePictureVersion =
         ofResponsibility
@@ -66,10 +63,6 @@ module Decisions =
         ofDecision
             "DE-C-005"
             "Validates that an item transition meets all recognition criteria before becoming authoritative"
-
-    let evaluateDemandRecording = ofDecision "DE-C-006" "Determines whether a demand fact can be recorded"
-    let evaluateDemandSatisfaction = ofDecision "DE-C-007" "Determines whether a demand fact can be satisfied"
-    let evaluateDemandCancellation = ofDecision "DE-C-008" "Determines whether a demand fact can be cancelled"
 
 module Rules =
     let compositionRequiresReferences =
@@ -123,12 +116,6 @@ module Rules =
     let retiredTransitionNotReferenced =
         ofRule "BR-C-018" "A Retired Item Transition cannot be referenced by new planning activities"
 
-    let demandMustNotExist = ofRule "BR-C-019" "A demand fact with the same identity must not already exist"
-    let demandMustBeActiveForSatisfaction = ofRule "BR-C-020" "Only Active demand can transition to Satisfied"
-    let demandMustBeActiveForCancellation = ofRule "BR-C-021" "Only Active demand can transition to Cancelled"
-    let demandMustExistForSatisfaction = ofRule "BR-C-022" "Demand must exist before satisfaction"
-    let demandMustExistForCancellation = ofRule "BR-C-023" "Demand must exist before cancellation"
-
 module Policies =
     let enterprisePicturePolicy =
         ofPolicy
@@ -153,7 +140,6 @@ module SemanticObjects =
             "The aggregate root representing the unified, point-in-time view of a Planning Scope"
 
     let exceptionObject = ofSemanticObject "SE-C-019" "The enterprise fact representing a detected constraint violation"
-    let demandObject = ofSemanticObject "SE-C-013" "The enterprise fact representing a single confirmed demand event"
 
 // Ratified Core Spec events: EV-C-001 .. EV-C-005
 module EnterpriseEvents =
@@ -176,15 +162,7 @@ module EnterpriseEvents =
 
     let itemTransitionRetired = ofEnterpriseEvent "EV-C-009" "Fired when an item transition is permanently retired"
 
-    let demandRecorded =
-        ofEnterpriseEvent "EV-C-010" "Fired when a new demand fact is recorded in the enterprise ledger"
-
-    let demandSatisfied = ofEnterpriseEvent "EV-C-011" "Fired when a demand fact transitions to Satisfied"
-    let demandCancelled = ofEnterpriseEvent "EV-C-012" "Fired when a demand fact transitions to Cancelled"
-
 module BusinessNotifications =
-    open Medhavi.Contracts
-
     let enterprisePicturePublished =
         ofBusinessNotification
             "BN-C-001"
@@ -195,15 +173,16 @@ module BusinessNotifications =
 
     let enterpriseExceptionResolved =
         ofBusinessNotification "BN-C-003" "Published when an enterprise exception is resolved"
-    // Cross-domain evidence consumed by Core
+
+    // Cross-domain evidence consumed by Core (literal ARS IDs — zero Medhavi.Contracts dependency inside ArsIdentifiers)
     let demandExceptionEvidence =
-        ofBusinessNotification CrossDomainEvents.demandExceptionEvidence "Demand-side exception detection evidence"
+        ofBusinessNotification "BN-D-022" "Demand-side exception detection evidence"
 
     let supplyExceptionEvidence =
-        ofBusinessNotification CrossDomainEvents.supplyExceptionEvidence "Supply-side exception detection evidence"
+        ofBusinessNotification "BN-S-101" "Supply-side exception detection evidence"
 
     let inventoryExceptionEvidence =
-        ofBusinessNotification CrossDomainEvents.inventoryExceptionEvidence "Inventory exception detection evidence"
+        ofBusinessNotification "BN-I-022" "Inventory exception detection evidence"
 
     let itemTransitionRecognizedNotification =
         ofBusinessNotification

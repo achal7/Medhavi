@@ -11,20 +11,30 @@
     <Compile Include="CrossDomainEvents.fs" />
     <Compile Include="Client.fs" />
     <Compile Include="Traceability.fs" />
-    
-    <Compile Include="Core\UnitOfMeasure.fs" />
-    <Compile Include="Core\Item.fs" />
-    <Compile Include="Core\Location.fs" />
-    <Compile Include="Core\Customer.fs" />
-    <Compile Include="Core\Supplier.fs" />
-    <Compile Include="Core\PlanningScope.fs" />
-    <Compile Include="Core\Calendar.fs" />
-    <Compile Include="Core\PlanningPeriod.fs" />
-    <Compile Include="Core\EnterprisePicture.fs" />
-    <Compile Include="Core\Demand.fs" />
-    <Compile Include="Core\Exception.fs" />
-    <Compile Include="Core\ItemTransition.fs" />
 
+    <Compile Include="SemanticModel\UnitOfMeasure.fs" />
+    <Compile Include="SemanticModel\Item.fs" />
+    <Compile Include="SemanticModel\Location.fs" />
+    <Compile Include="SemanticModel\Customer.fs" />
+    <Compile Include="SemanticModel\Supplier.fs" />
+    <Compile Include="SemanticModel\PlanningScope.fs" />
+    <Compile Include="SemanticModel\Calendar.fs" />
+    <Compile Include="SemanticModel\PlanningPeriod.fs" />
+    <Compile Include="SemanticModel\Capacity.fs" />
+    <Compile Include="SemanticModel\ResourceGroup.fs" />
+    <Compile Include="SemanticModel\StandardResource.fs" />
+    <Compile Include="SemanticModel\PhysicalResource.fs" />
+    <Compile Include="SemanticModel\TransportationLane.fs" />
+    <Compile Include="SemanticModel\Network.fs" />
+    <Compile Include="SemanticModel\BillOfMaterials.fs" />
+    <Compile Include="SemanticModel\Demand.fs" />
+    <Compile Include="SemanticModel\Exception.fs" />
+    <Compile Include="SemanticModel\ItemTransition.fs" />
+
+    <Compile Include="Core\EnterprisePicture.fs" />
+
+    <Compile Include="Core\CoreQueries.fs" />
+    
     <Compile Include="Demand\Demand.fs" />
     <Compile Include="Demand\DemandObservation.fs" />
     <Compile Include="Demand\DemandUnderstanding.fs" />
@@ -38,6 +48,7 @@
     <Compile Include="Demand\DemandExplanation.fs" />
     <Compile Include="Demand\DemandLearning.fs" />
     <Compile Include="Demand\DemandIntervention.fs" />
+    <Compile Include="Demand\DemandPolicies.fs" />
 
     <Compile Include="Supply\SupplyDataRecord.fs" />
     <Compile Include="Supply\SupplyUnderstanding.fs" />
@@ -67,5 +78,8 @@
     <Compile Include="Promise\PromiseQuality.fs" />
     <Compile Include="Promise\PromiseExplanation.fs" />
     <Compile Include="Promise\PromiseLearning.fs" />
+
+    <Compile Include="ModuleApis.fs" />
+
   </ItemGroup>
 </Project>

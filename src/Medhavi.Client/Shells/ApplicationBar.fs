@@ -18,6 +18,7 @@ type Msg =
     | SetHorizon of DateRange
     | SetPlant of string option
     | OpenCommandPaletteRequested
+    | DemandPoliciesRequested
     | SettingsRequested
     | AboutRequested
     | LogoutRequested
@@ -30,6 +31,7 @@ type Output =
     | HorizonChanged of DateRange
     | PlantChanged of string option
     | OpenCommandPalette
+    | DemandPoliciesRequested
     | SettingsRequested
     | AboutRequested
     | LogoutRequested
@@ -62,6 +64,7 @@ let update (msg: Msg) (model: Model) : Model * Cmd<Msg> * Output option =
         Cmd.none,
         Some(Output.PlantChanged plantOpt)
     | OpenCommandPaletteRequested -> model, Cmd.none, Some Output.OpenCommandPalette
+    | DemandPoliciesRequested -> model, Cmd.none, Some Output.DemandPoliciesRequested
     | SettingsRequested -> model, Cmd.none, Some Output.SettingsRequested
     | AboutRequested -> model, Cmd.none, Some Output.AboutRequested
     | LogoutRequested -> model, Cmd.none, Some Output.LogoutRequested
@@ -222,10 +225,17 @@ let view (model: Model) (dispatch: Msg -> unit) : Node =
             comp<RadzenProfileMenu> {
                 attr.callback "Click" (fun (args: RadzenProfileMenuItem) ->
                     match string args.Value with
+                    | "demand-policies" -> dispatch DemandPoliciesRequested
                     | "settings" -> dispatch SettingsRequested
                     | "about" -> dispatch AboutRequested
                     | "logout" -> dispatch LogoutRequested
                     | _ -> ())
+
+                comp<RadzenProfileMenuItem> {
+                    "Text" => "Demand Policies"
+                    "Icon" => "policy"
+                    "Value" => "demand-policies"
+                }
 
                 comp<RadzenProfileMenuItem> {
                     "Text" => "Settings"

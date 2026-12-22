@@ -5,17 +5,31 @@ module Medhavi.Demand.EvaluateDemandQuality.Workflows
 open System
 open System.Threading
 open System.Threading.Tasks
+open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Contracts.Demand
+open Medhavi.SemanticModel
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Demand
+open Medhavi.Demand.BoundaryHelpers
+open Medhavi.Demand.EvaluateDemandQuality.ForecastQualityAssessment.Model
+open Medhavi.Demand.EvaluateDemandQuality.ForecastQualityAssessment.Projections
 
-/// Dependencies for FS-D-014 Assess Forecast Quality workflow
+/// Dependencies for FS-D-014 Assess Forecast Quality workflow & Notification Node
 type ForecastQualityWorkflowDependencies =
-    { Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
-      QualityApi: ForecastQualityApi }
+    {
+        ForecastPublishedCodec: Codec<ForecastPublishedNotification>
+        QualityEventCodec: Codec<ForecastQualityEvent>
+        DemandQueries: DemandManagement.Projections.DemandQueries
+        Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
+        DispatchEnvelope: Envelope -> Task<unit>
+        Ports: DemandPorts
+        TryGetForecastPublication: ForecastPublicationId -> Task<ForecastPublicationDto option>
+        QualityApi: ForecastQualityApi
+    }
 
 /// FS-D-014: Automated Assess Forecast Quality Workflow
-/// Triggered when a Forecast Publication is published (EV-D-013 / BN-D-011)
+/// Triggered when a Forecast Publication is published (BN-D-011)
 let createForecastQualityWorkflow
     (deps: ForecastQualityWorkflowDependencies)
     (ct: CancellationToken)
@@ -23,37 +37,153 @@ let createForecastQualityWorkflow
     task {
         let processEnvelope (envelope: Envelope) : Task<unit> =
             task {
-                let pubId = envelope.AggregateId
+                match deps.ForecastPublishedCodec.Decode envelope.DataJson with
+                | Ok notif ->
+                    match ForecastPublicationId.create notif.PublicationId with
+                    | Ok pubId ->
+                        let! pubOpt = deps.TryGetForecastPublication pubId
 
-                if not(String.IsNullOrWhiteSpace pubId) then
-                    let now = DateTimeOffset.UtcNow
+                        match pubOpt with
+                        | Some pub when not pub.Lines.IsEmpty ->
+                            let! resHistoryDemandIds =
+                                deps.Ports.GetHistoricalDemands notif.PlanningScopeId 90
+                                |> TaskResult.map(List.map DemandId.value)
 
-                    let req: EvaluateForecastQualityReq =
-                        { ScopeId = pubId
-                          EvaluationPeriodStart = now.AddDays(-30.0)
-                          EvaluationPeriodEnd = now
-                          ForecastPublicationId = Some pubId
-                          Observations = []
-                          CompletenessScore = 1.0m }
+                            match resHistoryDemandIds with
+                            | Error err ->
+                                eprintfn
+                                    $"[CA-D-007 FS-D-014] Forecast Quality Workflow failed for '{notif.PlanningScopeId}': {err.Message}"
+                            | Ok historyDemandIds ->
+                                let! history: list<Medhavi.Contracts.SemanticModel.DemandDto> =
+                                    deps.DemandQueries.BaseQueries.Filter(fun d -> List.exists (fun i -> i = d.Id) historyDemandIds)
 
-                    let! evalResult = deps.QualityApi.EvaluateQuality req
+                                let actualByKey =
+                                    history
+                                    |> List.groupBy(fun dp -> (dp.Item, dp.Location, dp.BusinessTime().Date))
+                                    |> List.map(fun (k, dps) -> k, dps |> List.sumBy(fun d -> d.Quantity))
+                                    |> Map.ofList
 
-                    match evalResult with
-                    | Ok dto ->
-                        let pubReq: PublishForecastQualityAssessmentReq =
-                            { ScopeId = dto.ScopeId
-                              EvaluationPeriodStart = dto.EvaluationPeriodStart
-                              EvaluationPeriodEnd = dto.EvaluationPeriodEnd
-                              VersionNumber = 1 }
+                                let matchedPairs: ObservationPairDto list =
+                                    pub.Lines
+                                    |> List.choose(fun line ->
+                                        Map.tryFind (line.ItemId, line.LocationId, line.BucketStart.Date) actualByKey
+                                        |> Option.map(fun actualQty ->
+                                            {
+                                                ItemId = line.ItemId
+                                                LocationId = line.LocationId
+                                                Period = line.BucketStart
+                                                SystemForecast = line.OriginalMean |> Option.defaultValue line.Mean
+                                                FinalForecast = line.Mean
+                                                ActualDemand = actualQty
+                                            }))
 
-                        let! _ = deps.QualityApi.PublishAssessment pubReq
-                        return ()
-                    | Error _ -> return ()
-                else
-                    return ()
+                                if matchedPairs.IsEmpty then
+                                    eprintfn
+                                        $"[CA-D-007 FS-D-014] No overlapping actuals found for published forecast '{notif.PublicationId}'; quality evaluation deferred."
+                                else
+                                    let completenessPct =
+                                        (decimal matchedPairs.Length / decimal pub.Lines.Length) * 100.0m
+
+                                    let req: EvaluateForecastQualityReq =
+                                        {
+                                            ScopeId = PlanningScopeId.value notif.PlanningScopeId
+                                            EvaluationPeriodStart = Timestamp.value notif.HorizonStart
+                                            EvaluationPeriodEnd = Timestamp.value notif.HorizonEnd
+                                            ForecastPublicationId = Some notif.PublicationId
+                                            Observations = matchedPairs
+                                            CompletenessScore = completenessPct
+                                        }
+
+                                    match! deps.QualityApi.EvaluateQuality req with
+                                    | Ok dto ->
+                                        let latestVerNum =
+                                            dto.Versions
+                                            |> List.map(fun v -> v.VersionNumber)
+                                            |> function
+                                                | [] -> 1
+                                                | vs -> List.max vs
+
+                                        let pubReq: PublishForecastQualityAssessmentReq =
+                                            {
+                                                ScopeId = dto.ScopeId
+                                                EvaluationPeriodStart = dto.EvaluationPeriodStart
+                                                EvaluationPeriodEnd = dto.EvaluationPeriodEnd
+                                                VersionNumber = latestVerNum
+                                            }
+
+                                        match! deps.QualityApi.PublishAssessment pubReq with
+                                        | Ok _ -> ()
+                                        | Error err ->
+                                            eprintfn
+                                                $"[CA-D-007 FS-D-014] Quality publication deferred for '{dto.AssessmentId}': {err.Message}"
+                                    | Error err ->
+                                        eprintfn
+                                            $"[CA-D-007 FS-D-014] EvaluateQuality failed for '{notif.PublicationId}': {err.Message}"
+                        | _ ->
+                            eprintfn
+                                $"[CA-D-007 FS-D-014] ForecastPublication '{notif.PublicationId}' missing or has no lines."
+                    | Error err -> eprintfn $"[CA-D-007 FS-D-014] Invalid PublicationId '{notif.PublicationId}': {err}"
+                | Error err -> eprintfn $"[CA-D-007 FS-D-014] BN-D-011 decode failed: {err}"
             }
 
-        let filter = [ ArsIdentifiers.EnterpriseEvents.forecastPublicationPublished.Id ] |> EnvelopeFilter.EventTypes
+        let filter = [ ArsIdentifiers.BusinessNotifications.forecastPublished.Id ] |> EnvelopeFilter.EventTypes
+
+        return! deps.Subscribe filter processEnvelope ct
+    }
+
+/// BW-D-014 Governed Notification Node: Dispatches BN-D-021 strictly after EV-D-021 (Published) exists.
+let createForecastQualityNotificationNodeWorkflow
+    (deps: ForecastQualityWorkflowDependencies)
+    (ct: CancellationToken)
+    : Task<IDisposable> =
+    task {
+        let processEnvelope (envelope: Envelope) : Task<unit> =
+            task {
+                match deps.QualityEventCodec.Decode envelope.DataJson with
+                | Ok(ForecastQualityAssessmentPublished(domainAss, publishedVersion)) ->
+                    let isAlertable =
+                        (match publishedVersion.OverallQualityState with
+                         | Poor
+                         | Critical -> true
+                         | _ -> false)
+                        || publishedVersion.Metrics.IsOutOfControl
+
+                    if isAlertable then
+                        let dto = mapToDto domainAss
+
+                        let notif: ForecastQualityAlertNotification =
+                            {
+                                AssessmentId = dto.AssessmentId
+                                Scope = domainAss.Scope
+                                EvaluationPeriodStart = domainAss.EvaluationPeriodStart
+                                EvaluationPeriodEnd = domainAss.EvaluationPeriodEnd
+                                VersionNumber = publishedVersion.VersionNumber
+                                QualityState = publishedVersion.OverallQualityState.AsString
+                                Wape = publishedVersion.Metrics.Wape
+                                ForecastBias = publishedVersion.Metrics.ForecastBias
+                                TrackingSignal = publishedVersion.Metrics.TrackingSignal
+                                IsOutOfControl = publishedVersion.Metrics.IsOutOfControl
+                                AlertRationale = publishedVersion.Rationale
+                                Timestamp = domainAss.LastUpdated
+                            }
+
+                        match!
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.forecastQualityAssessmentPublished.Id
+                                ArsIdentifiers.Capabilities.evaluateDemandQuality.Id
+                                ArsIdentifiers.SemanticObjects.forecastQualityAssessment.Id
+                                dto.AssessmentId
+                                notif
+                        with
+                        | Ok() -> ()
+                        | Error err -> eprintfn $"[CA-D-007 NotificationNode] BN-D-021 dispatch error: {err.Message}"
+                | Ok(ForecastQualityEvaluated _) -> ()
+                | Error err -> eprintfn $"[CA-D-007 NotificationNode] EV-D-021 decode failed: {err}"
+            }
+
+        let filter =
+            [ ArsIdentifiers.EnterpriseEvents.forecastQualityAssessmentPublished.Id ] |> EnvelopeFilter.EventTypes
 
         return! deps.Subscribe filter processEnvelope ct
     }

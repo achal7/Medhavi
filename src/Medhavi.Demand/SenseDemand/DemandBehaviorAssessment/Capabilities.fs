@@ -16,37 +16,41 @@ open Model
 open Policies
 
 type AggregateApi =
-    { InitializeBaseline: InitializeBaselineReq -> Task<Result<DemandBehaviorAssessment, ApplicationError>>
-      EvaluateSignal: EvaluateDemandSignalReq -> Task<Result<DemandBehaviorAssessment, ApplicationError>>
-      EvaluateForecastRefresh: EvaluateForecastRefreshReq -> Task<Result<ForecastRefreshDecisionDto, ApplicationError>> }
+    {
+        InitializeBaseline: InitializeBaselineReq -> Task<Result<DemandBehaviorAssessment, ApplicationError>>
+        RefreshBaseline: RefreshBaselineReq -> Task<Result<DemandBehaviorAssessment, ApplicationError>>
+        EvaluateSignal: EvaluateDemandSignalReq -> Task<Result<DemandBehaviorAssessment, ApplicationError>>
+        EvaluateForecastRefresh:
+            EvaluateForecastRefreshReq -> Task<Result<ForecastRefreshDecisionDto, ApplicationError>>
+    }
 
 let create
     (repo: Repository<DemandBehaviorAssessment, DemandBehaviorAssessmentId, DemandBehaviorEvent>)
     (publishKnowledge: KnowledgeRepresentation)
-    (sensingPolicy: DemandSensingPolicy)
-    (triggerPolicy: ForecastRefreshTriggerPolicy)
+    (getSensingPolicy: unit -> Task<DemandSensingPolicy>)
+    (getTriggerPolicy: unit -> Task<ForecastRefreshTriggerPolicy>)
     (deps: AggregateStages.EnvelopeStoreDependencies<DemandBehaviorEvent>)
     (ports: DemandPorts)
     : AggregateApi =
 
+    let runAssessmentCmd getId behavior cmd =
+        let pipeline = CommandPipeline.create repo getId behavior deps
+        runPipeline pipeline publishKnowledge id cmd
+
     let initializeBaseline (req: InitializeBaselineReq) : Task<Result<DemandBehaviorAssessment, ApplicationError>> =
         taskResult {
-            // Step 1: Lift applicative validation
             let! cmd: InitializeBaselineCmd = liftValidation(ACL.toInitializeBaselineCmd req)
+            do! requireEntityExists ports.IsItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExists ports.IsLocationExists cmd.Location "Location" LocationId.value
+            return! runAssessmentCmd (fun (c: InitializeBaselineCmd) -> c.AssessmentId) Behaviors.initializeBaseline cmd
+        }
 
-            // Step 2: Ensure Item and Location exist
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
-
-            // Step 3: Execute pipeline
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: InitializeBaselineCmd) -> c.AssessmentId)
-                    Behaviors.initializeBaseline
-                    deps
-
-            return! runPipeline pipeline publishKnowledge id cmd
+    let refreshBaseline (req: RefreshBaselineReq) : Task<Result<DemandBehaviorAssessment, ApplicationError>> =
+        taskResult {
+            let! cmd: RefreshBaselineCmd = liftValidation(ACL.toRefreshBaselineCmd req)
+            do! requireEntityExists ports.IsItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExists ports.IsLocationExists cmd.Location "Location" LocationId.value
+            return! runAssessmentCmd (fun (c: RefreshBaselineCmd) -> c.AssessmentId) Behaviors.refreshBaseline cmd
         }
 
     let evaluateSignal (req: EvaluateDemandSignalReq) : Task<Result<DemandBehaviorAssessment, ApplicationError>> =
@@ -55,29 +59,30 @@ let create
             let! cmd: EvaluateSignalCmd = liftValidation(ACL.toEvaluateSignalCmd req)
 
             // Step 2: Ensure Item and Location exist
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
+            do! requireEntityExists ports.IsItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExists ports.IsLocationExists cmd.Location "Location" LocationId.value
 
             // Step 3: Ensure aggregate baseline is established (FS-D-009 Step 1 & PO-D-031)
             let! existingOpt: DemandBehaviorAssessment option =
-                repo.Get cmd.AssessmentId
-                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                repo.Get cmd.AssessmentId |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
             do!
                 match existingOpt with
                 | Some _ -> TaskResult.return'()
                 | None ->
                     taskResult {
-                        let! baselineOpt = protect(ports.GetBaseline cmd.Item cmd.Location)
+                        let! baselineOpt = ports.GetBaseline cmd.Item cmd.Location
 
                         match baselineOpt with
                         | Some(mean, stdDev) ->
                             let initCmd: InitializeBaselineCmd =
-                                { AssessmentId = cmd.AssessmentId
-                                  Item = cmd.Item
-                                  Location = cmd.Location
-                                  BaselineMean = mean
-                                  BaselineStdDev = stdDev }
+                                {
+                                    AssessmentId = cmd.AssessmentId
+                                    Item = cmd.Item
+                                    Location = cmd.Location
+                                    BaselineMean = mean
+                                    BaselineStdDev = stdDev
+                                }
 
                             let initPipeline =
                                 CommandPipeline.create
@@ -86,7 +91,9 @@ let create
                                     Behaviors.initializeBaseline
                                     deps
 
-                            let! _:DemandBehaviorAssessmentDto = runPipeline initPipeline publishKnowledge Projections.mapToDto initCmd
+                            let! _: DemandBehaviorAssessmentDto =
+                                runPipeline initPipeline publishKnowledge Projections.mapToDto initCmd
+
                             return ()
                         | None ->
                             return!
@@ -101,13 +108,16 @@ let create
                     }
 
             // Step 4: Enrich high-priority flag from port if needed
-            let! isPriority = protect(ports.IsHighPriority cmd.Item)
+            let! isPriority = ports.IsHighPriority cmd.Item
 
             let enrichedCmd =
                 { cmd with
-                    IsHighPriority = cmd.IsHighPriority || isPriority }
+                    IsHighPriority = cmd.IsHighPriority || isPriority
+                }
 
             // Step 5: Execute evaluate pipeline
+            let! sensingPolicy = protect(getSensingPolicy())
+
             let pipeline =
                 CommandPipeline.create
                     repo
@@ -118,19 +128,20 @@ let create
             return! runPipeline pipeline publishKnowledge id enrichedCmd
         }
 
-    let evaluateForecastRefresh (req: EvaluateForecastRefreshReq) : Task<Result<ForecastRefreshDecisionDto, ApplicationError>> =
+    let evaluateForecastRefresh
+        (req: EvaluateForecastRefreshReq)
+        : Task<Result<ForecastRefreshDecisionDto, ApplicationError>> =
         taskResult {
             // Step 1: Lift applicative validation
             let! cmd: EvaluateForecastRefreshCmd = liftValidation(ACL.toEvaluateForecastRefreshCmd req)
 
             // Step 2: Ensure Item and Location exist
-            do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
-            do! requireEntityExists ports.LocationExists cmd.Location "Location" LocationId.value
+            do! requireEntityExists ports.IsItemExists cmd.Item "Item" ItemId.value
+            do! requireEntityExists ports.IsLocationExists cmd.Location "Location" LocationId.value
 
             // Step 3: Fetch existing aggregate
             let! existingOpt =
-                repo.Get cmd.AssessmentId
-                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                repo.Get cmd.AssessmentId |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
             match existingOpt with
             | None ->
@@ -144,37 +155,58 @@ let create
                         )
                     )
             | Some current ->
-                let! (decision: Decision<DemandBehaviorAssessment, DemandBehaviorEvent>) =
-                    Behaviors.evaluateForecastRefresh triggerPolicy cmd (Some current)
+                // Resolve Forecast Publication age (SE-D-003) and refresh WAPE benefit when omitted
+                let! forecastAgeOpt =
+                    match cmd.ForecastAgeHours with
+                    | Some hours -> TaskResult.return'(Some hours)
+                    | None -> protect(ports.TryGetLatestForecastAgeHours cmd.Item cmd.Location (Timestamp.now()))
+
+                let! wapeOpt =
+                    match cmd.ExpectedAccuracyImprovementWape with
+                    | Some wape -> TaskResult.return'(Some wape)
+                    | None -> protect(ports.TryEstimateRefreshWapeImprovement cmd.Item cmd.Location)
+
+                let! isPriority = ports.IsHighPriority cmd.Item
+
+                let enrichedCmd =
+                    { cmd with
+                        ForecastAgeHours = forecastAgeOpt
+                        ExpectedAccuracyImprovementWape = wapeOpt
+                        IsCriticalItem = isPriority
+                    }
+
+                let! triggerPolicy = protect(getTriggerPolicy())
+
+                let! (decision, (outcome: Decisions.ForecastRefreshDecision)) =
+                    Behaviors.evaluateForecastRefreshOutcome triggerPolicy enrichedCmd (Some current)
                     |> Result.mapError ApplicationError.fromDomainError
                     |> TaskResult.ofResult
 
                 decision.Trace
-                |> Option.iter(fun trace -> publishKnowledge(ArchitecturalKnowledge.ofDecisionTrace(trace.DecisionId, trace)))
+                |> Option.iter(fun trace ->
+                    publishKnowledge(ArchitecturalKnowledge.ofDecisionTrace(trace.DecisionId, trace)))
 
                 let selected =
-                    decision.Trace
-                    |> Option.map(fun t -> t.Outcome)
-                    |> Option.defaultValue "DeferToNextScheduledCycle"
+                    match outcome.SelectedAlternative with
+                    | Decisions.TriggerRefresh -> "TriggerRefresh"
+                    | Decisions.DeferToNextScheduledCycle -> "DeferToNextScheduledCycle"
+                    | Decisions.NotApplicable -> "NotApplicable"
 
-                let rationale =
-                    decision.Trace
-                    |> Option.map(fun t -> t.Rationale.Summary)
-                    |> Option.defaultValue ""
-
-                let traceId =
-                    decision.Trace
-                    |> Option.map(fun t -> t.DecisionId)
-                    |> Option.defaultValue ""
+                let traceId = decision.Trace |> Option.map(fun t -> t.DecisionId) |> Option.defaultValue ""
 
                 let dto: ForecastRefreshDecisionDto =
-                    { SelectedAlternative = selected
-                      Rationale = rationale
-                      DecisionTraceId = traceId }
+                    {
+                        SelectedAlternative = selected
+                        Rationale = outcome.Rationale
+                        DecisionTraceId = traceId
+                    }
 
                 return dto
         }
 
-    { InitializeBaseline = initializeBaseline
-      EvaluateSignal = evaluateSignal
-      EvaluateForecastRefresh = evaluateForecastRefresh }
+    {
+        InitializeBaseline = initializeBaseline
+        RefreshBaseline = refreshBaseline
+        EvaluateSignal = evaluateSignal
+        EvaluateForecastRefresh = evaluateForecastRefresh
+    }

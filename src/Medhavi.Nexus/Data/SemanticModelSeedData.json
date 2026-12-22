@@ -1,0 +1,61 @@
+{
+  "ReferenceData": {
+    "UnitOfMeasures": [
+      { "Id": "EA", "Name": "Each", "UnitClassification": "Count", "State": "Admitted" }
+    ],
+    "TimeZones": [
+      { "Id": "Europe/Berlin", "DisplayName": "Central European Time", "UtcOffset": "+01:00" }
+    ],
+    "Locations": [
+      { "Id": "FrankfurtDC", "Name": "Frankfurt Distribution Center", "LocationType": "DistributionCenter", "TimeZoneId": "Europe/Berlin", "State": "Active" },
+      { "Id": "MunichPlant", "Name": "Munich Plant", "LocationType": "Plant", "TimeZoneId": "Europe/Berlin", "State": "Active" },
+      { "Id": "ViennaHub", "Name": "Vienna Hub", "LocationType": "Warehouse", "TimeZoneId": "Europe/Berlin", "State": "Active" }
+    ],
+    "Items": [
+      { "Id": "Drive-1TB", "Name": "1 TB Drive", "UnitOfMeasureId": "EA", "State": "Active" },
+      { "Id": "Drive-2TB", "Name": "2 TB Drive", "UnitOfMeasureId": "EA", "State": "Active" },
+      { "Id": "Battery-Pro", "Name": "Professional Battery", "UnitOfMeasureId": "EA", "State": "Active" },
+      { "Id": "PowerSupply-850W", "Name": "850 W Power Supply", "UnitOfMeasureId": "EA", "State": "Active" },
+      { "Id": "StorageController", "Name": "Storage Controller", "UnitOfMeasureId": "EA", "State": "Active" },
+      { "Id": "LithiumCell-48V", "Name": "48 V Lithium Cell", "UnitOfMeasureId": "EA", "State": "Active" },
+      { "Id": "MemoryModule-512G", "Name": "512 GB Memory Module", "UnitOfMeasureId": "EA", "State": "Active" },
+      { "Id": "SteelChassis", "Name": "Steel Chassis", "UnitOfMeasureId": "EA", "State": "Active" }
+    ],
+    "Calendars": [
+      { "Id": "CAL-MUNICH-PLANT", "Name": "Munich Plant Production Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-MUNICH-24X5", "VersionNumber": 1, "State": "Active" },
+      { "Id": "CAL-FRANKFURT-DC", "Name": "Frankfurt Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-FRANKFURT-24X7", "VersionNumber": 1, "State": "Active" },
+      { "Id": "CAL-VIENNA-HUB", "Name": "Vienna Hub Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-VIENNA-24X7", "VersionNumber": 1, "State": "Active" }
+    ],
+    "GovernedVocabularyEntries": [
+      { "Id": "RG-TYPE-ASSEMBLY", "Name": "Assembly Resource Group", "State": "Active" },
+      { "Id": "RG-TYPE-PACKAGING", "Name": "Packaging Resource Group", "State": "Active" },
+      { "Id": "RESOURCE-TYPE-ASSEMBLY-LINE", "Name": "Assembly Line", "State": "Active" },
+      { "Id": "RESOURCE-TYPE-PACKAGING-LINE", "Name": "Packaging Line", "State": "Active" },
+      { "Id": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "Name": "Units per Shift", "State": "Active" }
+    ]
+  },
+  "ResourceGroups": [
+    { "Id": "RG-MUNICH-ASSEMBLY", "Name": "Munich Assembly", "ResourceGroupTypeId": "RG-TYPE-ASSEMBLY", "CalendarId": "CAL-MUNICH-PLANT", "State": "Active" },
+    { "Id": "RG-MUNICH-PACKAGING", "Name": "Munich Packaging", "ResourceGroupTypeId": "RG-TYPE-PACKAGING", "CalendarId": "CAL-MUNICH-PLANT", "State": "Active" }
+  ],
+  "StandardResources": [
+    { "Id": "SR-ASSEMBLY-LINE", "Name": "Assembly Line Standard", "CapabilityDescription": "Electronic component assembly", "ResourceTypeId": "RESOURCE-TYPE-ASSEMBLY-LINE", "ReferenceCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 400.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 }, "CalendarId": "CAL-MUNICH-PLANT", "State": "Active" },
+    { "Id": "SR-PACKAGING-LINE", "Name": "Packaging Line Standard", "CapabilityDescription": "Finished-goods packaging", "ResourceTypeId": "RESOURCE-TYPE-PACKAGING-LINE", "ReferenceCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 600.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 }, "CalendarId": "CAL-MUNICH-PLANT", "State": "Active" }
+  ],
+  "PhysicalResources": [
+    { "Id": "AssemblyLine-1", "Name": "Assembly Line 1", "LocationId": "MunichPlant", "ResourceGroupId": "RG-MUNICH-ASSEMBLY", "StandardResourceId": "SR-ASSEMBLY-LINE", "CalendarId": "CAL-MUNICH-PLANT", "AssignedCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 400.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 }, "State": "Active" },
+    { "Id": "PackagingLine-1", "Name": "Packaging Line 1", "LocationId": "MunichPlant", "ResourceGroupId": "RG-MUNICH-PACKAGING", "StandardResourceId": "SR-PACKAGING-LINE", "CalendarId": "CAL-MUNICH-PLANT", "AssignedCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 600.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 }, "State": "Active" }
+  ],
+  "TransportationLanes": [
+    { "Id": "Lane-Munich-Frankfurt", "Name": "Munich Plant to Frankfurt Distribution Center", "OriginLocationId": "MunichPlant", "DestinationLocationId": "FrankfurtDC", "State": "Active" },
+    { "Id": "Lane-Frankfurt-Vienna", "Name": "Frankfurt Distribution Center to Vienna Hub", "OriginLocationId": "FrankfurtDC", "DestinationLocationId": "ViennaHub", "State": "Active" },
+    { "Id": "Lane-Munich-Vienna", "Name": "Munich Plant to Vienna Hub", "OriginLocationId": "MunichPlant", "DestinationLocationId": "ViennaHub", "State": "Active" }
+  ],
+  "Networks": [
+    { "Id": "NET-CENTRAL-EUROPE", "Name": "Central Europe Supply Network", "ParticipatingLocationIds": [ "MunichPlant", "FrankfurtDC", "ViennaHub" ], "TransportationLaneIds": [ "Lane-Munich-Frankfurt", "Lane-Frankfurt-Vienna", "Lane-Munich-Vienna" ], "State": "Active" }
+  ],
+  "BillOfMaterials": [
+    { "Id": "BOM-Drive-1TB-V1", "ParentItemId": "Drive-1TB", "VersionNumber": 1, "EffectiveDate": "2026-11-01T00:00:00Z", "EndDate": null, "Lines": [ { "LineId": "BOM-Drive-1TB-V1-010", "SequenceNumber": 10, "ComponentItemId": "StorageController", "QuantityPerParent": 1.0, "UnitOfMeasureId": "EA" }, { "LineId": "BOM-Drive-1TB-V1-020", "SequenceNumber": 20, "ComponentItemId": "MemoryModule-512G", "QuantityPerParent": 2.0, "UnitOfMeasureId": "EA" }, { "LineId": "BOM-Drive-1TB-V1-030", "SequenceNumber": 30, "ComponentItemId": "SteelChassis", "QuantityPerParent": 1.0, "UnitOfMeasureId": "EA" } ], "State": "Active" },
+    { "Id": "BOM-Battery-Pro-V1", "ParentItemId": "Battery-Pro", "VersionNumber": 1, "EffectiveDate": "2026-11-01T00:00:00Z", "EndDate": null, "Lines": [ { "LineId": "BOM-Battery-Pro-V1-010", "SequenceNumber": 10, "ComponentItemId": "LithiumCell-48V", "QuantityPerParent": 12.0, "UnitOfMeasureId": "EA" }, { "LineId": "BOM-Battery-Pro-V1-020", "SequenceNumber": 20, "ComponentItemId": "SteelChassis", "QuantityPerParent": 1.0, "UnitOfMeasureId": "EA" } ], "State": "Active" }
+  ]
+}

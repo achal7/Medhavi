@@ -96,9 +96,8 @@ module Workflows =
                 task {
                     if envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplierCommitmentChanged.Id then
                         match Medhavi.Foundation.Codec.json<SupplierCommitment.Model.SupplierCommitmentEvent>.Decode envelope.DataJson with
-                        | Ok (SupplierCommitment.Model.SupplierCommitmentChanged(commitment, childEvent)) ->
-                            let notifState =
-                                match commitment.CurrentState with
+                        | Ok (SupplierCommitment.Model.SupplierCommitmentChanged(commitment, childEvent, previousStateOpt)) ->
+                            let toNotifState = function
                                 | SupplierCommitment.Model.SupplierCommitmentState.Proposed -> SupplierCommitmentState.Proposed
                                 | SupplierCommitment.Model.SupplierCommitmentState.Acknowledged -> SupplierCommitmentState.Acknowledged
                                 | SupplierCommitment.Model.SupplierCommitmentState.Committed -> SupplierCommitmentState.Committed
@@ -106,6 +105,9 @@ module Workflows =
                                 | SupplierCommitment.Model.SupplierCommitmentState.Rejected -> SupplierCommitmentState.Rejected
                                 | SupplierCommitment.Model.SupplierCommitmentState.AlternativeProposed -> SupplierCommitmentState.AlternativeProposed
                                 | SupplierCommitment.Model.SupplierCommitmentState.Confirmed -> SupplierCommitmentState.Confirmed
+
+                            let notifState = toNotifState commitment.CurrentState
+                            let prevNotifState = previousStateOpt |> Option.map toNotifState |> Option.defaultValue notifState
 
                             let notifConfidence =
                                 match commitment.Confidence with
@@ -118,7 +120,7 @@ module Workflows =
                                 { SupplierId = SupplierId.value commitment.SupplierId
                                   ItemId = ItemId.value commitment.ItemId
                                   RequiredDate = Timestamp.value commitment.RequiredDate
-                                  PreviousState = notifState
+                                  PreviousState = prevNotifState
                                   NewState = notifState
                                   CommittedQuantity = commitment.CommittedQuantity |> Option.map Quantity.value
                                   CommittedDate = commitment.CommittedDate |> Option.map Timestamp.value
@@ -134,7 +136,8 @@ module Workflows =
                                     envelope.AggregateId
                                     notif
                             ()
-                        | Error _ -> ()
+                        | Error decodeErr ->
+                            return raise(System.InvalidOperationException($"CA-S-005 SupplierCommitmentChanged decode failed for '{envelope.EventId}': {decodeErr}"))
 
                     elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplierCommitmentAssessmentChanged.Id then
                         match Medhavi.Foundation.Codec.json<SupplierCommitmentAssessment.Model.SupplierCommitmentAssessmentEvent>.Decode envelope.DataJson with
@@ -156,7 +159,8 @@ module Workflows =
                                     envelope.AggregateId
                                     notif
                             ()
-                        | Error _ -> ()
+                        | Error decodeErr ->
+                            return raise(System.InvalidOperationException($"CA-S-005 SupplierCommitmentAssessmentChanged decode failed for '{envelope.EventId}': {decodeErr}"))
 
                     elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplierCollaborationHealthAssessmentPublished.Id then
                         match Medhavi.Foundation.Codec.json<SupplierCollaborationHealth.Model.SupplierCollaborationHealthEvent>.Decode envelope.DataJson with
@@ -183,7 +187,8 @@ module Workflows =
                                     envelope.AggregateId
                                     notif
                             ()
-                        | Error _ -> ()
+                        | Error decodeErr ->
+                            return raise(System.InvalidOperationException($"CA-S-005 SupplierCollaborationHealthAssessmentPublished decode failed for '{envelope.EventId}': {decodeErr}"))
                 }
 
             let filter =

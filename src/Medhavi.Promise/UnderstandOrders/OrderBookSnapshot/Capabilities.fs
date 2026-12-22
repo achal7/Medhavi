@@ -32,8 +32,8 @@ let create
         taskResult {
             let! cmd: IngestOrderRequestCmd = liftValidation (ACL.toIngestCmd req)
 
-            do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
-            do! requireEntityExists ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
+            do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+            do! requireEntityExistsOfTask ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
 
             let pipeline = CommandPipeline.create repo (fun (c: IngestOrderRequestCmd) -> c.SnapshotId) Behaviors.ingest deps
             return! runPipeline pipeline publishKnowledge id cmd

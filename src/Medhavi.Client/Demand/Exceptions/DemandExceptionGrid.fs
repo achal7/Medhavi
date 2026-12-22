@@ -21,8 +21,8 @@ module DemandExceptionActions =
         { Id = ActionDefId.literal "demand_exception.evaluate"
           DisplayName = "Evaluate Exception"
           Icon = "gavel"
-          Scope = SingleEntityScope
-          ExecutionMode = RequiresConfirmation "Evaluate exception evidence against detection rules?"
+          Scope = GlobalScope
+          ExecutionMode = Parameterized("demand-exception-evaluate-form", "Evaluate Demand Exception")
           RequiredRoles = [ "Planner"; "DemandAnalyst" ]
           IsPrimary = true }
 

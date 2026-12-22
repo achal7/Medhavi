@@ -5,6 +5,7 @@ module Medhavi.Demand.ForecastDemand.ForecastPublication.Decisions
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
+open Medhavi.Demand
 open Policies
 open Rules
 
@@ -31,16 +32,43 @@ let selectChampionModel
         let passed = evaluations |> List.forall (fun e -> e.Passed)
 
         let selectedAlternative, selectedModel, rationale =
-            if passed && input.WapeImprovementPercentage >= input.Policy.MinWapeImprovementPercentage then
+            match passed, input.WapeImprovementPercentage, input.EvaluationPeriodsCount with
+            | true, Some wape, Some periods when
+                periods >= input.Policy.MinEvaluationPeriods
+                && wape >= input.Policy.MinWapeImprovementPercentage ->
                 PromoteChampion input.CandidateModelId,
                 input.CandidateModelId,
-                sprintf "Candidate model %s demonstrated %.2f%% WAPE improvement over %d evaluation periods per PO-D-017."
-                    input.CandidateModelId input.WapeImprovementPercentage input.EvaluationPeriodsCount
-            else
+                sprintf
+                    "Candidate model %s demonstrated %.2f%% WAPE improvement over %d evaluation periods per PO-D-017."
+                    input.CandidateModelId
+                    wape
+                    periods
+            | false, _, _ ->
                 RetainCurrentChampion currentChampionId,
                 currentChampionId,
-                sprintf "Candidate model %s did not meet the required %.2f%% WAPE improvement threshold; retaining %s."
-                    input.CandidateModelId input.Policy.MinWapeImprovementPercentage currentChampionId
+                sprintf
+                    "Candidate model %s is not authorized under PO-D-017; retaining %s."
+                    input.CandidateModelId
+                    currentChampionId
+            | true, None, _
+            | true, _, None ->
+                RetainCurrentChampion currentChampionId,
+                currentChampionId,
+                sprintf
+                    "No challenger evaluation metrics available for %s per DE-D-013; retaining champion %s."
+                    input.CandidateModelId
+                    currentChampionId
+            | true, Some wape, Some periods ->
+                RetainCurrentChampion currentChampionId,
+                currentChampionId,
+                sprintf
+                    "Candidate model %s (%.2f%% WAPE improvement over %d periods) did not satisfy PO-D-017 thresholds (min %.2f%% over %d periods); retaining %s."
+                    input.CandidateModelId
+                    wape
+                    periods
+                    input.Policy.MinWapeImprovementPercentage
+                    input.Policy.MinEvaluationPeriods
+                    currentChampionId
 
         let decision =
             { SelectedAlternative = selectedAlternative
@@ -102,6 +130,7 @@ let evaluateSeriesForecastability
 type OverrideAlternative =
     | AcceptOverride
     | RejectOverride of Reason: string
+    | RequestRevision of Reason: string
 
 type OverrideDecision =
     { SelectedAlternative: OverrideAlternative
@@ -114,18 +143,25 @@ let evaluateForecastOverride
     : Result<DecisionOutcome<OverrideDecision>, DomainError> =
     result {
         let! evaluations = Rule.evaluateAll rules input
-        let failed = evaluations |> List.filter (fun e -> not e.Passed)
+        let failedIds = evaluations |> List.filter (fun e -> not e.Passed) |> List.map (fun e -> e.RuleId)
+
+        let justificationFailed =
+            failedIds |> List.contains ArsIdentifiers.Rules.overrideReasonCodeMandatory.Id
 
         let alternative, isAccepted, rationale =
-            if failed.IsEmpty then
+            if failedIds.IsEmpty then
                 AcceptOverride,
                 true,
                 "Planner override satisfies deviation bounds and justification requirements per PO-D-022."
-            else
-                let reasons = failed |> List.map (fun e -> e.RuleId) |> String.concat ", "
-                RejectOverride reasons,
+            elif justificationFailed then
+                RejectOverride "Justification missing or too short (BR-D-208)",
                 false,
-                sprintf "Planner override rejected due to rule violations: %s" reasons
+                "Override rejected under BR-D-208: non-empty business justification meeting minimum length is required."
+            else
+                let reasons = failedIds |> String.concat ", "
+                RequestRevision reasons,
+                false,
+                sprintf "Override exceeds deviation limit without Demand Manager authorization (%s); revision or manager approval required per DE-D-005 / PO-D-022." reasons
 
         let decision =
             { SelectedAlternative = alternative
@@ -142,8 +178,9 @@ let evaluateForecastOverride
 // =============================================================================
 
 type PublicationApprovalAlternative =
-    | ApprovePublication
-    | DeferPublication of Reason: string
+    | PublishAutomatically
+    | RequirePlannerApproval of Reason: string
+    | SuppressPublication of Reason: string
 
 type PublicationApprovalDecision =
     { SelectedAlternative: PublicationApprovalAlternative
@@ -159,15 +196,30 @@ let evaluatePublicationApproval
         let failed = evaluations |> List.filter (fun e -> not e.Passed)
 
         let alternative, isApproved, rationale =
-            if failed.IsEmpty then
-                ApprovePublication,
-                true,
-                "Forecast publication satisfies all completeness and confidence governance criteria per PO-D-020."
-            else
+            if not failed.IsEmpty then
                 let reasons = failed |> List.map (fun e -> e.RuleId) |> String.concat ", "
-                DeferPublication reasons,
-                false,
-                sprintf "Forecast publication deferred due to governance violations: %s" reasons
+                let msg =
+                    sprintf
+                        "Publication suppressed under %s (lines=%d, completeness=%.1f%%, assumptionsSignedOff=%b)."
+                        reasons
+                        input.LineCount
+                        input.CompletenessScore
+                        input.AllAssumptionsSignedOff
+                SuppressPublication msg, false, msg
+            elif input.ConfidenceIndex < input.Policy.MinOverallConfidenceIndex then
+                let msg =
+                    sprintf
+                        "Publication requires Demand Planner approval: Confidence Index %.2f is below auto-publication threshold %.2f per PO-D-020."
+                        input.ConfidenceIndex
+                        input.Policy.MinOverallConfidenceIndex
+                RequirePlannerApproval msg, false, msg
+            else
+                PublishAutomatically,
+                true,
+                sprintf
+                    "Forecast publication approved for automatic release (Completeness %.1f%%, Confidence %.2f per PO-D-020)."
+                    input.CompletenessScore
+                    input.ConfidenceIndex
 
         let decision =
             { SelectedAlternative = alternative

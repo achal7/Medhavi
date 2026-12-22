@@ -10,6 +10,7 @@
     <Compile Include="Ids.fs" />
     <Compile Include="Ports.fs" />
     <Compile Include="Helpers.fs" />
+    <Compile Include="BoundaryHelpers.fs" />
 
     <Compile Include="UnderstandDemand\DemandObservation\Model.fs" />
     <Compile Include="UnderstandDemand\DemandObservation\Policies.fs" />
@@ -33,6 +34,19 @@
     <Compile Include="UnderstandDemand\Capabilities.fs" />
     <Compile Include="UnderstandDemand\Workflows.fs" />
     <Compile Include="UnderstandDemand\Context.fs" />
+
+    <!-- Demand Management (CA-C-022) -->
+    <Compile Include="DemandStatistics.fs" />
+    <Compile Include="DemandManagement\Model.fs" />
+    <Compile Include="DemandManagement\Policies.fs" />
+    <Compile Include="DemandManagement\Rules.fs" />
+    <Compile Include="DemandManagement\Decisions.fs" />
+    <Compile Include="DemandManagement\Behaviors.fs" />
+    <Compile Include="DemandManagement\ACL.fs" />
+    <Compile Include="DemandManagement\Projections.fs" />
+    <Compile Include="DemandManagement\Capabilities.fs" />
+    <Compile Include="DemandManagement\Workflows.fs" />
+    <Compile Include="DemandManagement\Context.fs" />
 
     <Compile Include="SenseDemand\DemandBehaviorAssessment\Model.fs" />
     <Compile Include="SenseDemand\DemandBehaviorAssessment\Policies.fs" />
@@ -121,6 +135,7 @@
     <Compile Include="DetectDemandExceptions\Workflows.fs" />
     <Compile Include="DetectDemandExceptions\Context.fs" />
     <Compile Include="ExplainDemand\DemandExplanation\Model.fs" />
+    <Compile Include="ExplainDemand\DemandExplanation\Ports.fs" />
     <Compile Include="ExplainDemand\DemandExplanation\Policies.fs" />
     <Compile Include="ExplainDemand\DemandExplanation\TemplateCatalog.fs" />
     <Compile Include="ExplainDemand\DemandExplanation\TemplateRenderer.fs" />
@@ -160,9 +175,13 @@
     <Compile Include="ModelDemandInterventions\Capabilities.fs" />
     <Compile Include="ModelDemandInterventions\Workflows.fs" />
     <Compile Include="ModelDemandInterventions\Context.fs" />
+    <Compile Include="DemandPolicyStore.fs" />
+    <Compile Include="ContextQueries.fs" />
+    <Compile Include="Module.fs" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Medhavi.Common\Medhavi.Common.fsproj" />
     <ProjectReference Include="..\Medhavi.Foundation\Medhavi.Foundation.fsproj" />
     <ProjectReference Include="..\Medhavi.SemanticModel\Medhavi.SemanticModel.fsproj" />
     <ProjectReference Include="..\Medhavi.Contracts\Medhavi.Contracts.fsproj" />

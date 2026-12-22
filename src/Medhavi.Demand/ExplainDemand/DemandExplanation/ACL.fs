@@ -3,6 +3,7 @@
 module Medhavi.Demand.ExplainDemand.DemandExplanation.ACL
 
 open Medhavi.Common.Validation
+open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Validations
 open Medhavi.SemanticModel
@@ -12,9 +13,11 @@ open Model
 open Policies
 open TemplateCatalog
 
-/// Translates EstablishDemandExplanationReq into EstablishExplanationCmd
-let toEstablishCmd
+/// Translates EstablishDemandExplanationReq + domain decision traces & source artifact refs into EstablishExplanationCmd
+let toEstablishCmdWithEvidence
     (policy: ExplanationGovernancePolicy)
+    (traces: DecisionTrace list)
+    (additionalRefs: ExplanationSourceArtifactRef list)
     (req: EstablishDemandExplanationReq)
     : Validation<EstablishExplanationCmd, DomainError> =
 
@@ -32,13 +35,17 @@ let toEstablishCmd
                   RelationshipMapping = Map.empty
                   SummaryTemplate = "Explanation for {ArtifactType} '{ArtifactId}' v{Version}." })
 
-        let sourceRefs: ExplanationSourceArtifactRef list =
+        let reqRefs: ExplanationSourceArtifactRef list =
             req.EvidenceRefs
             |> List.map(fun r ->
                 { ArtifactType = r.ArtifactType
                   ArtifactId = r.ArtifactId
                   Version = r.Version
                   Properties = r.Properties })
+
+        let sourceRefs =
+            (reqRefs @ additionalRefs)
+            |> List.distinctBy(fun r -> (r.ArtifactType, r.ArtifactId, r.Version))
 
         let factors: FactorContribution list = []
 
@@ -49,7 +56,7 @@ let toEstablishCmd
                 artifactType
                 artifactId
                 req.Version
-                [] // decision traces populated from domain context
+                traces
                 sourceRefs
                 factors
                 template
@@ -73,7 +80,7 @@ let toEstablishCmd
                 completenessScore
                 missingEvidence
                 req.WhatIfAssumption
-                []
+                traces
 
         let id = DemandExplanationId.ofComponents artifactType artifactId req.Version
 
@@ -92,6 +99,13 @@ let toEstablishCmd
 
     create <!> required "ExplainedArtifactType" req.ExplainedArtifactType
     <*> required "ExplainedArtifactId" req.ExplainedArtifactId
+
+/// Translates EstablishDemandExplanationReq into EstablishExplanationCmd
+let toEstablishCmd
+    (policy: ExplanationGovernancePolicy)
+    (req: EstablishDemandExplanationReq)
+    : Validation<EstablishExplanationCmd, DomainError> =
+    toEstablishCmdWithEvidence policy [] [] req
 
 /// Maps DemandExplanationEvent to ARS enterprise event identifier
 let toArsEventId: DemandExplanationEvent -> string =

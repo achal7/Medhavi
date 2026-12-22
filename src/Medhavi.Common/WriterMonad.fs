@@ -1,4 +1,4 @@
-namespace Medhavi.Commons
+namespace Medhavi.Common
 
 open Medhavi.Common
 

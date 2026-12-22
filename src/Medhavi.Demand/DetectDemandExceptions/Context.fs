@@ -3,6 +3,7 @@ module Medhavi.Demand.DetectDemandExceptions.Context
 
 open System
 open System.Threading
+open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -27,7 +28,9 @@ let create
     (deps: EnvelopeStoreDependencies<DemandExceptionEvent>)
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<DemandExceptionEvent, DemandExceptionEvidenceDto, DemandExceptionEvidenceId>)
-    (policy: DemandExceptionEvidencePolicy)
+    (getPolicy: unit -> Task<DemandExceptionEvidencePolicy>)
+    (listQualityAssessments: unit -> Task<ForecastQualityAssessmentDto list>)
+    (defaultScopeId: string)
     : TaskResult<DemandExceptionContext, ApplicationError> =
     taskResult {
 
@@ -52,16 +55,22 @@ let create
             DemandExceptionEvidence.Capabilities.create
                 repo
                 publishKnowledge
-                policy
+                getPolicy
                 deps
 
         // 4. Instantiate parent capability API
-        let commands = Capabilities.create aggregateApi deps.DispatchEnvelope
+        let commands = Capabilities.create aggregateApi
 
         // 5. Wire workflow
         let workflowDeps: DemandExceptionWorkflowDependencies =
-            { Subscribe = deps.Subscribe
-              ExceptionApi = commands }
+            { QualityAlertCodec = Medhavi.Foundation.Codec.json
+              CriticalBehaviorCodec = Medhavi.Foundation.Codec.json
+              ExceptionEventCodec = Medhavi.Foundation.Codec.json
+              Subscribe = deps.Subscribe
+              DispatchEnvelope = deps.DispatchEnvelope
+              ListQualityAssessments = listQualityAssessments
+              ExceptionApi = commands
+              DefaultScopeId = defaultScopeId }
 
         let! workflowSub: IDisposable =
             createDemandExceptionWorkflow workflowDeps CancellationToken.None
@@ -69,10 +78,17 @@ let create
             |> TaskResult.mapError (fun err ->
                 Infrastructure(EventStore($"Failed to create demand exception workflow: {err}")))
 
+        let! notifSub: IDisposable =
+            createDemandExceptionNotificationNodeWorkflow workflowDeps CancellationToken.None
+            |> TaskResult.ofTaskValue
+            |> TaskResult.mapError (fun err ->
+                Infrastructure(EventStore($"Failed to create demand exception notification workflow: {err}")))
+
         // 6. Lifecycle disposables
         let dispose () =
             queryCtx.Dispose()
             workflowSub.Dispose()
+            notifSub.Dispose()
 
         return
             { Commands = commands

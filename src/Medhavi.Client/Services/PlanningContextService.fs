@@ -74,4 +74,4 @@ module PlanningContextService =
         { Scenario = ScenarioId.baseline
           Horizon = defaultHorizon
           PlantId = None
-          ScopeId = Some "PS-GLOBAL-SUPPLY-CHAIN" }
+          ScopeId = Some "GlobalSupplyChain" }

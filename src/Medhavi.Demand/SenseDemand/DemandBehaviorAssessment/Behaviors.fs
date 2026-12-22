@@ -72,6 +72,42 @@ let initializeBaseline: Decide<DemandBehaviorAssessment, InitializeBaselineCmd, 
                         "Demand Behavior Assessment baseline initialized"
         }
 
+/// AB-D-010: Refresh Baseline parameters for existing Item-Location (BN-D-001)
+let refreshBaseline: Decide<DemandBehaviorAssessment, RefreshBaselineCmd, DemandBehaviorEvent> =
+    fun (cmd: RefreshBaselineCmd) (state: DemandBehaviorAssessment option) ->
+        result {
+            match state with
+            | None ->
+                return!
+                    Error(
+                        DomainError.notFound(
+                            "DemandBehaviorAssessment",
+                            DemandBehaviorAssessmentId.value cmd.AssessmentId
+                        )
+                    )
+            | Some current ->
+                let updated =
+                    { current with
+                        BaselineMean = cmd.BaselineMean
+                        BaselineStdDev = cmd.BaselineStdDev }
+
+                let events = [ BaselineRefreshed updated ]
+
+                let decision: DecisionOutcome<string> =
+                    { Outcome = "BaselineRefreshed"
+                      Evaluations = [] }
+
+                return
+                    buildDecisionTrace
+                        None
+                        None
+                        Capabilities.senseDemand.Id
+                        decision
+                        (Some current)
+                        events
+                        "Demand Behavior Assessment baseline refreshed from published Demand Understanding"
+        }
+
 /// AB-D-010: Maintain Demand Behavior Understanding (Evaluate Signal)
 let evaluateSignal
     (sensingPolicy: DemandSensingPolicy)
@@ -144,16 +180,7 @@ let evaluateSignal
                             events
                             decision.Outcome.Determination.Rationale
                 else
-                    // No state transition; assessment reflects evaluated deviation magnitude and direction
-                    let updatedAssessment =
-                        { current with
-                            LastDeviationMagnitude = Some(abs decision.Outcome.Deviation.MagnitudeSigma)
-                            Direction = Some decision.Outcome.Deviation.Direction
-                            CorroborationCount = cmd.CorroboratingSources.Length
-                            AssessmentConfidence = decision.Outcome.Deviation.AssessmentConfidence }
-
-                    let events = []
-
+                    // No state transition per FS-D-009 ("If outcome is No Change: terminate"); zero events emitted
                     return
                         buildDecisionTrace
                             (Some sensingPolicy.PolicyId)
@@ -161,43 +188,51 @@ let evaluateSignal
                             ArsIdentifiers.Decisions.evaluateDemandSignalForStateChange.Id
                             decision
                             (Some current)
-                            events
+                            []
                             decision.Outcome.Determination.Rationale
         }
+
+/// AB-D-010: Evaluate Forecast Refresh Trigger on Critical State (DE-D-007), returning both trace Decision and typed outcome.
+let evaluateForecastRefreshOutcome
+    (triggerPolicy: ForecastRefreshTriggerPolicy)
+    (cmd: EvaluateForecastRefreshCmd)
+    (state: DemandBehaviorAssessment option)
+    : Result<Decision<DemandBehaviorAssessment, DemandBehaviorEvent> * Decisions.ForecastRefreshDecision, DomainError> =
+    result {
+        match state with
+        | None ->
+            return!
+                Error(
+                    DomainError.notFound(
+                        "DemandBehaviorAssessment",
+                        DemandBehaviorAssessmentId.value cmd.AssessmentId
+                    )
+                )
+        | Some current ->
+            let input: Rules.RefreshEvaluationInput =
+                { CurrentState = current.CurrentState
+                  ForecastAgeHours = cmd.ForecastAgeHours
+                  ExpectedAccuracyImprovementWape = cmd.ExpectedAccuracyImprovementWape
+                  IsCriticalItem = cmd.IsCriticalItem
+                  Policy = triggerPolicy }
+
+            let! decision = Decisions.evaluateForecastRefresh Rules.refreshEvaluationRules input
+
+            let traceDecision =
+                buildDecisionTrace
+                    (Some triggerPolicy.PolicyId)
+                    (Some triggerPolicy.Version)
+                    ArsIdentifiers.Decisions.triggerForecastRefreshOnCriticalState.Id
+                    decision
+                    (Some current)
+                    []
+                    decision.Outcome.Rationale
+
+            return (traceDecision, decision.Outcome)
+    }
 
 /// AB-D-010: Evaluate Forecast Refresh Trigger on Critical State (DE-D-007)
 let evaluateForecastRefresh
     (triggerPolicy: ForecastRefreshTriggerPolicy)
     : Decide<DemandBehaviorAssessment, EvaluateForecastRefreshCmd, DemandBehaviorEvent> =
-    fun (cmd: EvaluateForecastRefreshCmd) (state: DemandBehaviorAssessment option) ->
-        result {
-            match state with
-            | None ->
-                return!
-                    Error(
-                        DomainError.notFound(
-                            "DemandBehaviorAssessment",
-                            DemandBehaviorAssessmentId.value cmd.AssessmentId
-                        )
-                    )
-            | Some current ->
-                let input: Rules.RefreshEvaluationInput =
-                    { CurrentState = current.CurrentState
-                      ForecastAgeHours = cmd.ForecastAgeHours
-                      ExpectedAccuracyImprovementWape = cmd.ExpectedAccuracyImprovementWape
-                      Policy = triggerPolicy }
-
-                let! decision = Decisions.evaluateForecastRefresh Rules.refreshEvaluationRules input
-
-                let events = []
-
-                return
-                    buildDecisionTrace
-                        (Some triggerPolicy.PolicyId)
-                        (Some triggerPolicy.Version)
-                        ArsIdentifiers.Decisions.triggerForecastRefreshOnCriticalState.Id
-                        decision
-                        (Some current)
-                        events
-                        decision.Outcome.Rationale
-        }
+    fun cmd state -> evaluateForecastRefreshOutcome triggerPolicy cmd state |> Result.map fst
