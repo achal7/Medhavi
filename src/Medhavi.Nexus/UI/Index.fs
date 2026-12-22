@@ -14,7 +14,7 @@ type Index() =
     inherit Component()
 
     [<Inject>]
-    member val Config: NexusConfig = Unchecked.defaultof<NexusConfig> with get, set
+    member val Config: HostConfig.NexusConfig = Unchecked.defaultof<HostConfig.NexusConfig> with get, set
 
     override this.Render() =
         let themeCss =

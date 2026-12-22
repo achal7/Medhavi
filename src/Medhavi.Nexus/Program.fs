@@ -12,6 +12,7 @@ open Microsoft.Extensions.Logging
 open Radzen
 open Bolero.Server
 open Medhavi.Client
+open Medhavi.Common.Validation
 open Medhavi.Foundation.Observation
 open Medhavi.Infrastructure.Observation
 open Medhavi.Nexus.Configuration
@@ -23,26 +24,20 @@ let private runAsync (args: string array) : Task<int> =
     task {
         let builder = WebApplication.CreateBuilder(args)
 
-        match loadClientConfiguration builder.Environment.EnvironmentName builder.Configuration,
-              NexusConfig.load builder.Configuration with
-        | Error clientErrs, _ ->
-            eprintfn $"[Medhavi.Nexus] Application configuration is invalid: %A{clientErrs}"
+        let configValidation =
+            lift2
+                (fun clientCfg hostCfg -> clientCfg, hostCfg)
+                (ClientConfig.validation builder.Environment.EnvironmentName builder.Configuration)
+                (HostConfig.validation builder.Configuration)
+
+        match configValidation with
+        | Invalid errs ->
+            eprintfn $"[Medhavi.Nexus] Configuration validation failed: {ConfigParsing.formatFailures errs}"
             return 1
-        | _, Error hostErrs ->
-            eprintfn $"[Medhavi.Nexus] Host configuration validation failed: {NexusConfig.formatFailures hostErrs}"
-            return 1
-        | Ok applicationConfiguration, Ok nexusConfig ->
+        | Valid(applicationConfiguration, nexusConfig) ->
             builder.WebHost.UseStaticWebAssets() |> ignore
 
-            let logMinLevel =
-                match nexusConfig.Logging.MinimumLevel.ToLowerInvariant() with
-                | "trace" -> LogLevel.Trace
-                | "debug" -> LogLevel.Debug
-                | "warning" -> LogLevel.Warning
-                | "error"
-                | "errors" -> LogLevel.Error
-                | "critical" -> LogLevel.Critical
-                | _ -> LogLevel.Information
+            let logMinLevel = nexusConfig.Logging.MinimumLevel
 
             builder.Logging.ClearProviders() |> ignore
             builder.Logging.SetMinimumLevel(logMinLevel) |> ignore
@@ -53,8 +48,8 @@ let private runAsync (args: string array) : Task<int> =
             let fileLoggerOptions: FileLoggerOptions =
                 { FilePathPattern = nexusConfig.Logging.FilePath
                   MinimumLevel = logMinLevel
-                  BatchSize = nexusConfig.Logging.MailboxBatchSize
-                  FlushIntervalMs = nexusConfig.Logging.MailboxTimeoutMs }
+                  BatchSize = nexusConfig.Logging.BatchSize
+                  FlushIntervalMs = nexusConfig.Logging.FlushIntervalMs }
 
             let fileLoggerProvider, fileLoggerSink = FileLogger.createProvider fileLoggerOptions
 
@@ -63,23 +58,13 @@ let private runAsync (args: string array) : Task<int> =
                 printfn $"[Medhavi.Nexus] File logging active -> {nexusConfig.Logging.FilePath}"
 
             builder.Services.AddSingleton<FileLoggerSink>(fileLoggerSink) |> ignore
-            builder.Services.AddSingleton<NexusConfig>(nexusConfig) |> ignore
-
-            let telemetrySeverity =
-                match nexusConfig.Telemetry.MinimumSeverity.ToLowerInvariant() with
-                | "trace" -> TelemetrySeverity.Trace
-                | "debug" -> TelemetrySeverity.Debug
-                | "warning" -> TelemetrySeverity.Warning
-                | "errors"
-                | "error" -> TelemetrySeverity.Errors
-                | "critical" -> TelemetrySeverity.Critical
-                | _ -> TelemetrySeverity.Information
+            builder.Services.AddSingleton<HostConfig.NexusConfig>(nexusConfig) |> ignore
 
             let telemetryOptions: TelemetrySinkOptions =
                 { ConsoleEnabled = nexusConfig.Telemetry.ConsoleEnabled
                   FileEnabled = nexusConfig.Telemetry.FileEnabled
                   FilePathPattern = nexusConfig.Telemetry.FilePath
-                  MinimumSeverity = telemetrySeverity
+                  MinimumSeverity = nexusConfig.Telemetry.MinimumSeverity
                   BatchSize = nexusConfig.Telemetry.BatchSize
                   FlushIntervalMs = nexusConfig.Telemetry.FlushIntervalMs }
 

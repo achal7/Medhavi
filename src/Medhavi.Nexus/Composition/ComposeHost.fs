@@ -58,7 +58,7 @@ let private startModulesInOrder
     loop [] ordered
 
 let composeAll
-    (config: NexusConfig)
+    (config: HostConfig.NexusConfig)
     (logger: ILogger)
     (knowledge: KnowledgeRepresentation)
     (telemetry: TelemetryEvent -> unit)
@@ -89,42 +89,11 @@ let composeAll
                 DateTimeOffset.UtcNow)
 
         // Phase 1: bootstrap each opaque bounded context (no cross-BC event emission yet).
-        let masterDataCfg: Medhavi.MasterData.Module.MasterDataConfig =
-            {
-                CatalogDocumentKey = "ReferenceCatalog.json"
-            }
-
-        let coreCfg: Medhavi.Core.Module.CoreConfig =
-            {
-                DefaultPlanningScopeId = config.Modules.Core.DefaultPlanningScopeId
-            }
-
-        let demandCfg: Medhavi.Demand.Module.DemandConfig =
-            {
-                DefaultPlanningScopeId = config.Modules.Demand.DefaultPlanningScopeId
-                DefaultLocationId = config.Modules.Demand.DefaultLocationId
-                DefaultItemId = config.Modules.Demand.DefaultItemId
-            }
-
-        let supplyCfg: Medhavi.Supply.Module.SupplyConfig =
-            {
-                DefaultPlanningScopeId = config.Modules.Supply.DefaultPlanningScopeId
-                DefaultHorizonId = config.Modules.Supply.DefaultHorizonId
-                DefaultPeriodId = config.Modules.Supply.DefaultPeriodId
-                DefaultLocationId = config.Modules.Supply.DefaultLocationId
-                DefaultResourceId = config.Modules.Supply.DefaultResourceId
-                DefaultSupplierId = config.Modules.Supply.DefaultSupplierId
-                DefaultItemId = config.Modules.Supply.DefaultItemId
-                DefaultProcurementReqId = config.Modules.Supply.DefaultProcurementReqId
-                DefaultProcurementPlanId = config.Modules.Supply.DefaultProcurementPlanId
-                DefaultCycleId = config.Modules.Supply.DefaultCycleId
-                DefaultPublicationAuthority = config.Modules.Supply.DefaultPublicationAuthority
-            }
-
-        let promiseCfg: Medhavi.Promise.Module.PromiseConfig =
-            {
-                DefaultPlanningScopeId = config.Modules.Promise.DefaultPlanningScopeId
-            }
+        let masterDataCfg = config.Modules.MasterData
+        let coreCfg = config.Modules.Core
+        let demandCfg = config.Modules.Demand
+        let supplyCfg = config.Modules.Supply
+        let promiseCfg = config.Modules.Promise
 
         let! (masterDataMod: HostedModule<MasterDataModuleApi>) =
             Medhavi.MasterData.Module.bootstrap masterDataCfg platform.Deps
