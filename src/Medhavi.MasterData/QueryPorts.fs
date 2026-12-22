@@ -1,0 +1,2 @@
+﻿module Medhavi.MasterData.QueryPorts
+
