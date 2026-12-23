@@ -90,7 +90,7 @@ module Context =
                   DefaultLocationId = defaultLocationId
                   DefaultPeriodId = defaultPeriodId }
 
-            let! (sub1: IDisposable) = createPositionUpdateWorkflow wfDeps CancellationToken.None
+            // Position update workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             let! (sub2: IDisposable) = createPolicyUpdateWorkflow wfDeps CancellationToken.None
             let! (sub3: IDisposable) = createHealthAssessmentWorkflow wfDeps CancellationToken.None
             let! (sub4: IDisposable) = createNotificationNodeWorkflow wfDeps CancellationToken.None
@@ -99,7 +99,6 @@ module Context =
                 posQueryCtx.Dispose ()
                 polQueryCtx.Dispose ()
                 healthQueryCtx.Dispose ()
-                sub1.Dispose ()
                 sub2.Dispose ()
                 sub3.Dispose ()
                 sub4.Dispose ()

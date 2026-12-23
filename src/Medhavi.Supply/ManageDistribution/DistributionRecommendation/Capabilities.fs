@@ -34,16 +34,16 @@ module Capabilities =
 
                 do! requireEntityExists ports.DistributionRequirementExists cmd.RequirementId "DistributionRequirement" DistributionRequirementId.value
 
-                let! (reqFactOpt: TransferRequirementFact option) = protect (ports.GetTransferRequirement cmd.RequirementId)
+                let! (reqFactOpt: TransferRequirementFact option) = ports.GetTransferRequirement cmd.RequirementId
 
                 match reqFactOpt with
                 | None ->
                     return! TaskResult.fail (Domain(DomainError.notFound("TransferRequirement", DistributionRequirementId.value cmd.RequirementId)))
                 | Some reqFact ->
-                    let! (candidateLanes: CandidateLaneFact list) = protect (ports.GetCandidateTransportationLanes reqFact.Item reqFact.DestinationLocation)
+                    let! (candidateLanes: CandidateLaneFact list) = ports.GetCandidateTransportationLanes reqFact.Item reqFact.DestinationLocation
                     let sourceLocations = candidateLanes |> List.map (fun l -> l.SourceLocation) |> List.distinct
-                    let! (inventoryPositions: Map<LocationId, decimal>) = protect (ports.GetSourceInventoryPositions reqFact.Item sourceLocations)
-                    let! (dockCap: DockCapacityFact option) = protect (ports.GetDockCapacity reqFact.DestinationLocation reqFact.RequiredArrivalDate)
+                    let! (inventoryPositions: Map<LocationId, decimal>) = ports.GetSourceInventoryPositions reqFact.Item sourceLocations
+                    let! (dockCap: DockCapacityFact option) = ports.GetDockCapacity reqFact.DestinationLocation reqFact.RequiredArrivalDate
 
                     let! scopeId = liftValidation (validatePlanningScopeId "ENTERPRISE")
 

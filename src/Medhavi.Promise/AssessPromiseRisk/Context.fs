@@ -64,21 +64,10 @@ module Context =
             // 3. Instantiate Parent Capability API
             let apis = Capabilities.create riskAggApi
 
-            // 4. Wire workflow dependencies
-            let workflowDeps: AssessPromiseRiskWorkflowDependencies =
-                { RiskCodec = Medhavi.Foundation.Codec.json
-                  Subscribe = riskDeps.Subscribe
-                  DispatchEnvelope = riskDeps.DispatchEnvelope
-                  Apis = apis
-                  DefaultScopeId = PlanningScopeId.value defaultScopeId }
-
-            let! sub: IDisposable =
-                createRiskMonitoringWorkflow workflowDeps CancellationToken.None
-
+            // 4. Risk monitoring workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             // 5. Combine lifecycle disposables
             let dispose () =
                 riskQueryCtx.Dispose ()
-                sub.Dispose ()
 
             return
                 { Commands = apis

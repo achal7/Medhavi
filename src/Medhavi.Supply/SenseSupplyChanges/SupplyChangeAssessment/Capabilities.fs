@@ -32,7 +32,7 @@ module Capabilities =
 
         let assess (req: AssessSupplyChangeReq) : Task<Result<SupplyChangeAssessmentAggregate, ApplicationError>> =
             taskResult {
-                let! baselineOpt: BaselineSupplyFact option = protect(ports.GetBaselineSupplyFact req.MonitoredEntityId)
+                let! baselineOpt: BaselineSupplyFact option = ports.GetBaselineSupplyFact req.MonitoredEntityId
 
                 let! baseFact: BaselineSupplyFact =
                     match baselineOpt with
@@ -41,7 +41,7 @@ module Capabilities =
                     |> TaskResult.ofResult
 
                 let window = TimeSpan.FromHours(float policy.CorroborationTimeWindowHours)
-                let! corrobCount = ports.GetCorroboratingSignalsCount req.MonitoredEntityId window
+                let! corrobCount = ports.GetCorroboratingSignalsCount req.MonitoredEntityId window req.SourceId
 
                 let baseline: BaselineEntityFact =
                     {

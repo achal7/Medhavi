@@ -25,17 +25,8 @@ module Context =
 
             let aggApi = Capabilities.create policy ports
 
-            let workflowDeps: EvaluateATPWorkflowDependencies =
-                { AssessmentCodec = Medhavi.Foundation.Codec.json
-                  Subscribe = deps.Subscribe
-                  DispatchEnvelope = deps.DispatchEnvelope
-                  DefaultScopeId = defaultScopeId }
-
-            let! workflowSub: IDisposable =
-                createATPWorkflow workflowDeps CancellationToken.None
-
-            let dispose () =
-                workflowSub.Dispose ()
+            // ATP workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
+            let dispose () = ()
 
             return
                 { Commands = aggApi

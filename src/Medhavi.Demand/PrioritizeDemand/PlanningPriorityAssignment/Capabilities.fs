@@ -41,34 +41,33 @@ module Capabilities =
 
                 // Attempt to enrich missing dimensions via ports
                 let! effectiveCmd =
-                    task {
+                    taskResult {
                         let! revOpt =
                             match cmd.RevenueContribution with
-                            | Some v -> Task.FromResult(Some v)
+                            | Some v -> TaskResult.return'(Some v)
                             | None -> ports.GetRevenueContribution cmd.EntityType.AsString cmd.EntityId
 
                         let! stratOpt =
                             match cmd.StrategicImportance with
-                            | Some v -> Task.FromResult(Some v)
+                            | Some v -> TaskResult.return'(Some v)
                             | None -> ports.GetStrategicImportance cmd.EntityType.AsString cmd.EntityId
 
                         let! riskOpt =
                             match cmd.RiskExposure with
-                            | Some v -> Task.FromResult(Some v)
+                            | Some v -> TaskResult.return'(Some v)
                             | None -> ports.GetRiskExposure cmd.EntityType.AsString cmd.EntityId
 
                         let! contOpt =
                             match cmd.ContractualObligation with
-                            | Some v -> Task.FromResult(Some v)
+                            | Some v -> TaskResult.return'(Some v)
                             | None -> ports.GetContractualObligation cmd.EntityType.AsString cmd.EntityId
 
                         return
-                            Ok
-                                { cmd with
-                                    RevenueContribution = revOpt
-                                    StrategicImportance = stratOpt
-                                    RiskExposure = riskOpt
-                                    ContractualObligation = contOpt }
+                            { cmd with
+                                RevenueContribution = revOpt
+                                StrategicImportance = stratOpt
+                                RiskExposure = riskOpt
+                                ContractualObligation = contOpt }
                     }
 
                 let pipeline =

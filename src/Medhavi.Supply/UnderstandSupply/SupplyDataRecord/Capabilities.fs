@@ -85,11 +85,11 @@ module Capabilities =
             taskResult {
                 let! cmd = liftValidation(ACL.toReceiveCmd req)
 
-                do! requireEntityExistsOfTask ports.ItemExists cmd.Item "Item" ItemId.value
+                do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
 
                 let! (_: unit) =
                     match cmd.SupplierIdentifier with
-                    | Some supp -> requireEntityExistsOfTask ports.SupplierExists supp "Supplier" SupplierId.value
+                    | Some supp -> requireEntityExists ports.SupplierExists supp "Supplier" SupplierId.value
                     | None -> TaskResult.return'()
 
                 let! (_: unit) =

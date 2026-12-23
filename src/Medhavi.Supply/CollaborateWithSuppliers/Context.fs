@@ -80,43 +80,47 @@ module Context =
             // 2. Fact Providers (A5: refuse fabricated defaults when upstream telemetry/portfolio facts are missing)
             let factsProvider: SupplierCommitment.SupplierEvaluationFactsProvider =
                 fun supplierId _itemId ->
-                    task {
+                    taskResult {
                         let sid = SupplierId.value supplierId
+                        let! (telemetryOpt: SupplierTelemetryFact option) = ports.GetSupplierTelemetry supplierId
 
-                        match! ports.GetSupplierTelemetry supplierId with
+                        match telemetryOpt with
                         | Some t ->
                             return
-                                Ok
-                                    { AcknowledgeHours = t.AverageAcknowledgementHours
-                                      CommitHours = t.AverageCommitmentHours
-                                      HistoricalOtif = t.HistoricalOTIF
-                                      IsCriticalItem = false
-                                      ActiveRiskSignals = [] }
-                        | None -> return Error(ApplicationError.Domain(DomainError.notFound("SupplierTelemetry", sid)))
+                                { AcknowledgeHours = t.AverageAcknowledgementHours
+                                  CommitHours = t.AverageCommitmentHours
+                                  HistoricalOtif = t.HistoricalOTIF
+                                  IsCriticalItem = false
+                                  ActiveRiskSignals = [] }
+                        | None ->
+                            return! TaskResult.fail(ApplicationError.Domain(DomainError.notFound("SupplierTelemetry", sid)))
                     }
 
             let assessmentFactsProvider: SupplierCommitmentAssessment.SupplierAssessmentFactsProvider =
                 fun supplierId ->
-                    task {
+                    taskResult {
                         let sid = SupplierId.value supplierId
                         let! portfolioOpt = ports.GetSupplierPortfolio supplierId
-                        let! telemetryOpt = ports.GetSupplierTelemetry supplierId
+                        let! (telemetryOpt: SupplierTelemetryFact option) = ports.GetSupplierTelemetry supplierId
 
                         match portfolioOpt, telemetryOpt with
-                        | Some portfolio, Some telemetry -> return Ok(portfolio, telemetry)
-                        | None, _ -> return Error(ApplicationError.Domain(DomainError.notFound("SupplierPortfolio", sid)))
-                        | _, None -> return Error(ApplicationError.Domain(DomainError.notFound("SupplierTelemetry", sid)))
+                        | Some portfolio, Some telemetry -> return (portfolio, telemetry)
+                        | None, _ ->
+                            return! TaskResult.fail(ApplicationError.Domain(DomainError.notFound("SupplierPortfolio", sid)))
+                        | _, None ->
+                            return! TaskResult.fail(ApplicationError.Domain(DomainError.notFound("SupplierTelemetry", sid)))
                     }
 
             let scopeAssessmentsProvider: SupplierCollaborationHealth.ScopeAssessmentsProvider =
                 fun scopeId ->
-                    task {
+                    taskResult {
                         let! suppliers = ports.GetScopeSuppliers scopeId
 
                         let! (assessments: Result<SupplierCommitmentAssessment option, RepositoryError> array) =
                             suppliers
                             |> List.map(fun sid -> assessmentRepo.Get sid)
                             |> Task.WhenAll
+                            |> TaskResult.ofTaskValue
 
                         let folder
                             (accRes: Result<SupplierCommitmentAssessmentFact list, ApplicationError>)
@@ -142,10 +146,11 @@ module Context =
 
                                 Ok(fact :: facts)
 
-                        return
+                        return!
                             assessments
                             |> Array.fold folder (Ok [])
                             |> Result.map List.rev
+                            |> TaskResult.ofResult
                     }
 
             // 3. Child Aggregate APIs

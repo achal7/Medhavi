@@ -62,30 +62,52 @@ module Context =
                 healthQueryService CapacityHealth.Projection.apply healthFilter healthInitial "CapacityHealth"
 
             // 2. Scope Positions Provider for Health synthesis
-            let scopePositionsProvider (scopeId: PlanningScopeId) : Task<CapacityPositionFact list> =
-                task {
-                    let! resourceIds = ports.GetScopeResources scopeId
-                    let! (assessments: Result<CapacityPositionAssessment option, RepositoryError> array) =
-                        resourceIds
-                        |> List.map (fun rid -> positionRepo.Get rid)
-                        |> Task.WhenAll
+            let scopePositionsProvider: CapacityHealth.ScopePositionsTaskProvider =
+                fun scopeId ->
+                    taskResult {
+                        let! resourceIds = ports.GetScopeResources scopeId
 
-                    return
-                        assessments
-                        |> Array.choose (function Ok(Some a) -> Some a | _ -> None)
-                        |> Array.map (fun a ->
-                            { ResourceId = a.ResourceId
-                              EffectiveUtilization = a.EffectiveUtilization
-                              UtilizationStatus = a.UtilizationStatus
-                              ConstraintStatus = a.ConstraintStatus
-                              BottleneckStatus = a.BottleneckStatus
-                              HasSinglePointOfFailureRisk = a.HasSinglePointOfFailureRisk
-                              ChangeEventsCount = a.ChangeHistory.Length
-                              AvailableCapacityHours = a.AvailableCapacityHours
-                              CurrentCommittedHours = a.CurrentCommittedHours
-                              ProjectedPlannedHours = a.ProjectedPlannedHours })
-                        |> Array.toList
-                }
+                        let! (assessments: Result<CapacityPositionAssessment option, RepositoryError> array) =
+                            resourceIds
+                            |> List.map(fun rid -> positionRepo.Get rid)
+                            |> Task.WhenAll
+                            |> TaskResult.ofTaskValue
+
+                        let! (facts: CapacityPositionFact list) =
+                            assessments
+                            |> Array.fold
+                                (fun accRes res ->
+                                    match accRes, res with
+                                    | Error e, _ -> Error e
+                                    | Ok _, Error repoErr ->
+                                        Error(
+                                            ApplicationError.Infrastructure(
+                                                InfrastructureError.Database $"CapacityPositionAssessment.Get: %A{repoErr}"
+                                            )
+                                        )
+                                    | Ok acc, Ok None -> Ok acc
+                                    | Ok acc, Ok(Some a) ->
+                                        Ok(
+                                            {
+                                                ResourceId = a.ResourceId
+                                                EffectiveUtilization = a.EffectiveUtilization
+                                                UtilizationStatus = a.UtilizationStatus
+                                                ConstraintStatus = a.ConstraintStatus
+                                                BottleneckStatus = a.BottleneckStatus
+                                                HasSinglePointOfFailureRisk = a.HasSinglePointOfFailureRisk
+                                                ChangeEventsCount = a.ChangeHistory.Length
+                                                AvailableCapacityHours = a.AvailableCapacityHours
+                                                CurrentCommittedHours = a.CurrentCommittedHours
+                                                ProjectedPlannedHours = a.ProjectedPlannedHours
+                                            }
+                                            :: acc
+                                        ))
+                                (Ok [])
+                            |> Result.map List.rev
+                            |> TaskResult.ofResult
+
+                        return facts
+                    }
 
             // 3. Child Aggregate APIs
             let posApi = CapacityPosition.Capabilities.create positionRepo publishKnowledge positionDeps ports positionPolicy
@@ -104,14 +126,13 @@ module Context =
                   DefaultScopeId = defaultScopeId
                   DefaultPeriodId = defaultPeriodId }
 
-            let! (sub1: IDisposable) = Workflows.createPositionUpdateWorkflow wfDeps CancellationToken.None
+            // Position update workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             let! (sub2: IDisposable) = Workflows.createHealthAssessmentWorkflow wfDeps CancellationToken.None
             let! (sub3: IDisposable) = Workflows.createNotificationNodeWorkflow wfDeps CancellationToken.None
 
             let dispose () =
                 posQueryCtx.Dispose ()
                 healthQueryCtx.Dispose ()
-                sub1.Dispose ()
                 sub2.Dispose ()
                 sub3.Dispose ()
 

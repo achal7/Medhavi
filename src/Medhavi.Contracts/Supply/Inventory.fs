@@ -112,16 +112,6 @@ type PublishInventoryHealthReq =
 
 // ---------- Business Notifications ----------
 
-/// BN-S-020: Inventory Position Assessment Changed
-type InventoryPositionAssessmentChangedNotification =
-    { ItemId: string
-      LocationId: string
-      HealthStatus: string
-      RiskLevel: string
-      CoverageStatus: string
-      ChangeTimestamp: DateTimeOffset
-      ReasonCode: string }
-
 /// BN-S-021: Inventory Policy Assignment Updated
 type InventoryPolicyAssignmentUpdatedNotification =
     { ItemId: string

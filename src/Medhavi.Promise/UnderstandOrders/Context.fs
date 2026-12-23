@@ -97,23 +97,11 @@ module Context =
             // 4. Instantiate Parent Capability API
             let apis = UnderstandOrders.Capabilities.create orderBookAggApi profileAggApi
 
-            // 5. Wire workflow dependencies
-            let workflowDeps: UnderstandOrdersWorkflowDependencies =
-                { SnapshotCodec = Medhavi.Foundation.Codec.json
-                  ProfileCodec = Medhavi.Foundation.Codec.json
-                  Subscribe = orderBookDeps.Subscribe
-                  DispatchEnvelope = orderBookDeps.DispatchEnvelope
-                  Apis = apis
-                  DefaultScopeId = defaultScopeId }
-
-            let! orderValSub: IDisposable =
-                createOrderValidationWorkflow workflowDeps CancellationToken.None
-
+            // 5. Order validation workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             // 6. Combine lifecycle disposables
             let dispose () =
                 orderBookQueryCtx.Dispose ()
                 profileQueryCtx.Dispose ()
-                orderValSub.Dispose ()
 
             return
                 { Commands = apis

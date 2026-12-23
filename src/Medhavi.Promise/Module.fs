@@ -8,6 +8,7 @@ open Medhavi.Contracts
 open Medhavi.Contracts.Promise
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution
+open Medhavi.Foundation.Execution.AggregateStages
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
@@ -20,6 +21,145 @@ type private PromiseMdMsg =
     | PrMdSet of MasterDataCatalogPublishedNotification
     | PrMdTryGet of AsyncReplyChannel<MasterDataCatalogPublishedNotification option>
     | PrMdStop of AsyncReplyChannel<unit>
+
+type private ItemPriorityState =
+    {
+        Priorities: Map<string, PlanningPriorityChangedNotification>
+        AbcSegments: Map<string, PlanningClassificationChangedNotification>
+        XyzSegments: Map<string, PlanningClassificationChangedNotification>
+        Hydrated: bool
+    }
+
+type private ItemPriorityMsg =
+    | IpSetPriority of PlanningPriorityChangedNotification
+    | IpSetClassification of PlanningClassificationChangedNotification
+    | IpMarkHydrated
+    | IpGetState of AsyncReplyChannel<ItemPriorityState>
+    | IpStop of AsyncReplyChannel<unit>
+
+let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformDeps) =
+    let priorityCodec = Medhavi.Foundation.Codec.json<PlanningPriorityChangedNotification>
+    let classCodec = Medhavi.Foundation.Codec.json<PlanningClassificationChangedNotification>
+
+    let initialState =
+        {
+            Priorities = Map.empty
+            AbcSegments = Map.empty
+            XyzSegments = Map.empty
+            Hydrated = false
+        }
+
+    let agent =
+        MailboxProcessor<ItemPriorityMsg>.Start(fun inbox ->
+            let rec loop (state: ItemPriorityState) =
+                async {
+                    match! inbox.Receive() with
+                    | IpStop ch ->
+                        ch.Reply()
+                        return ()
+                    | IpMarkHydrated -> return! loop { state with Hydrated = true }
+                    | IpGetState ch ->
+                        ch.Reply state
+                        return! loop state
+                    | IpSetPriority notif ->
+                        if notif.EntityType <> "Item" then
+                            return! loop state
+                        else
+                            let nextPriorities =
+                                match Map.tryFind notif.EntityId state.Priorities with
+                                | Some prev when prev.Timestamp > notif.Timestamp -> state.Priorities
+                                | _ -> Map.add notif.EntityId notif state.Priorities
+
+                            return! loop { state with Priorities = nextPriorities }
+                    | IpSetClassification notif ->
+                        if notif.EntityType <> "Item" then
+                            return! loop state
+                        elif notif.ClassificationType = "ABC" then
+                            let nextAbc =
+                                match Map.tryFind notif.EntityId state.AbcSegments with
+                                | Some prev when prev.Timestamp > notif.Timestamp -> state.AbcSegments
+                                | _ -> Map.add notif.EntityId notif state.AbcSegments
+
+                            return! loop { state with AbcSegments = nextAbc }
+                        elif notif.ClassificationType = "XYZ" then
+                            let nextXyz =
+                                match Map.tryFind notif.EntityId state.XyzSegments with
+                                | Some prev when prev.Timestamp > notif.Timestamp -> state.XyzSegments
+                                | _ -> Map.add notif.EntityId notif state.XyzSegments
+
+                            return! loop { state with XyzSegments = nextXyz }
+                        else
+                            return! loop state
+                }
+
+            loop initialState)
+
+    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
+        if env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.planningPriorityChanged.Id then
+            match priorityCodec.Decode env.Envelope.DataJson with
+            | Ok notif ->
+                agent.Post(IpSetPriority notif)
+                Ok()
+            | Error err ->
+                Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-020: {err}"))
+        elif env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.planningClassificationChanged.Id then
+            match classCodec.Decode env.Envelope.DataJson with
+            | Ok notif ->
+                agent.Post(IpSetClassification notif)
+                Ok()
+            | Error err ->
+                Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-017: {err}"))
+        else
+            Ok()
+
+    let _sub =
+        runtime.RegisterDeferredSubscription
+            "Promise.ItemPlanningPriority"
+            SubscriptionMode.All
+            (fun env _ctx -> Task.FromResult(applyEnv env))
+
+    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply IpStop |> Async.StartAsTask)
+
+    fun (itemId: ItemId) ->
+        taskResult {
+            let! (state: ItemPriorityState) =
+                agent.PostAndAsyncReply IpGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+            let! (effectiveState: ItemPriorityState) =
+                if state.Hydrated then
+                    TaskResult.return' state
+                else
+                    taskResult {
+                        let! (events: EnvelopedEvent list) =
+                            platform.EventTransport.ReadAll None None CancellationToken.None
+
+                        do!
+                            events
+                            |> List.fold
+                                (fun acc ev ->
+                                    match acc with
+                                    | Error e -> Error e
+                                    | Ok() -> applyEnv ev)
+                                (Ok())
+                            |> TaskResult.ofResult
+
+                        agent.Post IpMarkHydrated
+                        return! agent.PostAndAsyncReply IpGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+                    }
+
+            let key = ItemId.value itemId
+
+            return
+                Map.tryFind key effectiveState.Priorities
+                |> Option.map(fun p ->
+                    {
+                        Item = itemId
+                        PriorityTier = p.NewPriority
+                        PriorityScore = p.PriorityScore
+                        AbcSegment = Map.tryFind key effectiveState.AbcSegments |> Option.map(fun c -> c.NewClassification)
+                        XyzSegment = Map.tryFind key effectiveState.XyzSegments |> Option.map(fun c -> c.NewClassification)
+                    })
+        }
 
 let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformDeps) =
     let codec = Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>
@@ -66,14 +206,25 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
     fun () ->
         task {
             match! agent.PostAndAsyncReply PrMdTryGet |> Async.StartAsTask with
-            | Some snap -> return Some snap
+            | Some snap -> return Ok(Some snap)
             | None ->
                 match! platform.EventTransport.ReadStream "category-MasterDataCatalogSnapshot" None None CancellationToken.None with
+                | Error err -> return Error err
                 | Ok events ->
-                    for ev in events do
-                        applyEnv ev |> ignore
-                    return! agent.PostAndAsyncReply PrMdTryGet |> Async.StartAsTask
-                | Error _ -> return None
+                    let applyRes =
+                        events
+                        |> List.fold
+                            (fun acc ev ->
+                                match acc with
+                                | Error e -> Error e
+                                | Ok() -> applyEnv ev)
+                            (Ok())
+
+                    match applyRes with
+                    | Error err -> return Error err
+                    | Ok() ->
+                        let! snapOpt = agent.PostAndAsyncReply PrMdTryGet |> Async.StartAsTask
+                        return Ok snapOpt
         }
 
 let private adaptQuery<'Entity, 'DomainId, 'Err>
@@ -111,53 +262,115 @@ let bootstrap
         let knowledge = platform.Knowledge |> KnowledgeRepresentation.withContext "Promise"
         let traceCodec = Medhavi.Foundation.Codec.json<DecisionTrace>
         let getMasterData = createLocalMasterDataReader runtime platform
+        let getItemPlanningPriority = createLocalItemPriorityReader runtime platform
 
         let mapAppStartup (_cap: string) (err: ApplicationError) =
             StartupError.InfrastructureFailure("Promise", err)
 
-        // Cross-BC ports backed by autonomous local BN-M-001 replicated read model (O2 ratified).
+        let unratifiedPort (portName: string) (blocker: string) : TaskResult<'T, ApplicationError> =
+            TaskResult.fail(
+                ApplicationError.Infrastructure(
+                    InfrastructureError.UnratifiedDependency(
+                        portName,
+                        $"Requires ratified upstream provider ({blocker}); refusing fabricated default."
+                    )
+                )
+            )
+
+        let requireMd () =
+            task {
+                match! getMasterData() with
+                | Error err -> return Error err
+                | Ok(Some snap) -> return Ok snap
+                | Ok None ->
+                    return
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.ExternalService("MasterData", "BN-M-001 catalog snapshot not yet available.")
+                            )
+                        )
+            }
+
+        // Hoist Promise's own CustomerPromiseProfile & OrderCommitment repos above ports so local read ports resolve directly (Q3 Option A).
+        let cpRepo =
+            ModuleRuntime.createRepo<
+                UnderstandOrders.CustomerPromiseProfile.Model.CustomerPromiseProfile,
+                CustomerId,
+                UnderstandOrders.CustomerPromiseProfile.Model.CustomerProfileEvent
+             >
+                runtime
+
+        let cpCodec = Medhavi.Foundation.Codec.json<UnderstandOrders.CustomerPromiseProfile.Model.CustomerProfileEvent>
+
+        let cpDeps =
+            ModuleRuntime.createTransportDeps
+                runtime
+                "CustomerPromiseProfile"
+                UnderstandOrders.CustomerPromiseProfile.ACL.toArsEventId
+                (cpCodec.Encode >> Result.mapError string)
+                traceCodec
+
+        let cpProj = ModuleRuntime.createProjectionFactory runtime cpCodec
+
+        let commRepo =
+            ModuleRuntime.createRepo<
+                EstablishCommitments.OrderCommitment.Model.OrderCommitment,
+                OrderCommitmentId,
+                EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent
+             >
+                runtime
+
+        let commCodec = Medhavi.Foundation.Codec.json<EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent>
+
+        let commDeps =
+            ModuleRuntime.createTransportDeps
+                runtime
+                "OrderCommitment"
+                EstablishCommitments.OrderCommitment.ACL.toArsEventId
+                (commCodec.Encode >> Result.mapError string)
+                traceCodec
+
+        let commProj = ModuleRuntime.createProjectionFactory runtime commCodec
+
+        // Cross-BC ports backed by autonomous local BN-M-001 replicated read model + Promise's own repos.
         let ports: PromisePorts =
             {
                 ItemExists =
                     fun id ->
-                        task {
-                            match! getMasterData() with
-                            | Some snap -> return snap.Items |> List.exists(fun i -> i.ItemId = ItemId.value id)
-                            | None -> return false
+                        taskResult {
+                            let! snap = requireMd()
+                            return snap.Items |> List.exists(fun i -> i.ItemId = ItemId.value id)
                         }
                 LocationExists =
                     fun id ->
-                        task {
-                            match! getMasterData() with
-                            | Some snap -> return snap.Locations |> List.contains(LocationId.value id)
-                            | None -> return false
+                        taskResult {
+                            let! snap = requireMd()
+                            return snap.Locations |> List.contains(LocationId.value id)
                         }
                 CustomerExists =
                     fun id ->
-                        task {
-                            match! getMasterData() with
-                            | Some snap -> return snap.Customers |> List.contains(CustomerId.value id)
-                            | None -> return false
+                        taskResult {
+                            let! snap = requireMd()
+                            return snap.Customers |> List.contains(CustomerId.value id)
                         }
                 PlanningScopeExists =
                     fun id ->
-                        task {
-                            match! getMasterData() with
-                            | Some snap -> return snap.PlanningScopes |> List.contains(PlanningScopeId.value id)
-                            | None -> return false
+                        taskResult {
+                            let! snap = requireMd()
+                            return snap.PlanningScopes |> List.contains(PlanningScopeId.value id)
                         }
                 PhysicalResourceExists =
                     fun id ->
-                        task {
-                            match! getMasterData() with
-                            | Some snap -> return snap.Resources |> List.contains(PhysicalResourceId.value id)
-                            | None -> return false
+                        taskResult {
+                            let! snap = requireMd()
+                            return snap.Resources |> List.contains(PhysicalResourceId.value id)
                         }
                 SourceReliability =
                     fun src ->
                         task {
                             match! getMasterData() with
-                            | Some snap ->
+                            | Error err -> return Error err
+                            | Ok(Some snap) ->
                                 match Map.tryFind src snap.SourceReliabilities with
                                 | Some score -> return Ok score
                                 | None ->
@@ -167,7 +380,7 @@ let bootstrap
                                                 DomainError.notFound("SourceReliability", src)
                                             )
                                         )
-                            | None ->
+                            | Ok None ->
                                 return
                                     Error(
                                         ApplicationError.Infrastructure(
@@ -178,54 +391,83 @@ let bootstrap
                                         )
                                     )
                         }
-                GetCustomerProfileFact = fun _ -> task { return None }
-                GetNetworkInventoryFacts = fun _ -> task { return [] }
-                GetInboundReplenishmentFacts = fun _ _ -> task { return [] }
-                GetCapacitySlotFacts = fun _ _ _ -> task { return [] }
+                GetCustomerProfileFact =
+                    fun customerId ->
+                        cpRepo.Get customerId
+                        |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                        |> TaskResult.map(
+                            Option.map(fun (p: UnderstandOrders.CustomerPromiseProfile.Model.CustomerPromiseProfile) ->
+                                {
+                                    CustomerId = p.CustomerId
+                                    CustomerTier = p.CustomerTier
+                                    CreditLimit = p.CreditLimit
+                                    CreditHoldActive = p.CreditHoldActive
+                                    DefaultSlaDays = p.DefaultSlaDays
+                                    AllowSplitShipments = p.AllowSplitShipments
+                                    MaxSplitShipmentPackages = p.MaxSplitShipmentPackages
+                                    AllowProductSubstitution = p.AllowProductSubstitution
+                                    SubstitutionMarginFloorPct = p.SubstitutionMarginFloorPct
+                                    DailyPenaltyRatePct = p.DailyPenaltyRatePct
+                                    MaxPenaltyCapPct = p.MaxPenaltyCapPct
+                                })
+                        )
+                GetNetworkInventoryFacts =
+                    fun _ -> unratifiedPort "GetNetworkInventoryFacts" "Supply/Inventory BN-* local read model"
+                GetInboundReplenishmentFacts =
+                    fun _ _ -> unratifiedPort "GetInboundReplenishmentFacts" "Supply BN-* replenishment read model"
+                GetCapacitySlotFacts =
+                    fun _ _ _ -> unratifiedPort "GetCapacitySlotFacts" "Supply ManageCapacity BN-* read model"
                 GetBomComponentFacts =
-                    fun parentId ->
-                        task {
-                            match! getMasterData() with
-                            | None -> return []
-                            | Some snap ->
-                                let parentKey = ItemId.value parentId
-
-                                return
-                                    snap.Boms
-                                    |> List.filter(fun b -> b.ParentItem = parentKey)
-                                    |> List.choose(fun b ->
-                                        match ItemId.create b.ComponentItem with
-                                        | Ok compId ->
-                                            Some
-                                                {
-                                                    ParentItem = parentId
-                                                    ComponentItem = compId
-                                                    UsageQuantity = b.UsageQuantity
-                                                    ScrapFactor = b.ScrapFactor
-                                                    LeadTimeDays = 0
-                                                }
-                                        | Error _ -> None)
-                        }
-                GetTransportationLaneFact = fun _ _ -> task { return None }
+                    fun _ ->
+                        unratifiedPort
+                            "GetBomComponentFacts"
+                            "Q2 Option A: MasterDataBomEdgeSnapshot lacks LeadTimeDays; awaiting authoritative Supply/MasterData owner"
+                GetTransportationLaneFact =
+                    fun _ _ ->
+                        unratifiedPort
+                            "GetTransportationLaneFact"
+                            "Q2 Option A: MasterDataLaneSnapshot lacks FulfillmentMode/FreightCostPerUnit/CarbonEmissionsKgPerUnit"
                 GetItemCostFact =
                     fun itemId ->
-                        task {
-                            match! getMasterData() with
-                            | None -> return None
-                            | Some snap ->
-                                return
-                                    snap.Items
-                                    |> List.tryFind(fun i -> i.ItemId = ItemId.value itemId)
-                                    |> Option.map(fun i ->
-                                        {
-                                            Item = itemId
-                                            StandardCogs = i.StandardCogs
-                                            ListPrice = i.ListPrice
-                                        })
+                        taskResult {
+                            let! snap = requireMd()
+
+                            return
+                                snap.Items
+                                |> List.tryFind(fun i -> i.ItemId = ItemId.value itemId)
+                                |> Option.map(fun i ->
+                                    {
+                                        Item = itemId
+                                        StandardCogs = i.StandardCogs
+                                        ListPrice = i.ListPrice
+                                    })
                         }
-                GetActiveDisruptionSignals = fun _ -> task { return [] }
-                GetItemPlanningPriority = fun _ -> task { return None }
-                GetCommitmentSummary = fun _ -> task { return None }
+                GetActiveDisruptionSignals =
+                    fun _ -> unratifiedPort "GetActiveDisruptionSignals" "Supply BN-* disruption signal read model"
+                GetItemPlanningPriority = getItemPlanningPriority
+                GetCommitmentSummary =
+                    fun commitmentId ->
+                        commRepo.Get commitmentId
+                        |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                        |> TaskResult.bind(function
+                            | None -> TaskResult.return' None
+                            | Some(c: EstablishCommitments.OrderCommitment.Model.OrderCommitment) ->
+                                match c.Revisions |> List.tryFind(fun r -> r.RevisionIndex = c.CurrentRevisionIndex) with
+                                | Some rev ->
+                                    TaskResult.return'(
+                                        Some
+                                            {
+                                                CommitmentId = c.CommitmentId
+                                                CommittedDeliveryDate = rev.CommittedDeliveryDate
+                                            }
+                                    )
+                                | None ->
+                                    TaskResult.fail(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.Serialization
+                                                $"OrderCommitment '{OrderCommitmentId.value c.CommitmentId}' missing revision index {c.CurrentRevisionIndex}."
+                                        )
+                                    ))
             }
 
         // 1. Understand Orders (CA-P-001)
@@ -248,26 +490,6 @@ let bootstrap
                 traceCodec
 
         let obProj = ModuleRuntime.createProjectionFactory runtime obCodec
-
-        let cpRepo =
-            ModuleRuntime.createRepo<
-                UnderstandOrders.CustomerPromiseProfile.Model.CustomerPromiseProfile,
-                CustomerId,
-                UnderstandOrders.CustomerPromiseProfile.Model.CustomerProfileEvent
-             >
-                runtime
-
-        let cpCodec = Medhavi.Foundation.Codec.json<UnderstandOrders.CustomerPromiseProfile.Model.CustomerProfileEvent>
-
-        let cpDeps =
-            ModuleRuntime.createTransportDeps
-                runtime
-                "CustomerPromiseProfile"
-                UnderstandOrders.CustomerPromiseProfile.ACL.toArsEventId
-                (cpCodec.Encode >> Result.mapError string)
-                traceCodec
-
-        let cpProj = ModuleRuntime.createProjectionFactory runtime cpCodec
 
         let! (understandCtx: UnderstandOrders.Context) =
             UnderstandOrders.Context.create
@@ -401,27 +623,7 @@ let bootstrap
 
         runtime.RegisterStop(fun _ -> task { ctpCtx.Dispose() })
 
-        // 6. Establish Commitments (CA-P-006) — strictly owns its own OrderCommitment repository (no sharing!).
-        let commRepo =
-            ModuleRuntime.createRepo<
-                EstablishCommitments.OrderCommitment.Model.OrderCommitment,
-                OrderCommitmentId,
-                EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent
-             >
-                runtime
-
-        let commCodec = Medhavi.Foundation.Codec.json<EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent>
-
-        let commDeps =
-            ModuleRuntime.createTransportDeps
-                runtime
-                "OrderCommitment"
-                EstablishCommitments.OrderCommitment.ACL.toArsEventId
-                (commCodec.Encode >> Result.mapError string)
-                traceCodec
-
-        let commProj = ModuleRuntime.createProjectionFactory runtime commCodec
-
+        // 6. Establish Commitments (CA-P-006) — commRepo hoisted above ports for GetCommitmentSummary local fact read.
         let explRepo =
             ModuleRuntime.createRepo<
                 EstablishCommitments.PromiseExplanation.Model.PromiseExplanation,

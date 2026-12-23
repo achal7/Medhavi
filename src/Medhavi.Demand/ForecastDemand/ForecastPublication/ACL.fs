@@ -177,8 +177,18 @@ let toProduceProjectionCmd
             itemLocations
             |> List.map(fun (item, loc) -> ports.GetPublishedInterventions item loc pub.HorizonStart pub.HorizonEnd)
             |> Task.WhenAll
+            |> TaskResult.ofTaskValue
 
-        let publishedInterventions = interventionArrays |> List.ofArray |> List.concat
+        let! publishedInterventions =
+            interventionArrays
+            |> Array.fold
+                (fun accRes res ->
+                    match accRes, res with
+                    | Error e, _ -> Error e
+                    | Ok _, Error e -> Error e
+                    | Ok acc, Ok items -> Ok(acc @ items))
+                (Ok [])
+            |> TaskResult.ofResult
 
         return
             {

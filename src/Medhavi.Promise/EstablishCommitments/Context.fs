@@ -90,23 +90,11 @@ module Context =
             // 4. Instantiate Parent Capability API
             let apis = Capabilities.create commitmentAggApi explanationAggApi
 
-            // 5. Wire workflow dependencies
-            let workflowDeps: EstablishCommitmentsWorkflowDependencies =
-                { CommitmentCodec = Medhavi.Foundation.Codec.json
-                  ExplanationCodec = Medhavi.Foundation.Codec.json
-                  Subscribe = commitmentDeps.Subscribe
-                  DispatchEnvelope = commitmentDeps.DispatchEnvelope
-                  Apis = apis
-                  DefaultScopeId = defaultScopeId }
-
-            let! sub: IDisposable =
-                createCommitmentWorkflow workflowDeps CancellationToken.None
-
+            // 5. Commitment workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             // 6. Combine lifecycle disposables
             let dispose () =
                 commitmentQueryCtx.Dispose ()
                 explanationQueryCtx.Dispose ()
-                sub.Dispose ()
 
             return
                 { Commands = apis

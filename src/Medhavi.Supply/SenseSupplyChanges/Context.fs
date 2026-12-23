@@ -66,13 +66,13 @@ module Context =
                   DispatchEnvelope = deps.DispatchEnvelope
                   Apis = internalApis }
 
-            let! (sub1: IDisposable) = createSupplyChangeSensingWorkflow workflowDeps CancellationToken.None
+            // Automatic fabricating sensing workflow detached (Batch 7a, same rule as Q6c); NotificationNode kept intact.
+            // Tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             let! (sub2: IDisposable) = createNotificationNodeWorkflow workflowDeps CancellationToken.None
 
             // 5. Combine lifecycle disposables
             let dispose () =
                 queryCtx.Dispose ()
-                sub1.Dispose ()
                 sub2.Dispose ()
 
             return

@@ -35,7 +35,7 @@ module Workflows =
                 let triggerRes =
                     if envelope.EventType = ArsIdentifiers.BusinessNotifications.supplyUnderstandingPublished.Id then
                         match Medhavi.Foundation.Codec.json<SupplyUnderstandingPublishedNotification>.Decode envelope.DataJson with
-                        | Ok n -> Ok(Some (n.PlanningScopeId, Some n.Version, None, Some (int64 n.EvidencePictureVersion)))
+                        | Ok n -> Ok(Some (n.PlanningScopeId, Some n.Version, None, Some n.EvidencePictureVersion))
                         | Error err ->
                             Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-002.BN-S-001:{envelope.EventId}: {err}"))
                     elif envelope.EventType = ArsIdentifiers.BusinessNotifications.forecastPublished.Id then
@@ -150,33 +150,41 @@ module Workflows =
                     | Ok (SupplyPlanPublished(plan, pubVer, supVerOpt)) ->
                         let scopeId = PlanningScopeId.value plan.PlanningScopeId
                         let horizonId = ForecastHorizonId.value plan.ForecastHorizonId
-                        let verOpt = plan.Versions |> List.tryFind (fun v -> v.VersionNumber = pubVer)
 
-                        let notif: SupplyPlanPublishedNotification =
-                            { PlanningScopeId = scopeId
-                              ForecastHorizonId = horizonId
-                              PublishedVersionNumber = pubVer
-                              SupersededVersionIdentifier =
-                                  supVerOpt |> Option.map (fun v -> $"{scopeId}#{horizonId}#v{v}")
-                              PublicationTimestamp = envelope.CreatedUtc
-                              PlanConfidenceScore =
-                                  verOpt |> Option.map (fun v -> v.PlanConfidenceScore) |> Option.defaultValue 1.0m
-                              ConstraintSummary =
-                                  match verOpt with
-                                  | Some v when not (List.isEmpty v.ConstraintViolations) ->
-                                      $"{v.ConstraintViolations.Length} constraint violations recorded"
-                                  | _ -> "Operational constraints satisfied"
-                              PlanningAssumptionsSummary = "Supply plan based on validated enterprise parameters"
-                              MaterialPlanningChanges = "Plan baseline published" }
+                        match plan.Versions |> List.tryFind (fun v -> v.VersionNumber = pubVer) with
+                        | None ->
+                            return
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization
+                                            $"CA-S-002.EV-S-012:{envelope.EventId}: version {pubVer} missing from SupplyPlan '{scopeId}#{horizonId}'."
+                                    )
+                                )
+                        | Some v ->
+                            let notif: SupplyPlanPublishedNotification =
+                                { PlanningScopeId = scopeId
+                                  ForecastHorizonId = horizonId
+                                  PublishedVersionNumber = pubVer
+                                  SupersededVersionIdentifier =
+                                      supVerOpt |> Option.map (fun sv -> $"{scopeId}#{horizonId}#v{sv}")
+                                  PublicationTimestamp = envelope.CreatedUtc
+                                  PlanConfidenceScore = v.PlanConfidenceScore
+                                  ConstraintSummary =
+                                      if not (List.isEmpty v.ConstraintViolations) then
+                                          $"{v.ConstraintViolations.Length} constraint violations recorded"
+                                      else
+                                          "Operational constraints satisfied"
+                                  PlanningAssumptionsSummary = "Supply plan based on validated enterprise parameters"
+                                  MaterialPlanningChanges = "Plan baseline published" }
 
-                        return!
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.supplyPlanPublished.Id
-                                ArsIdentifiers.Capabilities.planSupply.Id
-                                ArsIdentifiers.SemanticObjects.supplyPlan.Id
-                                envelope.AggregateId
-                                notif
+                            return!
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.supplyPlanPublished.Id
+                                    ArsIdentifiers.Capabilities.planSupply.Id
+                                    ArsIdentifiers.SemanticObjects.supplyPlan.Id
+                                    envelope.AggregateId
+                                    notif
                     | Ok _ -> return Ok()
                     | Error err ->
                         return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-002.EV-S-012:{envelope.EventId}: {err}"))

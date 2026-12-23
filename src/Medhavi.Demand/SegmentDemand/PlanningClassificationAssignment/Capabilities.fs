@@ -52,7 +52,8 @@ module Capabilities =
                                 let! analogOpt = ports.GetAnalogItem itemId
                                 return { cmd with AnalogItemId = analogOpt }
                             }
-                        | Error _ -> TaskResult.FromResult(Ok cmd)
+                        | Error err ->
+                            TaskResult.FromResult(Error(Domain(Helpers.mapSemanticValidationToDomainError err)))
                     | _ -> TaskResult.FromResult(Ok cmd)
 
                 let pipeline =

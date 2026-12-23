@@ -151,27 +151,33 @@ module Workflows =
                 elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplierCollaborationHealthAssessmentPublished.Id then
                     match Medhavi.Foundation.Codec.json<SupplierCollaborationHealth.Model.SupplierCollaborationHealthEvent>.Decode envelope.DataJson with
                     | Ok (SupplierCollaborationHealth.Model.SupplierCollaborationHealthAssessmentPublished(assessment, ver, _)) ->
-                        let notif: SupplierCollaborationHealthAssessmentPublishedNotification =
-                            { AssessmentScopeId = PlanningScopeId.value assessment.AssessmentScopeId
-                              EvaluationPeriod = EvaluationPeriodId.value assessment.EvaluationPeriodId
-                              VersionNumber = ver
-                              AssessmentVersionId = envelope.AggregateId
-                              PublicationTimestamp = envelope.CreatedUtc
-                              PublicationOutcome = "Published"
-                              SupplierCount =
-                                  assessment.Versions
-                                  |> List.tryFind (fun v -> v.VersionNumber = ver)
-                                  |> Option.map (fun v -> v.SupplierClassifications.Length)
-                                  |> Option.defaultValue 1 }
+                        match assessment.Versions |> List.tryFind (fun v -> v.VersionNumber = ver) with
+                        | None ->
+                            return
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization
+                                            $"CA-S-005.SupplierCollaborationHealthAssessmentPublished:{envelope.EventId}: version {ver} missing from assessment '{envelope.AggregateId}'."
+                                    )
+                                )
+                        | Some v ->
+                            let notif: SupplierCollaborationHealthAssessmentPublishedNotification =
+                                { AssessmentScopeId = PlanningScopeId.value assessment.AssessmentScopeId
+                                  EvaluationPeriod = EvaluationPeriodId.value assessment.EvaluationPeriodId
+                                  VersionNumber = ver
+                                  AssessmentVersionId = envelope.AggregateId
+                                  PublicationTimestamp = envelope.CreatedUtc
+                                  PublicationOutcome = string v.OverallPublicationOutcome
+                                  SupplierCount = v.SupplierClassifications.Length }
 
-                        return!
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.supplierCollaborationHealthAssessmentPublished.Id
-                                ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
-                                ArsIdentifiers.SemanticObjects.supplierCollaborationHealthAssessment.Id
-                                envelope.AggregateId
-                                notif
+                            return!
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.supplierCollaborationHealthAssessmentPublished.Id
+                                    ArsIdentifiers.Capabilities.collaborateWithSuppliers.Id
+                                    ArsIdentifiers.SemanticObjects.supplierCollaborationHealthAssessment.Id
+                                    envelope.AggregateId
+                                    notif
                     | Error decodeErr ->
                         return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-005.SupplierCollaborationHealthAssessmentPublished:{envelope.EventId}: {decodeErr}"))
                 else

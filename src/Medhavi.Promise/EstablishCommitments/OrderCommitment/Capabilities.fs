@@ -33,9 +33,9 @@ module Capabilities =
             taskResult {
                 let! cmd: EstablishCommitmentCmd = liftValidation (ACL.toEstablishCmd req)
 
-                do! requireEntityExistsOfTask ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
-                do! requireEntityExistsOfTask ports.ItemExists cmd.Item "Item" ItemId.value
-                do! requireEntityExistsOfTask ports.LocationExists cmd.DestinationLocation "Location" LocationId.value
+                do! requireEntityExists ports.CustomerExists cmd.CustomerId "Customer" CustomerId.value
+                do! requireEntityExists ports.ItemExists cmd.Item "Item" ItemId.value
+                do! requireEntityExists ports.LocationExists cmd.DestinationLocation "Location" LocationId.value
 
                 let decideFn = Behaviors.establish policy true true true
                 let pipeline = CommandPipeline.create repo (fun (c: EstablishCommitmentCmd) -> c.CommitmentId) decideFn deps

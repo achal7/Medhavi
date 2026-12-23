@@ -9,6 +9,7 @@ open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
 open Medhavi.Contracts.SemanticModel
 open Medhavi.Core
+open Medhavi.Core.BoundaryHelpers
 open Medhavi.Core.ArsIdentifiers
 open Model
 open Policies

@@ -10,8 +10,7 @@ open Medhavi.Foundation.Failure
 open Medhavi.Promise
 
 type LearningWorkflowDependencies =
-    { Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
-      DispatchNotification: string -> obj -> CancellationToken -> Task<unit> }
+    { Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError> }
 
 type LearningWorkflows =
     { StartCalibration: CancellationToken -> TaskResult<IDisposable, ApplicationError> }

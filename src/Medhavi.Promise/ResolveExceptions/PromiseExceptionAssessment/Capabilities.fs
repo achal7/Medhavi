@@ -30,7 +30,7 @@ module Capabilities =
             taskResult {
                 let! cmd: RaisePromiseExceptionCmd = liftValidation (ACL.toRaiseCmd req)
 
-                let! (commitmentOpt: CommitmentSummaryFact option) = protect (ports.GetCommitmentSummary cmd.CommitmentId)
+                let! (commitmentOpt: CommitmentSummaryFact option) = ports.GetCommitmentSummary cmd.CommitmentId
 
                 let decideFn = Behaviors.raise policy commitmentOpt.IsSome
                 let pipeline = CommandPipeline.create repo (fun (c: RaisePromiseExceptionCmd) -> c.ExceptionId) decideFn deps

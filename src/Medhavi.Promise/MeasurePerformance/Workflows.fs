@@ -12,7 +12,6 @@ open Medhavi.Promise
 type QualityWorkflowDependencies =
     {
         Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
-        DispatchNotification: string -> obj -> CancellationToken -> Task<unit>
     }
 
 type QualityWorkflows =

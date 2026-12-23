@@ -24,31 +24,42 @@ module Capabilities =
             taskResult {
                 let! cmd: EvaluateATPOptionsCmd = liftValidation (ACL.toEvaluateCmd req)
 
-                let! itemExists = protect (ports.ItemExists cmd.Item)
-                let! destExists = protect (ports.LocationExists cmd.DestinationLocation)
-                let! custExists = protect (ports.CustomerExists cmd.CustomerId)
-                let! inventoryFacts = protect (ports.GetNetworkInventoryFacts cmd.Item)
-                let! itemCostOpt = protect (ports.GetItemCostFact cmd.Item)
+                let! itemExists = ports.ItemExists cmd.Item
+                let! destExists = ports.LocationExists cmd.DestinationLocation
+                let! custExists = ports.CustomerExists cmd.CustomerId
+                let! inventoryFacts = ports.GetNetworkInventoryFacts cmd.Item
+                let! itemCostOpt = ports.GetItemCostFact cmd.Item
                 let! itemCost =
                     match itemCostOpt with
                     | Some cost -> TaskResult.return' cost
                     | None -> TaskResult.fail(ApplicationError.Domain(DomainError.notFound("ItemCost", ItemId.value cmd.Item)))
 
                 let distinctOrigins = inventoryFacts |> List.map (fun f -> f.Location) |> List.distinct
-                let! laneEntries =
+                let! laneResults =
                     distinctOrigins
                     |> List.map (fun origin ->
-                        task {
-                            let! laneOpt = ports.GetTransportationLaneFact origin cmd.DestinationLocation
+                        taskResult {
+                            let! (laneOpt: TransportationLaneFact option) = ports.GetTransportationLaneFact origin cmd.DestinationLocation
                             return origin, laneOpt
                         })
                     |> Task.WhenAll
-                    |> protect
+                    |> TaskResult.ofTaskValue
+
+                let! laneEntries =
+                    laneResults
+                    |> Array.fold
+                        (fun accRes itemRes ->
+                            match accRes, itemRes with
+                            | Error e, _ -> Error e
+                            | Ok _, Error e -> Error e
+                            | Ok acc, Ok entry -> Ok(entry :: acc))
+                        (Ok [])
+                    |> TaskResult.ofResult
 
                 let laneByOrigin =
                     laneEntries
-                    |> Array.choose (fun (origin, laneOpt) -> laneOpt |> Option.map (fun l -> origin, l))
-                    |> Map.ofArray
+                    |> List.choose (fun (origin, laneOpt) -> laneOpt |> Option.map (fun l -> origin, l))
+                    |> Map.ofList
 
                 let laneFinder origin dest =
                     if dest = cmd.DestinationLocation then

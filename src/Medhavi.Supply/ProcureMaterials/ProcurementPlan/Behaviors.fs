@@ -11,10 +11,9 @@ open Medhavi.Supply
 open Model
 open Decisions
 
-type ProcurementPlanFactsProvider = PlanningScopeId -> RecommendationSummaryFact list * int
-
 let publishPlan
-    (factsProvider: ProcurementPlanFactsProvider)
+    (recommendations: RecommendationSummaryFact list)
+    (totalActiveReqs: int)
     (policy: PlanPublicationPolicyConfig)
     : Decide<ProcurementPlan, PublishProcurementPlanCmd, ProcurementPlanEvent> =
     fun (cmd: PublishProcurementPlanCmd) (existingPlan: ProcurementPlan option) ->
@@ -22,43 +21,50 @@ let publishPlan
             // Step 1: Validate Identity
             do! Rules.validateIdentity cmd.PlanningScopeId cmd.PlanningCycleId
 
-            // Step 2: Fetch Active Recommendations
-            let recommendations, totalActiveReqs = factsProvider cmd.PlanningScopeId
-
-            // Step 3: Validate Publication Eligibility
+            // Step 2: Validate Publication Eligibility
             do!
                 Rules.validatePublicationEligibility
                     recommendations.Length
                     cmd.PublicationAuthority
                     cmd.PublicationTimestamp
 
-            // Step 4: Check Completeness
+            // Step 3: Check Completeness
             let coveredReqsCount = recommendations.Length
 
-            let isComplete =
-                match Rules.validateCompleteness totalActiveReqs coveredReqsCount policy with
-                | Ok c -> c
-                | Error _ -> false
+            let! isComplete = Rules.validateCompleteness totalActiveReqs coveredReqsCount policy
 
-            // Step 5: Compose Line Items from Recommendations
-            let lineItems =
+            // Step 4: Compose Line Items from Recommendations (refuse fabricated unit costs)
+            let! lineItems =
                 recommendations
-                |> List.collect(fun r ->
-                    r.Allocations
-                    |> List.map(fun a ->
-                        let cost = (Quantity.value a.Quantity) * (defaultArg a.EstimatedUnitCost 1.0m)
+                |> List.collect(fun r -> r.Allocations |> List.map(fun a -> (r, a)))
+                |> List.fold
+                    (fun accRes (r, a) ->
+                        match accRes with
+                        | Error e -> Error e
+                        | Ok acc ->
+                            match a.EstimatedUnitCost with
+                            | None ->
+                                Error(
+                                    DomainError.validation
+                                        $"Missing EstimatedUnitCost for requirement '{ProcurementRequirementId.value r.RequirementId}', supplier '{SupplierId.value a.SupplierId}'; refusing fabricated cost default."
+                                )
+                            | Some unitCost ->
+                                let item: ProcurementPlanLineItem =
+                                    {
+                                        RequirementId = r.RequirementId
+                                        ItemId = r.ItemId
+                                        LocationId = r.LocationId
+                                        SupplierId = a.SupplierId
+                                        DeliveryDate = a.ExpectedDeliveryDate
+                                        OrderReleaseDate = a.OrderReleaseDate
+                                        OrderQuantity = a.Quantity
+                                        EstimatedCost = (Quantity.value a.Quantity) * unitCost
+                                        Confidence = r.OverallConfidence
+                                    }
 
-                        {
-                            RequirementId = r.RequirementId
-                            ItemId = r.ItemId
-                            LocationId = r.LocationId
-                            SupplierId = a.SupplierId
-                            DeliveryDate = a.ExpectedDeliveryDate
-                            OrderReleaseDate = a.OrderReleaseDate
-                            OrderQuantity = a.Quantity
-                            EstimatedCost = cost
-                            Confidence = r.OverallConfidence
-                        }))
+                                Ok(item :: acc))
+                    (Ok [])
+                |> Result.map List.rev
 
             // Step 6: Compute Aggregate Metrics
             let totalSpend = lineItems |> List.sumBy(fun l -> l.EstimatedCost)

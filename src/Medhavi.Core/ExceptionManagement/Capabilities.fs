@@ -13,6 +13,7 @@ open Medhavi.Core.ArsIdentifiers
 open Model
 open Policies
 open Medhavi.Core
+open Medhavi.Core.BoundaryHelpers
 
 /// CA-C-020 Exception Management Capabilities
 type Capabilities =

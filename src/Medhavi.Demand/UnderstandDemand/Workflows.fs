@@ -303,39 +303,44 @@ let createNotificationNodeWorkflow
                         |> List.tryFind(fun v ->
                             Some v.VersionNumber = du.CurrentPublishedVersion || v.State = VersionState.Published)
 
-                    let versionNum = publishedVerOpt |> Option.map(fun v -> v.VersionNumber) |> Option.defaultValue 1
+                    match publishedVerOpt with
+                    | None ->
+                        return
+                            Error(
+                                ApplicationError.Infrastructure(
+                                    InfrastructureError.Serialization
+                                        $"CA-D-001.BN-D-001:{envelope.EventId}: published version missing from DemandUnderstanding '{PlanningScopeId.value du.PlanningScopeId}'."
+                                )
+                            )
+                    | Some cur ->
+                        let materialChanged =
+                            match prevVerOpt with
+                            | Some prevVer ->
+                                du.Versions
+                                |> List.tryFind(fun v -> v.VersionNumber = prevVer)
+                                |> Option.map(fun prev -> prev.Interpretation <> cur.Interpretation)
+                                |> Option.defaultValue true
+                            | None -> true
 
-                    let picVer =
-                        publishedVerOpt |> Option.map(fun v -> v.EvidencePictureVersion) |> Option.defaultValue 0
+                        let scopeIdStr = PlanningScopeId.value du.PlanningScopeId
 
-                    let materialChanged =
-                        match publishedVerOpt, prevVerOpt with
-                        | Some cur, Some prevVer ->
-                            du.Versions
-                            |> List.tryFind(fun v -> v.VersionNumber = prevVer)
-                            |> Option.map(fun prev -> prev.Interpretation <> cur.Interpretation)
-                            |> Option.defaultValue true
-                        | _ -> true
+                        let notif: DemandUnderstandingPublishedNotification =
+                            {
+                                PlanningScopeId = du.PlanningScopeId
+                                Version = cur.VersionNumber
+                                EvidencePictureVersion = cur.EvidencePictureVersion
+                                PublicationTime = pubTime
+                                MaterialChangeDetected = materialChanged
+                            }
 
-                    let scopeIdStr = PlanningScopeId.value du.PlanningScopeId
-
-                    let notif: DemandUnderstandingPublishedNotification =
-                        {
-                            PlanningScopeId = du.PlanningScopeId
-                            Version = versionNum
-                            EvidencePictureVersion = picVer
-                            PublicationTime = pubTime
-                            MaterialChangeDetected = materialChanged
-                        }
-
-                    return!
-                        dispatchNotification
-                            deps.DispatchEnvelope
-                            ArsIdentifiers.BusinessNotifications.demandUnderstandingPublished.Id
-                            ArsIdentifiers.Capabilities.understandDemand.Id
-                            ArsIdentifiers.SemanticObjects.demandUnderstanding.Id
-                            scopeIdStr
-                            notif
+                        return!
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.demandUnderstandingPublished.Id
+                                ArsIdentifiers.Capabilities.understandDemand.Id
+                                ArsIdentifiers.SemanticObjects.demandUnderstanding.Id
+                                scopeIdStr
+                                notif
                 | Ok _ -> return Ok()
                 | Error err ->
                     return

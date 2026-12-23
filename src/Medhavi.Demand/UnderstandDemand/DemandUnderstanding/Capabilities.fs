@@ -46,7 +46,7 @@ module Capabilities =
                         PlanningScopeId.value
 
                 // Step 3: Load the latest Published Enterprise Picture demand facts (BR-D-400, FS-D-003)
-                let! facts: PictureFacts = protect(ports.GetPictureDemandFacts cmd.PlanningScopeId)
+                let! (facts: PictureFacts) = ports.GetPictureDemandFacts cmd.PlanningScopeId
                 let! materialityPolicy = protect(getMaterialityPolicy())
 
                 let enrichedCmd: ReviseCmd = { cmd with PictureFacts = facts }

@@ -78,16 +78,6 @@ type PublishSupplyUnderstandingReq =
     { PlanningScopeId: string
       IsPeriodicRefresh: bool }
 
-// ---------- Notifications ----------
-type SupplyUnderstandingPublishedNotification =
-    { PlanningScopeId: string
-      VersionNumber: int
-      PublicationTime: DateTimeOffset
-      SupersededVersion: int option
-      MaterialChangeSummary: string
-      PeriodicRefreshFlag: bool
-      CompletenessScore: decimal }
-
 // ---------- API Record ----------
 type SupplyUnderstandingApi =
     { Revise: ReviseSupplyUnderstandingReq -> Task<Result<SupplyUnderstandingDto, ApiError>>

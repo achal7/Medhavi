@@ -31,10 +31,10 @@ module Capabilities =
             taskResult {
                 let! cmd: CreateProductionScheduleCmd = liftValidation (ACL.toCreateCmd req)
 
-                let! (reqs: PlannedProductionRequirementFact list) = protect (ports.GetPlannedProductionRequirements cmd.ResourceId cmd.PlanningPeriodId)
-                let! (availOpt: ResourceAvailabilityFact option) = protect (ports.GetResourceAvailabilityFacts cmd.ResourceId cmd.PlanningPeriodId)
+                let! (reqs: PlannedProductionRequirementFact list) = ports.GetPlannedProductionRequirements cmd.ResourceId cmd.PlanningPeriodId
+                let! (availOpt: ResourceAvailabilityFact option) = ports.GetResourceAvailabilityFacts cmd.ResourceId cmd.PlanningPeriodId
                 let! (chgMatrix: ChangeoverMatrixFact) = ports.GetChangeoverMatrix cmd.ResourceId
-                let! (priorOpt: ActiveScheduleFact option) = protect (ports.GetPriorActiveScheduleFact cmd.ResourceId cmd.PlanningPeriodId cmd.ScheduleType)
+                let! (priorOpt: ActiveScheduleFact option) = ports.GetPriorActiveScheduleFact cmd.ResourceId cmd.PlanningPeriodId cmd.ScheduleType
 
                 match availOpt with
                 | None ->

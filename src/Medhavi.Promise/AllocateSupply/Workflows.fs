@@ -12,6 +12,7 @@ open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Promise
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Promise
 open Medhavi.Promise.AllocateSupply.AllocationPool.Model
 
@@ -23,18 +24,6 @@ type AllocateSupplyWorkflowDependencies =
         Apis: Capabilities
         GetAllPools: unit -> Task<AllocationPoolDto list>
         DefaultScopeId: string
-    }
-
-/// Local ACL read model shape for incoming Supply BN-S-020 notification (zero Medhavi.Contracts.Supply dependency).
-type private IncomingInventoryPositionChanged =
-    {
-        ItemId: string
-        LocationId: string
-        HealthStatus: string
-        RiskLevel: string
-        CoverageStatus: string
-        ChangeTimestamp: DateTimeOffset
-        ReasonCode: string
     }
 
 type private ShortfallCompensationAlert =
@@ -150,17 +139,48 @@ let createInventoryShortfallWorkflow
     (deps: AllocateSupplyWorkflowDependencies)
     (ct: CancellationToken)
     : TaskResult<IDisposable, ApplicationError> =
-    let isDeteriorated (s: string) =
-        let n = s.Trim().ToLowerInvariant()
+    let evaluateHealthDeterioration (s: string) : Result<bool, ApplicationError> =
+        match s with
+        | "Optimal"
+        | "OverStocked"
+        | "Unassessed" -> Ok false
+        | "UnderStocked"
+        | "AtRisk"
+        | "Obsolete" -> Ok true
+        | unknown ->
+            Error(
+                ApplicationError.Infrastructure(
+                    InfrastructureError.Serialization $"BN-S-020: Unrecognized HealthStatus '{unknown}'."
+                )
+            )
 
-        n.Contains "shortage"
-        || n.Contains "critical"
-        || n.Contains "deficit"
-        || n.Contains "stockout"
-        || n.Contains "understock"
-        || n.Contains "high"
+    let evaluateCoverageDeterioration (s: string) : Result<bool, ApplicationError> =
+        match s with
+        | "Optimal"
+        | "Overstocked" -> Ok false
+        | "Understocked" -> Ok true
+        | unknown ->
+            Error(
+                ApplicationError.Infrastructure(
+                    InfrastructureError.Serialization $"BN-S-020: Unrecognized CoverageStatus '{unknown}'."
+                )
+            )
 
-    let rec dispatchAlerts (notif: IncomingInventoryPositionChanged) (remaining: AllocationPoolDto list) : TaskResult<unit, ApplicationError> =
+    let evaluateRiskDeterioration (s: string) : Result<bool, ApplicationError> =
+        match s with
+        | "VeryLow"
+        | "Low"
+        | "Medium" -> Ok false
+        | "High"
+        | "Critical" -> Ok true
+        | unknown ->
+            Error(
+                ApplicationError.Infrastructure(
+                    InfrastructureError.Serialization $"BN-S-020: Unrecognized RiskLevel '{unknown}'."
+                )
+            )
+
+    let rec dispatchAlerts (notif: InventoryPositionAssessmentChangedNotification) (remaining: AllocationPoolDto list) : TaskResult<unit, ApplicationError> =
         task {
             match remaining with
             | [] -> return Ok()
@@ -197,23 +217,28 @@ let createInventoryShortfallWorkflow
 
     let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
         task {
-            match Medhavi.Foundation.Codec.json<IncomingInventoryPositionChanged>.Decode envelope.DataJson with
+            match Medhavi.Foundation.Codec.json<InventoryPositionAssessmentChangedNotification>.Decode envelope.DataJson with
             | Ok notif ->
-                if
-                    isDeteriorated notif.HealthStatus
-                    || isDeteriorated notif.CoverageStatus
-                    || isDeteriorated notif.RiskLevel
-                then
-                    let! pools = deps.GetAllPools()
+                match
+                    evaluateHealthDeterioration notif.HealthStatus,
+                    evaluateCoverageDeterioration notif.CoverageStatus,
+                    evaluateRiskDeterioration notif.RiskLevel
+                with
+                | Error err, _, _
+                | _, Error err, _
+                | _, _, Error err -> return Error err
+                | Ok healthBad, Ok covBad, Ok riskBad ->
+                    if healthBad || covBad || riskBad then
+                        let! pools = deps.GetAllPools()
 
-                    let affected =
-                        pools
-                        |> List.filter(fun p ->
-                            p.Item = notif.ItemId && p.Location = notif.LocationId && p.LifecycleState <> "Closed")
+                        let affected =
+                            pools
+                            |> List.filter(fun p ->
+                                p.Item = notif.ItemId && p.Location = notif.LocationId && p.LifecycleState <> "Closed")
 
-                    return! dispatchAlerts notif affected
-                else
-                    return Ok()
+                        return! dispatchAlerts notif affected
+                    else
+                        return Ok()
             | Error err ->
                 return
                     Error(
@@ -221,6 +246,6 @@ let createInventoryShortfallWorkflow
                     )
         }
 
-    let filter = [ "BN-S-020" ] |> EnvelopeFilter.EventTypes
+    let filter = [ ArsIdentifiers.ExternalNotifications.inventoryPositionAssessmentChanged.Id ] |> EnvelopeFilter.EventTypes
 
     deps.Subscribe filter processEnvelope ct

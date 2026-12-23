@@ -115,15 +115,13 @@ module Context =
                     DefaultScheduleType = Medhavi.Contracts.Supply.ScheduleType.Primary
                 }
 
-            let! (sub1: IDisposable) = Workflows.createScheduleProductionWorkflow wfDeps CancellationToken.None
-            let! (sub2: IDisposable) = Workflows.createPublishedProductionScheduleWorkflow wfDeps CancellationToken.None
+            // Automatic Default*-fabricating trigger workflows detached (Q6c Option A); NotificationNode kept intact.
+            // Tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             let! (sub3: IDisposable) = Workflows.createNotificationNodeWorkflow wfDeps CancellationToken.None
 
             let cleanup () =
                 schedQueryCtx.Dispose()
                 pubQueryCtx.Dispose()
-                sub1.Dispose()
-                sub2.Dispose()
                 sub3.Dispose()
 
             let resultContext: Context =

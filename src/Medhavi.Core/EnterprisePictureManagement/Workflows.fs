@@ -111,11 +111,34 @@ module PictureNotification =
 
                     let! picRes = deps.LoadPicture scopeId
 
-                    let supersededOpt, materialSummary, demandRefs, supplyRefs, invRefs =
-                        match picRes with
-                        | Ok(Some pic) ->
-                            let currentVerOpt = pic.Versions |> List.tryFind(fun v -> v.VersionNumber = versionId)
-
+                    match picRes with
+                    | Error repoErr ->
+                        return
+                            Error(
+                                ApplicationError.Infrastructure(
+                                    InfrastructureError.Database $"PictureNotification.LoadPicture: %A{repoErr}"
+                                )
+                            )
+                    | Ok None ->
+                        return
+                            Error(
+                                ApplicationError.Domain(
+                                    DomainError.notFound("EnterprisePicture", PlanningScopeId.value scopeId)
+                                )
+                            )
+                    | Ok(Some pic) ->
+                        match pic.Versions |> List.tryFind(fun v -> v.VersionNumber = versionId) with
+                        | None ->
+                            return
+                                Error(
+                                    ApplicationError.Domain(
+                                        DomainError.notFound(
+                                            "EnterprisePictureVersion",
+                                            $"{PlanningScopeId.value scopeId}#v{publishedNum}"
+                                        )
+                                    )
+                                )
+                        | Some cur ->
                             let priorVerOpt =
                                 pic.Versions
                                 |> List.filter(fun v ->
@@ -124,86 +147,59 @@ module PictureNotification =
                                 |> List.sortByDescending(fun v -> PictureVersionId.value v.VersionNumber)
                                 |> List.tryHead
 
-                            let supNum = priorVerOpt |> Option.map(fun v -> PictureVersionId.value v.VersionNumber)
+                            let supersededOpt = priorVerOpt |> Option.map(fun v -> PictureVersionId.value v.VersionNumber)
 
-                            let summary: MaterialChangeSummary =
-                                match currentVerOpt, priorVerOpt with
-                                | Some cur, Some prev ->
+                            let materialSummary: MaterialChangeSummary =
+                                match priorVerOpt with
+                                | Some prev ->
                                     {
                                         DemandChanged = cur.DemandReferences <> prev.DemandReferences
                                         SupplyChanged = cur.SupplyReferences <> prev.SupplyReferences
                                         InventoryChanged = cur.InventoryReferences <> prev.InventoryReferences
                                         ChangeDetails = Map.empty
                                     }
-                                | Some cur, None ->
+                                | None ->
                                     {
                                         DemandChanged = not cur.DemandReferences.IsEmpty
                                         SupplyChanged = not cur.SupplyReferences.IsEmpty
                                         InventoryChanged = not cur.InventoryReferences.IsEmpty
                                         ChangeDetails = Map.empty
                                     }
-                                | None, _ ->
-                                    {
-                                        DemandChanged = true
-                                        SupplyChanged = true
-                                        InventoryChanged = true
-                                        ChangeDetails = Map.empty
-                                    }
 
-                            let dRefs, sRefs, iRefs =
-                                match currentVerOpt with
-                                | Some cur -> cur.DemandReferences, cur.SupplyReferences, cur.InventoryReferences
-                                | None -> [], [], []
+                            let notif: EnterprisePicturePublishedNotification =
+                                {
+                                    PlanningScopeId = scopeId
+                                    Version = publishedNum
+                                    SupersededVersion = supersededOpt
+                                    PublicationTime = pubTime
+                                    MaterialChangeSummary = materialSummary
+                                    PeriodicRefreshFlag = false
+                                    DemandReferences = cur.DemandReferences
+                                    SupplyReferences = cur.SupplyReferences
+                                    InventoryReferences = cur.InventoryReferences
+                                }
 
-                            supNum, summary, dRefs, sRefs, iRefs
-                        | _ ->
-                            let fallbackSup = if publishedNum > 1 then Some(publishedNum - 1) else None
+                            match Medhavi.Foundation.Codec.json.Encode notif with
+                            | Ok json ->
+                                let env =
+                                    Envelope.Create(
+                                        BusinessNotifications.enterprisePicturePublished.Id,
+                                        "C",
+                                        SemanticObjects.enterprisePicture.Id,
+                                        PlanningScopeId.value scopeId,
+                                        int64 publishedNum,
+                                        Capabilities.enterprisePictureManagement.Id,
+                                        json
+                                    )
 
-                            fallbackSup,
-                            {
-                                DemandChanged = true
-                                SupplyChanged = true
-                                InventoryChanged = true
-                                ChangeDetails = Map.empty
-                            },
-                            [],
-                            [],
-                            []
-
-                    let notif: EnterprisePicturePublishedNotification =
-                        {
-                            PlanningScopeId = scopeId
-                            Version = publishedNum
-                            SupersededVersion = supersededOpt
-                            PublicationTime = pubTime
-                            MaterialChangeSummary = materialSummary
-                            PeriodicRefreshFlag = false
-                            DemandReferences = demandRefs
-                            SupplyReferences = supplyRefs
-                            InventoryReferences = invRefs
-                        }
-
-                    match Medhavi.Foundation.Codec.json.Encode notif with
-                    | Ok json ->
-                        let env =
-                            Envelope.Create(
-                                BusinessNotifications.enterprisePicturePublished.Id,
-                                "C",
-                                SemanticObjects.enterprisePicture.Id,
-                                PlanningScopeId.value scopeId,
-                                int64 publishedNum,
-                                Capabilities.enterprisePictureManagement.Id,
-                                json
-                            )
-
-                        return! deps.DispatchEnvelope env
-                    | Error err ->
-                        return
-                            Error(
-                                ApplicationError.Infrastructure(
-                                    InfrastructureError.Serialization $"PictureNotification:{envelope.EventId}: {err}"
-                                )
-                            )
+                                return! deps.DispatchEnvelope env
+                            | Error err ->
+                                return
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.Serialization $"PictureNotification:{envelope.EventId}: {err}"
+                                        )
+                                    )
                 | Ok _ -> return Ok()
                 | Error err ->
                     return

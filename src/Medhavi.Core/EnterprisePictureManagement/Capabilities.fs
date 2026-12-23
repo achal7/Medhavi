@@ -9,6 +9,7 @@ open Medhavi.Foundation.Observation
 open Medhavi
 open Model
 open Medhavi.Core
+open Medhavi.Core.BoundaryHelpers
 
 type EnterprisePictureDto = Contracts.Core.EnterprisePicture
 

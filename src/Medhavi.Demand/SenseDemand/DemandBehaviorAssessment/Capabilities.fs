@@ -159,12 +159,12 @@ module Capabilities =
                     let! forecastAgeOpt =
                         match cmd.ForecastAgeHours with
                         | Some hours -> TaskResult.return'(Some hours)
-                        | None -> protect(ports.TryGetLatestForecastAgeHours cmd.Item cmd.Location (Timestamp.now()))
+                        | None -> ports.TryGetLatestForecastAgeHours cmd.Item cmd.Location (Timestamp.now())
 
                     let! wapeOpt =
                         match cmd.ExpectedAccuracyImprovementWape with
                         | Some wape -> TaskResult.return'(Some wape)
-                        | None -> protect(ports.TryEstimateRefreshWapeImprovement cmd.Item cmd.Location)
+                        | None -> ports.TryEstimateRefreshWapeImprovement cmd.Item cmd.Location
 
                     let! isPriority = ports.IsHighPriority cmd.Item
 

@@ -13,15 +13,15 @@ type SourceReliability = string -> TaskResult<decimal, ApplicationError>
 type GetHistoricalDemands = PlanningScopeId -> int -> TaskResult<DemandId list, ApplicationError>
 type GetPublishedDemands = PlanningScopeId -> TaskResult<int * DemandId list, ApplicationError>
 type GetTotalSeriesCount = PlanningScopeId -> TaskResult<int, ApplicationError>
-type GetRevenueContribution = string -> string -> Task<decimal option>
-type GetStrategicImportance = string -> string -> Task<decimal option>
-type GetRiskExposure = string -> string -> Task<decimal option>
-type GetContractualObligation = string -> string -> Task<decimal option>
+type GetRevenueContribution = string -> string -> TaskResult<decimal option, ApplicationError>
+type GetStrategicImportance = string -> string -> TaskResult<decimal option, ApplicationError>
+type GetRiskExposure = string -> string -> TaskResult<decimal option, ApplicationError>
+type GetContractualObligation = string -> string -> TaskResult<decimal option, ApplicationError>
 type GetExpectedDataCount = string -> Timestamp -> Timestamp -> Task<int>
 type GetBaseline = ItemId -> LocationId -> TaskResult<(decimal * decimal) option, ApplicationError>
 type GetAnalogItem = ItemId -> TaskResult<ItemId option, ApplicationError>
-type TryGetLatestForecastAgeHours = ItemId -> LocationId -> Timestamp -> Task<int option>
-type TryEstimateRefreshWapeImprovement = ItemId -> LocationId -> Task<decimal option>
+type TryGetLatestForecastAgeHours = ItemId -> LocationId -> Timestamp -> TaskResult<int option, ApplicationError>
+type TryEstimateRefreshWapeImprovement = ItemId -> LocationId -> TaskResult<decimal option, ApplicationError>
 
 type IsScenarioAdjustmentActivePort = ScenarioAdjustmentId -> TaskResult<bool, ApplicationError>
 
@@ -45,7 +45,7 @@ type PictureFacts =
         Demands: PictureDemandFact list
     }
 
-type GetPictureDemandFactsPort = PlanningScopeId -> Task<PictureFacts>
+type GetPictureDemandFactsPort = PlanningScopeId -> TaskResult<PictureFacts, ApplicationError>
 
 /// SE-D-018 published demand intervention lift fact for CA-D-002 forecast projection.
 type PublishedInterventionFact =
@@ -60,7 +60,7 @@ type PublishedInterventionFact =
     }
 
 type GetPublishedInterventionsPort =
-    ItemId -> LocationId -> Timestamp -> Timestamp -> Task<PublishedInterventionFact list>
+    ItemId -> LocationId -> Timestamp -> Timestamp -> TaskResult<PublishedInterventionFact list, ApplicationError>
 
 /// Clean Demand Domain Query Ports (Zero Notification Ports; all events dispatched via Envelope Store)
 type DemandPorts =
@@ -71,7 +71,6 @@ type DemandPorts =
         SourceReliability: SourceReliability
         GetHistoricalDemands: GetHistoricalDemands
         GetPublishedDemands: GetPublishedDemands
-        GetTotalSeriesCount: GetTotalSeriesCount
         GetRevenueContribution: GetRevenueContribution
         GetStrategicImportance: GetStrategicImportance
         GetRiskExposure: GetRiskExposure

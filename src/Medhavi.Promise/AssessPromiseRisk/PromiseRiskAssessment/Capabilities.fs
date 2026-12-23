@@ -32,10 +32,10 @@ module Capabilities =
             taskResult {
                 let! cmd: AssessCommitmentRiskCmd = liftValidation (ACL.toAssessCmd req)
 
-                let! itemExists = protect (ports.ItemExists cmd.Item)
-                let! (commitmentOpt: CommitmentSummaryFact option) = protect (ports.GetCommitmentSummary cmd.CommitmentId)
+                let! itemExists = ports.ItemExists cmd.Item
+                let! (commitmentOpt: CommitmentSummaryFact option) = ports.GetCommitmentSummary cmd.CommitmentId
 
-                let! disruptionSignals = protect (ports.GetActiveDisruptionSignals defaultScopeId)
+                let! disruptionSignals = ports.GetActiveDisruptionSignals defaultScopeId
 
                 let committedDeliveryDate =
                     commitmentOpt

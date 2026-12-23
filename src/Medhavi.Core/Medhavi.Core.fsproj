@@ -9,6 +9,7 @@
   
     <Compile Include="ArsIdentifiers.fs" />
     <Compile Include="Helpers.fs" />
+    <Compile Include="BoundaryHelpers.fs" />
     <Compile Include="Ports.fs" />
     
     <!-- Enterprise Picture Management (CA-C-019) -->

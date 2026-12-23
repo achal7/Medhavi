@@ -36,7 +36,7 @@ module Capabilities =
                 let! cmd: PublishProductionScheduleCmd = liftValidation(ACL.toPublishCmd req)
 
                 let! (activeSchedules: ActiveScheduleFact list) =
-                    protect(ports.GetActiveSchedulesForScope cmd.PlanningScopeId cmd.PlanningPeriodId)
+                    ports.GetActiveSchedulesForScope cmd.PlanningScopeId cmd.PlanningPeriodId
 
                 let decider = Behaviors.decide activeSchedules policy
 

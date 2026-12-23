@@ -8,8 +8,10 @@ open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Contracts.Supply
+open Medhavi.SemanticModel
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
+open Medhavi.Supply.SenseSupplyChanges.SupplyChangeAssessment.Model
 
 type SenseSupplyChangesWorkflowDependencies =
     { Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
@@ -83,28 +85,38 @@ let createNotificationNodeWorkflow
     let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
         task {
             if envelope.EventType = EnterpriseEvents.supplyChangeAssessmentUpdated.Id then
-                let notif: SupplyChangeAssessmentUpdatedNotification =
-                    { NotificationId = Guid.NewGuid().ToString()
-                      ReferencedEventId = EnterpriseEvents.supplyChangeAssessmentUpdated.Id
-                      SupplyEntityType = "Supplier"
-                      SupplyEntityIdentifier = envelope.AggregateId
-                      ChangeType = "ChangeDetected"
-                      ChangeState = "Active"
-                      Materiality = "MaterialToPlanning"
-                      Confidence = "High"
-                      ChangeDescription = "Supply change detected and assessed"
-                      ChangeClassification = "Planned"
-                      CorrelatedChangeIds = []
-                      Timestamp = envelope.CreatedUtc }
+                match Medhavi.Foundation.Codec.json<SupplyChangeEvent>.Decode envelope.DataJson with
+                | Ok(SupplyChangeAssessmentUpdated(agg, _)) ->
+                    let notif: SupplyChangeAssessmentUpdatedNotification =
+                        { NotificationId = Guid.NewGuid().ToString()
+                          ReferencedEventId = string envelope.EventId
+                          SupplyEntityType = string agg.MonitoredEntityType
+                          SupplyEntityIdentifier = agg.MonitoredEntityId
+                          ChangeType = string agg.ChangeType
+                          ChangeState = string agg.CurrentEpistemicState
+                          Materiality = string agg.Materiality
+                          Confidence = string agg.AssessmentConfidence
+                          ChangeDescription = agg.ChangeDescription
+                          ChangeClassification = string agg.ChangeClassification
+                          CorrelatedChangeIds = agg.CorrelatedChangeIds |> List.map SupplyChangeAssessmentId.value
+                          Timestamp = Timestamp.value agg.UpdatedTimestamp }
 
-                return!
-                    dispatchNotification
-                        deps.DispatchEnvelope
-                        BusinessNotifications.supplyChangeAssessmentUpdatedNotification.Id
-                        Capabilities.senseSupplyChanges.Id
-                        "SupplyChangeAssessment"
-                        envelope.AggregateId
-                        notif
+                    return!
+                        dispatchNotification
+                            deps.DispatchEnvelope
+                            BusinessNotifications.supplyChangeAssessmentUpdatedNotification.Id
+                            Capabilities.senseSupplyChanges.Id
+                            "SupplyChangeAssessment"
+                            envelope.AggregateId
+                            notif
+                | Ok _ -> return Ok()
+                | Error decodeErr ->
+                    return
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Serialization $"CA-S-009.SupplyChangeEvent:{envelope.EventId}: {decodeErr}"
+                            )
+                        )
             else
                 return Ok()
         }

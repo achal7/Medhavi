@@ -50,13 +50,13 @@ module Capabilities =
             taskResult {
                 let! req: ValidatedExceptionEvaluationReq = liftValidation (toEvaluationReq rawReq)
 
-                do! requireEntityExistsOfTask ports.PlanningScopeExists req.PlanningScopeId "PlanningScope" PlanningScopeId.value
+                do! requireEntityExists ports.PlanningScopeExists req.PlanningScopeId "PlanningScope" PlanningScopeId.value
 
                 let! _: bool = ports.GetScopeExceptionPrerequisites req.PlanningScopeId
-                let! changes: SupplyChangeEvidenceFact list = protect (ports.GetSupplyChangeEvidence req.PlanningScopeId)
-                let! qualityOpt: QualityEvidenceFact option = protect (ports.GetQualityEvidence req.PlanningScopeId)
-                let! positions: OperationalPositionEvidenceFact list = protect (ports.GetOperationalEvidence req.PlanningScopeId)
-                let! activeExceptions: ActiveExceptionFact list = protect (ports.GetActiveExceptionsForScope req.PlanningScopeId)
+                let! changes: SupplyChangeEvidenceFact list = ports.GetSupplyChangeEvidence req.PlanningScopeId
+                let! qualityOpt: QualityEvidenceFact option = ports.GetQualityEvidence req.PlanningScopeId
+                let! positions: OperationalPositionEvidenceFact list = ports.GetOperationalEvidence req.PlanningScopeId
+                let! activeExceptions: ActiveExceptionFact list = ports.GetActiveExceptionsForScope req.PlanningScopeId
 
                 let assessmentResult =
                     Algorithms.evaluateSupplyException

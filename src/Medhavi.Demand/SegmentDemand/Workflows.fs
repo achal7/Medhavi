@@ -41,101 +41,103 @@ let createPlanningClassificationWorkflow
         task {
             match deps.UnderstandingCodec.Decode envelope.DataJson with
             | Ok notif ->
-                let! pictureFacts = deps.Ports.GetPictureDemandFacts notif.PlanningScopeId
-                let! historyRes = deps.Ports.GetHistoricalDemands notif.PlanningScopeId 24
+                match! deps.Ports.GetPictureDemandFacts notif.PlanningScopeId with
+                | Error err -> return Error err
+                | Ok pictureFacts ->
+                    let! historyRes = deps.Ports.GetHistoricalDemands notif.PlanningScopeId 24
 
-                match historyRes with
-                | Error err -> return Error(err)
-                | Ok history ->
-                    let! historyDemands =
-                        demandQueries.BaseQueries.Filter(fun d ->
-                            List.exists (fun i -> DemandId.value i = d.Id) history)
+                    match historyRes with
+                    | Error err -> return Error(err)
+                    | Ok history ->
+                        let! historyDemands =
+                            demandQueries.BaseQueries.Filter(fun d ->
+                                List.exists (fun i -> DemandId.value i = d.Id) history)
 
-                    let seriesByItem =
-                        historyDemands
-                        |> List.groupBy(fun dp -> dp.Item)
-                        |> List.map(fun (itemStr, pts) ->
-                            let values = pts |> List.sortBy(fun p -> p.BusinessTime()) |> List.map(fun p -> p.Quantity)
+                        let seriesByItem =
+                            historyDemands
+                            |> List.groupBy(fun dp -> dp.Item)
+                            |> List.map(fun (itemStr, pts) ->
+                                let values = pts |> List.sortBy(fun p -> p.BusinessTime()) |> List.map(fun p -> p.Quantity)
 
-                            (itemStr, values))
-                        |> Map.ofList
+                                (itemStr, values))
+                            |> Map.ofList
 
-                    let totalVolume = seriesByItem |> Map.toSeq |> Seq.sumBy(fun (_, vals) -> List.sum vals)
+                        let totalVolume = seriesByItem |> Map.toSeq |> Seq.sumBy(fun (_, vals) -> List.sum vals)
 
-                    let cumulativeParetoShareByItem =
-                        if totalVolume <= 0.0m then
-                            Map.empty
-                        else
-                            let sortedByVolumeDesc =
-                                seriesByItem
-                                |> Map.toList
-                                |> List.map(fun (itemStr, vals) -> (itemStr, List.sum vals))
-                                |> List.sortByDescending snd
+                        let cumulativeParetoShareByItem =
+                            if totalVolume <= 0.0m then
+                                Map.empty
+                            else
+                                let sortedByVolumeDesc =
+                                    seriesByItem
+                                    |> Map.toList
+                                    |> List.map(fun (itemStr, vals) -> (itemStr, List.sum vals))
+                                    |> List.sortByDescending snd
 
-                            let _, shareEntries =
-                                sortedByVolumeDesc
-                                |> List.fold
-                                    (fun (runningSum, acc) (itemStr, itemVol) ->
-                                        let nextRunning = runningSum + itemVol
-                                        let cumulativePct = (nextRunning / totalVolume) * 100.0m
-                                        (nextRunning, (itemStr, cumulativePct) :: acc))
-                                    (0.0m, [])
+                                let _, shareEntries =
+                                    sortedByVolumeDesc
+                                    |> List.fold
+                                        (fun (runningSum, acc) (itemStr, itemVol) ->
+                                            let nextRunning = runningSum + itemVol
+                                            let cumulativePct = (nextRunning / totalVolume) * 100.0m
+                                            (nextRunning, (itemStr, cumulativePct) :: acc))
+                                        (0.0m, [])
 
-                            shareEntries |> Map.ofList
+                                shareEntries |> Map.ofList
 
-                    let pictureItems = pictureFacts.Demands |> List.map(fun f -> ItemId.value f.Item)
+                        let pictureItems = pictureFacts.Demands |> List.map(fun f -> ItemId.value f.Item)
 
-                    let allItemIds = (pictureItems @ (seriesByItem |> Map.toList |> List.map fst)) |> List.distinct
+                        let allItemIds = (pictureItems @ (seriesByItem |> Map.toList |> List.map fst)) |> List.distinct
 
-                    return!
-                        allItemIds
-                        |> iterTaskResult(fun itemStr ->
-                            task {
-                                let itemValsOpt = Map.tryFind itemStr seriesByItem
-                                let volShareOpt = Map.tryFind itemStr cumulativeParetoShareByItem
+                        return!
+                            allItemIds
+                            |> iterTaskResult(fun itemStr ->
+                                task {
+                                    let itemValsOpt = Map.tryFind itemStr seriesByItem
+                                    let volShareOpt = Map.tryFind itemStr cumulativeParetoShareByItem
 
-                                let! analogOptRes =
-                                    match ItemId.create itemStr with
-                                    | Ok iid -> deps.Ports.GetAnalogItem iid
-                                    | Error e ->
-                                        e
-                                        |> Helpers.mapSemanticValidationToDomainError
-                                        |> ApplicationError.fromDomainError
-                                        |> Error
-                                        |> TaskResult.FromResult
+                                    let! analogOptRes =
+                                        match ItemId.create itemStr with
+                                        | Ok iid -> deps.Ports.GetAnalogItem iid
+                                        | Error e ->
+                                            e
+                                            |> Helpers.mapSemanticValidationToDomainError
+                                            |> ApplicationError.fromDomainError
+                                            |> Error
+                                            |> TaskResult.FromResult
 
-                                match analogOptRes with
-                                | Error err -> return Error(err)
-                                | Ok analogOpt ->
-                                    let analogStrOpt = analogOpt |> Option.map ItemId.value
+                                    match analogOptRes with
+                                    | Error err -> return Error(err)
+                                    | Ok analogOpt ->
+                                        let analogStrOpt = analogOpt |> Option.map ItemId.value
 
-                                    let abcReq: ClassifyPlanningEntityReq =
-                                        {
-                                            EntityType = "Item"
-                                            EntityId = itemStr
-                                            ClassificationType = "ABC"
-                                            VolumeOrRevenuePercentage = volShareOpt
-                                            HistoricalDemandValues = itemValsOpt
-                                            AnalogItemId = analogStrOpt
-                                        }
-
-                                    match! deps.ClassificationApi.ClassifyEntity abcReq with
-                                    | Error err -> return Error err
-                                    | Ok _ ->
-                                        let xyzReq: ClassifyPlanningEntityReq =
+                                        let abcReq: ClassifyPlanningEntityReq =
                                             {
                                                 EntityType = "Item"
                                                 EntityId = itemStr
-                                                ClassificationType = "XYZ"
+                                                ClassificationType = "ABC"
                                                 VolumeOrRevenuePercentage = volShareOpt
                                                 HistoricalDemandValues = itemValsOpt
                                                 AnalogItemId = analogStrOpt
                                             }
 
-                                        match! deps.ClassificationApi.ClassifyEntity xyzReq with
-                                        | Ok _ -> return Ok()
+                                        match! deps.ClassificationApi.ClassifyEntity abcReq with
                                         | Error err -> return Error err
-                            })
+                                        | Ok _ ->
+                                            let xyzReq: ClassifyPlanningEntityReq =
+                                                {
+                                                    EntityType = "Item"
+                                                    EntityId = itemStr
+                                                    ClassificationType = "XYZ"
+                                                    VolumeOrRevenuePercentage = volShareOpt
+                                                    HistoricalDemandValues = itemValsOpt
+                                                    AnalogItemId = analogStrOpt
+                                                }
+
+                                            match! deps.ClassificationApi.ClassifyEntity xyzReq with
+                                            | Ok _ -> return Ok()
+                                            | Error err -> return Error err
+                                })
             | Error err ->
                 return
                     Error(

@@ -30,9 +30,9 @@ module Capabilities =
             taskResult {
                 let! cmd: EnqueueBackorderCmd = liftValidation (ACL.toEnqueueCmd req)
 
-                let! custExists = protect (ports.CustomerExists cmd.CustomerId)
-                let! itemExists = protect (ports.ItemExists cmd.Item)
-                let! locExists = protect (ports.LocationExists cmd.Location)
+                let! custExists = ports.CustomerExists cmd.CustomerId
+                let! itemExists = ports.ItemExists cmd.Item
+                let! locExists = ports.LocationExists cmd.Location
 
                 let decideFn = Behaviors.enqueue policy custExists itemExists locExists
                 let pipeline = CommandPipeline.create repo (fun (c: EnqueueBackorderCmd) -> c.BackorderId) decideFn deps

@@ -18,7 +18,7 @@ type ManageInventoryWorkflowDependencies =
     { Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
       DispatchEnvelope: Envelope -> TaskResult<unit, ApplicationError>
       Apis: ManageInventory.Capabilities
-      GetScopeItemLocations: PlanningScopeId -> Task<(ItemId * LocationId) list>
+      GetScopeItemLocations: PlanningScopeId -> TaskResult<(ItemId * LocationId) list, ApplicationError>
       DefaultScopeId: string
       DefaultLocationId: string
       DefaultPeriodId: string }
@@ -72,23 +72,24 @@ module Workflows =
                 | Error pf -> return Error pf
                 | Ok None -> return Ok()
                 | Ok(Some scopeId) ->
-                    let! pairs = deps.GetScopeItemLocations scopeId
+                    match! deps.GetScopeItemLocations scopeId with
+                    | Error err -> return Error err
+                    | Ok pairs ->
+                        return!
+                            pairs
+                            |> iterTaskResult(fun (item, loc) ->
+                                task {
+                                    let req: UpdateInventoryPolicyReq =
+                                        { ItemId = ItemId.value item
+                                          LocationId = LocationId.value loc
+                                          TargetServiceLevel = None
+                                          ManualOverrideParameters = None }
 
-                    return!
-                        pairs
-                        |> iterTaskResult(fun (item, loc) ->
-                            task {
-                                let req: UpdateInventoryPolicyReq =
-                                    { ItemId = ItemId.value item
-                                      LocationId = LocationId.value loc
-                                      TargetServiceLevel = None
-                                      ManualOverrideParameters = None }
-
-                                match! deps.Apis.Policy.Update req with
-                                | Ok _ -> return Ok()
-                                | Error err ->
-                                    return Error err
-                            })
+                                    match! deps.Apis.Policy.Update req with
+                                    | Ok _ -> return Ok()
+                                    | Error err ->
+                                        return Error err
+                                })
             }
 
         let filter =
@@ -175,23 +176,32 @@ module Workflows =
                 elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.inventoryHealthAssessmentPublished.Id then
                     match Medhavi.Foundation.Codec.json<InventoryHealthEvent>.Decode envelope.DataJson with
                     | Ok (InventoryHealthAssessmentPublished(assessment, ver, _)) ->
-                        let verOpt = assessment.Versions |> List.tryFind (fun v -> v.VersionNumber = ver)
-                        let notif: InventoryHealthAssessmentPublishedNotification =
-                            { AssessmentScopeId = PlanningScopeId.value assessment.AssessmentScopeId
-                              EvaluationPeriodId = EvaluationPeriodId.value assessment.EvaluationPeriodId
-                              VersionNumber = ver
-                              TotalExcessValue = verOpt |> Option.map (fun v -> v.TotalExcessValue) |> Option.defaultValue 0.0m
-                              TotalStockoutRiskExposure = verOpt |> Option.map (fun v -> v.TotalStockoutRiskExposure) |> Option.defaultValue 0.0m
-                              PublicationTimestamp = envelope.CreatedUtc }
+                        match assessment.Versions |> List.tryFind (fun v -> v.VersionNumber = ver) with
+                        | None ->
+                            return
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization
+                                            $"CA-S-003.InventoryHealthEvent:{envelope.EventId}: version {ver} missing from InventoryHealthAssessment '{envelope.AggregateId}'."
+                                    )
+                                )
+                        | Some v ->
+                            let notif: InventoryHealthAssessmentPublishedNotification =
+                                { AssessmentScopeId = PlanningScopeId.value assessment.AssessmentScopeId
+                                  EvaluationPeriodId = EvaluationPeriodId.value assessment.EvaluationPeriodId
+                                  VersionNumber = ver
+                                  TotalExcessValue = v.TotalExcessValue
+                                  TotalStockoutRiskExposure = v.TotalStockoutRiskExposure
+                                  PublicationTimestamp = envelope.CreatedUtc }
 
-                        return!
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.inventoryHealthAssessmentPublished.Id
-                                ArsIdentifiers.Capabilities.manageInventory.Id
-                                ArsIdentifiers.SemanticObjects.inventoryHealthAssessment.Id
-                                envelope.AggregateId
-                                notif
+                            return!
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.inventoryHealthAssessmentPublished.Id
+                                    ArsIdentifiers.Capabilities.manageInventory.Id
+                                    ArsIdentifiers.SemanticObjects.inventoryHealthAssessment.Id
+                                    envelope.AggregateId
+                                    notif
                     | Error decodeErr ->
                         return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-003.InventoryHealthEvent:{envelope.EventId}: {decodeErr}"))
                 else

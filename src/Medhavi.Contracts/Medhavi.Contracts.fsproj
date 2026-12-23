@@ -8,7 +8,6 @@
   <ItemGroup>
   
     <Compile Include="Types.fs" />
-    <Compile Include="CrossDomainEvents.fs" />
     <Compile Include="Client.fs" />
     <Compile Include="Traceability.fs" />
 

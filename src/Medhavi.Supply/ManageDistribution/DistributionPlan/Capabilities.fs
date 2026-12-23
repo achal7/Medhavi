@@ -32,11 +32,11 @@ module Capabilities =
             taskResult {
                 let! cmd: PublishDistributionPlanCmd = liftValidation (ACL.toPublishCmd req)
 
-                do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+                do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
 
                 // Retrieve active distribution recommendation facts via decoupled port
                 let! (activeRecFacts: ActiveDistributionRecommendationFact list) =
-                    protect (ports.GetActiveDistributionRecommendationsForScope cmd.PlanningScopeId)
+                    ports.GetActiveDistributionRecommendationsForScope cmd.PlanningScopeId
 
                 let decideFn = Behaviors.publish policy activeRecFacts
                 let pipeline = CommandPipeline.create planRepo (fun (c: PublishDistributionPlanCmd) -> c.PlanId) decideFn deps

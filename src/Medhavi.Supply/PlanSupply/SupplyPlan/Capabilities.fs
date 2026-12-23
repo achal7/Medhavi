@@ -40,7 +40,7 @@ module Capabilities =
             taskResult {
                 let! cmd: GeneratePlanCmd = liftValidation(ACL.toGenerateCmd req)
 
-                do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+                do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
 
                 do!
                     requireEntityExists
@@ -50,21 +50,43 @@ module Capabilities =
                         ForecastHorizonId.value
 
                 let! (forecastFacts: DemandForecastFact list) =
-                    protect(ports.GetDemandForecast cmd.PlanningScopeId cmd.ForecastHorizonId)
+                    ports.GetDemandForecast cmd.PlanningScopeId cmd.ForecastHorizonId
 
-                let! (pictureFacts: PictureSupplyFacts) = protect(ports.GetPictureSupplyFacts cmd.PlanningScopeId)
+                let! (pictureFacts: PictureSupplyFacts) = ports.GetPictureSupplyFacts cmd.PlanningScopeId
 
                 // Collate BOMs and Sourcing vectors for all demand items
                 let demandItems = forecastFacts |> List.map(fun f -> f.Item) |> List.distinct
 
-                let! (bomArray: BomComponentFact list array) =
+                let! (bomResults: Result<BomComponentFact list, ApplicationError> array) =
                     demandItems |> List.map ports.GetBomComponents |> Task.WhenAll |> TaskResult.ofTaskValue
 
-                let! (sourcingArray: SourcingAllocationFact list array) =
+                let! (bomLists: BomComponentFact list list) =
+                    bomResults
+                    |> Array.fold
+                        (fun accRes itemRes ->
+                            match accRes, itemRes with
+                            | Error e, _ -> Error e
+                            | Ok _, Error e -> Error e
+                            | Ok acc, Ok items -> Ok(items :: acc))
+                        (Ok [])
+                    |> TaskResult.ofResult
+
+                let! (sourcingResults: Result<SourcingAllocationFact list, ApplicationError> array) =
                     demandItems |> List.map ports.GetSourcingAllocations |> Task.WhenAll |> TaskResult.ofTaskValue
 
-                let allBoms = bomArray |> List.ofArray |> List.concat
-                let allSourcing = sourcingArray |> List.ofArray |> List.concat
+                let! (sourcingLists: SourcingAllocationFact list list) =
+                    sourcingResults
+                    |> Array.fold
+                        (fun accRes itemRes ->
+                            match accRes, itemRes with
+                            | Error e, _ -> Error e
+                            | Ok _, Error e -> Error e
+                            | Ok acc, Ok items -> Ok(items :: acc))
+                        (Ok [])
+                    |> TaskResult.ofResult
+
+                let allBoms = bomLists |> List.concat
+                let allSourcing = sourcingLists |> List.concat
 
                 let initialOnHand =
                     pictureFacts.SupplyFacts
@@ -109,7 +131,7 @@ module Capabilities =
 
                 let safetyStockBuffers = safetyEntries |> List.filter(fun (_, v) -> v > 0m) |> Map.ofList
 
-                let! scopeResources = protect(ports.GetScopeResources cmd.PlanningScopeId)
+                let! scopeResources = ports.GetScopeResources cmd.PlanningScopeId
 
                 let distinctBuckets =
                     forecastFacts |> List.collect(fun f -> [ f.PeriodBucket; max 1 (f.PeriodBucket - 1) ]) |> List.distinct

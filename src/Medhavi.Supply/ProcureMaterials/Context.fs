@@ -68,43 +68,46 @@ module Context =
             let recFactsProvider : ProcurementFactsProvider =
                 fun itemId locationId ->
                     taskResult {
-                        let! (paramsOpt: ItemPurchasingParametersFact option) = Medhavi.Foundation.Execution.CommandCapabilities.protect(ports.GetItemPurchasingParameters itemId locationId)
-                        let! (candidates: SupplierCandidateFact list) = Medhavi.Foundation.Execution.CommandCapabilities.protect(ports.GetCandidateSuppliers itemId locationId)
-                        let! (disruptions: string list) = Medhavi.Foundation.Execution.CommandCapabilities.protect(ports.GetActiveDisruptionSignals itemId locationId)
+                        let! (paramsOpt: ItemPurchasingParametersFact option) = ports.GetItemPurchasingParameters itemId locationId
+                        let! (candidates: SupplierCandidateFact list) = ports.GetCandidateSuppliers itemId locationId
+                        let! (disruptions: string list) = ports.GetActiveDisruptionSignals itemId locationId
                         let! (netGaps: decimal) = ports.GetFutureNetGaps itemId locationId (Timestamp.now()) (TimeSpan.FromDays(30.0))
                         return (paramsOpt, candidates, Map.empty, disruptions, netGaps)
                     }
 
-            let planFactsProvider : ProcurementPlan.Behaviors.ProcurementPlanFactsProvider =
+            let planFactsProvider : ProcurementPlan.ProcurementPlanFactsProvider =
                 fun _scopeId ->
-                    let allRecs =
-                        match (recommendationRepo.GetAll ()).GetAwaiter().GetResult() with
-                        | Ok recs -> recs
-                        | Error _ -> []
-                    let active =
-                        allRecs
-                        |> List.filter (fun r -> r.LifecycleState = ProcurementRecommendationLifecycleState.Active)
-                        |> List.map (fun r ->
-                            { RequirementId = r.RequirementId
-                              ItemId = r.ItemId
-                              LocationId = r.LocationId
-                              Allocations =
-                                r.Allocations
-                                |> List.map (fun a ->
-                                    { SupplierId = a.SupplierId
-                                      Quantity = a.Quantity
-                                      OrderReleaseDate = a.OrderReleaseDate
-                                      ExpectedDeliveryDate = a.ExpectedDeliveryDate
-                                      EstimatedUnitCost = a.EstimatedUnitCost })
-                              OverallConfidence = r.OverallConfidence
-                              Feasibility = r.Feasibility
-                              Strategy = r.Strategy
-                              IsEscalated =
-                                match r.GovernanceStatus with
-                                | ProcurementGovernanceStatus.Escalated _ -> true
-                                | _ -> false
-                              IsHeldForConsolidation = (r.Determination.Directive = SourcingDirective.HoldForConsolidation) })
-                    active, allRecs.Length
+                    taskResult {
+                        let! (allRecs: ProcurementRecommendation list) =
+                            recommendationRepo.GetAll ()
+                            |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                        let active =
+                            allRecs
+                            |> List.filter (fun r -> r.LifecycleState = ProcurementRecommendationLifecycleState.Active)
+                            |> List.map (fun r ->
+                                { RequirementId = r.RequirementId
+                                  ItemId = r.ItemId
+                                  LocationId = r.LocationId
+                                  Allocations =
+                                    r.Allocations
+                                    |> List.map (fun a ->
+                                        { SupplierId = a.SupplierId
+                                          Quantity = a.Quantity
+                                          OrderReleaseDate = a.OrderReleaseDate
+                                          ExpectedDeliveryDate = a.ExpectedDeliveryDate
+                                          EstimatedUnitCost = a.EstimatedUnitCost })
+                                  OverallConfidence = r.OverallConfidence
+                                  Feasibility = r.Feasibility
+                                  Strategy = r.Strategy
+                                  IsEscalated =
+                                    match r.GovernanceStatus with
+                                    | ProcurementGovernanceStatus.Escalated _ -> true
+                                    | _ -> false
+                                  IsHeldForConsolidation = (r.Determination.Directive = SourcingDirective.HoldForConsolidation) })
+
+                        return active, allRecs.Length
+                    }
 
             // 3. Aggregate APIs
             let recAggregate =
@@ -145,15 +148,13 @@ module Context =
                   DefaultRequiredQuantity = 0.0m
                   DefaultLeadTimeDays = 0.0 }
 
-            let! (sub1: IDisposable) = Workflows.createProcurementRecommendationsWorkflow wfDeps CancellationToken.None
-            let! (sub2: IDisposable) = Workflows.createProcurementPlanPublicationWorkflow wfDeps CancellationToken.None
+            // Automatic Default*-fabricating trigger workflows detached (Q6c Option A); NotificationNode kept intact.
+            // Tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             let! (sub3: IDisposable) = Workflows.createNotificationNodeWorkflow wfDeps CancellationToken.None
 
             let dispose () =
                 recQueryCtx.Dispose()
                 planQueryCtx.Dispose()
-                sub1.Dispose()
-                sub2.Dispose()
                 sub3.Dispose()
 
             return

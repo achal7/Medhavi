@@ -62,21 +62,10 @@ module Context =
             // 3. Instantiate Parent Capability API
             let apis = Capabilities.create backorderAggApi
 
-            // 4. Wire workflow dependencies
-            let workflowDeps: ManageBackordersWorkflowDependencies =
-                { BackorderCodec = Medhavi.Foundation.Codec.json
-                  Subscribe = backorderDeps.Subscribe
-                  DispatchEnvelope = backorderDeps.DispatchEnvelope
-                  Apis = apis
-                  DefaultScopeId = PlanningScopeId.value defaultScopeId }
-
-            let! sub: IDisposable =
-                createBackorderWorkflow workflowDeps CancellationToken.None
-
+            // 4. Backorder workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             // 5. Combine lifecycle disposables
             let dispose () =
                 backorderQueryCtx.Dispose ()
-                sub.Dispose ()
 
             return
                 { Commands = apis

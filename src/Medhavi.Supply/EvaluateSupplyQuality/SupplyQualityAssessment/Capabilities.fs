@@ -44,12 +44,12 @@ module Capabilities =
                     |> Result.mapError(mapSemanticValidationToDomainError >> ApplicationError.fromDomainError)
                     |> TaskResult.ofResult
 
-                do! requireEntityExistsOfTask ports.PlanningScopeExists scopeId "PlanningScope" PlanningScopeId.value
+                do! requireEntityExists ports.PlanningScopeExists scopeId "PlanningScope" PlanningScopeId.value
                 do! requireEntityExists ports.EvaluationPeriodExists periodId "EvaluationPeriod" EvaluationPeriodId.value
 
                 let! prereqs = ports.GetScopePrerequisites scopeId horizon periodId
-                let! outcomes = protect(ports.GetDimensionalOutcomesForScope scopeId horizon periodId)
-                let! evalCtx = protect(ports.GetQualityEvaluationContext scopeId periodId)
+                let! outcomes = ports.GetDimensionalOutcomesForScope scopeId horizon periodId
+                let! evalCtx = ports.GetQualityEvaluationContext scopeId periodId
 
                 let! cmd = liftValidation(ACL.toEvaluateCmd req prereqs outcomes evalCtx)
 

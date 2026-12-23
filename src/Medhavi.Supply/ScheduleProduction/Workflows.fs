@@ -84,27 +84,45 @@ module Workflows =
         let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
             task {
                 if envelope.EventType = ArsIdentifiers.EnterpriseEvents.productionScheduleActivated.Id then
-                    let notif: ProductionScheduleActivatedNotification =
-                        { ResourceId = envelope.AggregateId
-                          PlanningPeriodId = deps.DefaultPlanningPeriodId
-                          ScheduleId = envelope.AggregateId
-                          VersionNumber = int envelope.OccurrenceNumber
-                          ScheduleType = deps.DefaultScheduleType
-                          OverallFeasibility = ScheduleFeasibilityStatus.FullyFeasible
-                          OverallConfidence = ScheduleConfidenceLevel.High
-                          StabilityScore = 1.0m
-                          TotalScheduledHours = 0.0m
-                          TotalChangeoverHours = 0.0m
-                          DeliveryGuarantee = "At-least-once, per resource-period, near-real-time" }
+                    match Medhavi.Foundation.Codec.json<ProductionSchedule.Model.ProductionScheduleEvent>.Decode envelope.DataJson with
+                    | Ok(ProductionSchedule.Model.ProductionScheduleActivated(schedule, _)) ->
+                        let feasibilityStatus =
+                            match schedule.Feasibility.Overall with
+                            | ScheduleFeasibility.FullyFeasible -> ScheduleFeasibilityStatus.FullyFeasible
+                            | ScheduleFeasibility.ConditionallyFeasible _ ->
+                                ScheduleFeasibilityStatus.ConditionallyFeasible
+                            | ScheduleFeasibility.Infeasible _ -> ScheduleFeasibilityStatus.Infeasible
 
-                    return!
-                        dispatchNotification
-                            deps.DispatchEnvelope
-                            ArsIdentifiers.BusinessNotifications.productionScheduleActivated.Id
-                            ArsIdentifiers.Capabilities.scheduleProduction.Id
-                            "ProductionSchedule"
-                            envelope.AggregateId
-                            notif
+                        let notif: ProductionScheduleActivatedNotification =
+                            { ResourceId = PhysicalResourceId.value schedule.ResourceId
+                              PlanningPeriodId = PlanningPeriodId.value schedule.PlanningPeriodId
+                              ScheduleId = envelope.AggregateId
+                              VersionNumber = schedule.VersionNumber
+                              ScheduleType = ProductionSchedule.Projection.mapScheduleType schedule.ScheduleType
+                              OverallFeasibility = feasibilityStatus
+                              OverallConfidence = ProductionSchedule.Projection.mapConfidence schedule.Confidence.Overall
+                              StabilityScore = schedule.Stability.StabilityScore
+                              TotalScheduledHours = schedule.TotalScheduledHours
+                              TotalChangeoverHours = schedule.TotalChangeoverHours
+                              DeliveryGuarantee = "At-least-once, per resource-period, near-real-time" }
+
+                        return!
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.productionScheduleActivated.Id
+                                ArsIdentifiers.Capabilities.scheduleProduction.Id
+                                "ProductionSchedule"
+                                envelope.AggregateId
+                                notif
+                    | Ok _ -> return Ok()
+                    | Error decodeErr ->
+                        return
+                            Error(
+                                ApplicationError.Infrastructure(
+                                    InfrastructureError.Serialization
+                                        $"CA-S-007.ProductionScheduleEvent:{envelope.EventId}: {decodeErr}"
+                                )
+                            )
                 elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.productionSchedulePublished.Id then
                     match Medhavi.Foundation.Codec.json<PublishedProductionScheduleEvent>.Decode envelope.DataJson with
                     | Ok (PublishedProductionScheduleEvent.ProductionSchedulePublished(baseline, _)) ->

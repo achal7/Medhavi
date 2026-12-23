@@ -734,3 +734,13 @@ module BusinessWorkflows =
     let performanceScorecardPublication = ofBusinessWorkflow "BW-P-023" "Performance Scorecard Publication Workflow"
     let modelCalibrationAndTuning = ofBusinessWorkflow "BW-P-024" "Model Calibration & Tuning Workflow"
     let parameterActivationLifecycle = ofBusinessWorkflow "BW-P-025" "Parameter Activation Lifecycle Workflow"
+
+module ExternalNotifications =
+    let inventoryPositionAssessmentChanged =
+        ofBusinessNotification "BN-S-020" "Consumed from Supply CA-S-003 when inventory position assessment changes"
+
+    let planningClassificationChanged =
+        ofBusinessNotification "BN-D-017" "Consumed from Demand CA-D-004 when ABC/XYZ planning classification changes"
+
+    let planningPriorityChanged =
+        ofBusinessNotification "BN-D-020" "Consumed from Demand CA-D-006 when planning priority assignment changes"

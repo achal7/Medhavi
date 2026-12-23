@@ -36,7 +36,7 @@ module Capabilities =
                 let! cmd: PublishInventoryHealthCmd = liftValidation(ACL.toPublishCmd req)
 
                 do!
-                    requireEntityExistsOfTask
+                    requireEntityExists
                         ports.PlanningScopeExists
                         cmd.AssessmentScopeId
                         "PlanningScope"
@@ -49,7 +49,7 @@ module Capabilities =
                         "EvaluationPeriod"
                         EvaluationPeriodId.value
 
-                let! itemLocations = protect(ports.GetScopeItemLocations cmd.AssessmentScopeId)
+                let! itemLocations = ports.GetScopeItemLocations cmd.AssessmentScopeId
 
                 let! (summariesArray: Result<ItemHealthSummary, ApplicationError> array) =
                     itemLocations

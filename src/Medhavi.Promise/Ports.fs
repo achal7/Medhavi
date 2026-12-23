@@ -7,11 +7,11 @@ open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 
-type ItemExistsPort = ItemId -> Task<bool>
-type LocationExistsPort = LocationId -> Task<bool>
-type CustomerExistsPort = CustomerId -> Task<bool>
-type PlanningScopeExistsPort = PlanningScopeId -> Task<bool>
-type PhysicalResourceExistsPort = PhysicalResourceId -> Task<bool>
+type ItemExistsPort = ItemId -> TaskResult<bool, ApplicationError>
+type LocationExistsPort = LocationId -> TaskResult<bool, ApplicationError>
+type CustomerExistsPort = CustomerId -> TaskResult<bool, ApplicationError>
+type PlanningScopeExistsPort = PlanningScopeId -> TaskResult<bool, ApplicationError>
+type PhysicalResourceExistsPort = PhysicalResourceId -> TaskResult<bool, ApplicationError>
 type SourceReliabilityPort = string -> TaskResult<decimal, ApplicationError>
 
 /// Customer commercial profile fact queried from Core/Customer domain
@@ -110,14 +110,14 @@ type ItemPlanningPriorityFact =
         XyzSegment: string option
     }
 
-type GetCustomerProfileFactPort = CustomerId -> Task<CustomerProfileFact option>
-type GetNetworkInventoryFactsPort = ItemId -> Task<NetworkInventoryFact list>
-type GetInboundReplenishmentFactsPort = ItemId -> LocationId -> Task<InboundReplenishmentFact list>
-type GetCapacitySlotFactsPort = PhysicalResourceId -> Timestamp -> Timestamp -> Task<CapacitySlotFact list>
-type GetBomComponentFactsPort = ItemId -> Task<BomComponentFact list>
-type GetTransportationLaneFactPort = LocationId -> LocationId -> Task<TransportationLaneFact option>
-type GetItemCostFactPort = ItemId -> Task<ItemCostFact option>
-type GetActiveDisruptionSignalsPort = PlanningScopeId -> Task<SupplyDisruptionSignalFact list>
+type GetCustomerProfileFactPort = CustomerId -> TaskResult<CustomerProfileFact option, ApplicationError>
+type GetNetworkInventoryFactsPort = ItemId -> TaskResult<NetworkInventoryFact list, ApplicationError>
+type GetInboundReplenishmentFactsPort = ItemId -> LocationId -> TaskResult<InboundReplenishmentFact list, ApplicationError>
+type GetCapacitySlotFactsPort = PhysicalResourceId -> Timestamp -> Timestamp -> TaskResult<CapacitySlotFact list, ApplicationError>
+type GetBomComponentFactsPort = ItemId -> TaskResult<BomComponentFact list, ApplicationError>
+type GetTransportationLaneFactPort = LocationId -> LocationId -> TaskResult<TransportationLaneFact option, ApplicationError>
+type GetItemCostFactPort = ItemId -> TaskResult<ItemCostFact option, ApplicationError>
+type GetActiveDisruptionSignalsPort = PlanningScopeId -> TaskResult<SupplyDisruptionSignalFact list, ApplicationError>
 
 /// Decoupled read-only commitment summary fact for cross-capability assessment (DDD aggregate isolation).
 type CommitmentSummaryFact =
@@ -126,9 +126,9 @@ type CommitmentSummaryFact =
         CommittedDeliveryDate: Timestamp
     }
 
-type GetCommitmentSummaryPort = OrderCommitmentId -> Task<CommitmentSummaryFact option>
+type GetCommitmentSummaryPort = OrderCommitmentId -> TaskResult<CommitmentSummaryFact option, ApplicationError>
 
-type GetItemPlanningPriorityPort = ItemId -> Task<ItemPlanningPriorityFact option>
+type GetItemPlanningPriorityPort = ItemId -> TaskResult<ItemPlanningPriorityFact option, ApplicationError>
 
 /// Aggregated functional ports for Promise Intelligence
 type PromisePorts =

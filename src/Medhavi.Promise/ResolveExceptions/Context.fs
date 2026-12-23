@@ -62,21 +62,10 @@ module Context =
             // 3. Instantiate Parent Capability API
             let apis = Capabilities.create exceptionAggApi
 
-            // 4. Wire workflow dependencies
-            let workflowDeps: ResolveExceptionsWorkflowDependencies =
-                { ExceptionCodec = Medhavi.Foundation.Codec.json
-                  Subscribe = exceptionDeps.Subscribe
-                  DispatchEnvelope = exceptionDeps.DispatchEnvelope
-                  Apis = apis
-                  DefaultScopeId = PlanningScopeId.value defaultScopeId }
-
-            let! sub: IDisposable =
-                createExceptionWorkflow workflowDeps CancellationToken.None
-
+            // 4. Exception workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             // 5. Combine lifecycle disposables
             let dispose () =
                 exceptionQueryCtx.Dispose ()
-                sub.Dispose ()
 
             return
                 { Commands = apis

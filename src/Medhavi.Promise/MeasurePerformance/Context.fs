@@ -46,16 +46,10 @@ module Context =
             let aggApi = Capabilities.create repo publishKnowledge policy deps
             let parentApi = Capabilities.createApi aggApi
 
-            let workflowDeps: Workflows.QualityWorkflowDependencies =
-                { Subscribe = deps.Subscribe
-                  DispatchNotification = fun _ _ _ -> System.Threading.Tasks.Task.FromResult () }
-
-            let workflows = Workflows.create workflowDeps
-            let! (sub: IDisposable) = workflows.StartAuditing CancellationToken.None
-
+            // Auditing workflow detached and fake DispatchNotification sink removed (Q6b Option A);
+            // tracked in Documents/Unratified_Dependencies_And_Backlog.md.
             let dispose () =
                 queryCtx.Dispose ()
-                sub.Dispose ()
 
             return
                 { Commands = parentApi

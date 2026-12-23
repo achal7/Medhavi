@@ -10,6 +10,7 @@ open Medhavi.Contracts
 open Medhavi.Contracts.Demand
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution
+open Medhavi.Foundation.Execution.AggregateStages
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
@@ -78,14 +79,25 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
     fun () ->
         task {
             match! agent.PostAndAsyncReply MdTryGet |> Async.StartAsTask with
-            | Some snap -> return Some snap
+            | Some snap -> return Ok(Some snap)
             | None ->
                 match! platform.EventTransport.ReadStream "category-MasterDataCatalogSnapshot" None None CancellationToken.None with
+                | Error err -> return Error err
                 | Ok events ->
-                    for ev in events do
-                        applyEnv ev |> ignore
-                    return! agent.PostAndAsyncReply MdTryGet |> Async.StartAsTask
-                | Error _ -> return None
+                    let applyRes =
+                        events
+                        |> List.fold
+                            (fun acc ev ->
+                                match acc with
+                                | Error e -> Error e
+                                | Ok() -> applyEnv ev)
+                            (Ok())
+
+                    match applyRes with
+                    | Error err -> return Error err
+                    | Ok() ->
+                        let! snapOpt = agent.PostAndAsyncReply MdTryGet |> Async.StartAsTask
+                        return Ok snapOpt
         }
 
 let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
@@ -117,7 +129,7 @@ let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
             "Demand.EnterprisePictureSnapshot"
             SubscriptionMode.All
             (fun env _ctx ->
-                if env.Envelope.EventType = "BN-C-001" then
+                if env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.enterprisePicturePublished.Id then
                     match codec.Decode env.Envelope.DataJson with
                     | Ok notif ->
                         agent.Post(PicSet notif)
@@ -211,8 +223,9 @@ let bootstrap
         let requireMd () =
             task {
                 match! getMasterData() with
-                | Some snap -> return Ok snap
-                | None ->
+                | Error err -> return Error err
+                | Ok(Some snap) -> return Ok snap
+                | Ok None ->
                     return
                         Error(
                             ApplicationError.Infrastructure(
@@ -221,9 +234,25 @@ let bootstrap
                         )
             }
 
-        // Demand owns its own aggregate repo; hoisted before basePorts so GetPictureDemandFacts resolves BN-C-001 refs locally.
+        // Demand owns its own aggregate repos; hoist dmRepo, segRepo, and priRepo above basePorts for local read models (Batch 4).
         let dmRepo =
             ModuleRuntime.createRepo<Medhavi.SemanticModel.Demand, DemandId, DemandManagement.Model.DemandEvent> runtime
+
+        let segRepo =
+            ModuleRuntime.createRepo<
+                SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationAssignment,
+                PlanningClassificationAssignmentId,
+                SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationEvent
+             >
+                runtime
+
+        let priRepo =
+            ModuleRuntime.createRepo<
+                PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityAssignment,
+                PlanningPriorityAssignmentId,
+                PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityEvent
+             >
+                runtime
 
         // Cross-BC ports backed by autonomous local BN-M-001 & BN-C-001 replicated read models.
         let basePorts: DemandPorts =
@@ -253,7 +282,8 @@ let bootstrap
                     fun src ->
                         task {
                             match! getMasterData() with
-                            | Some snap ->
+                            | Error err -> return Error err
+                            | Ok(Some snap) ->
                                 match Map.tryFind src snap.SourceReliabilities with
                                 | Some score -> return Ok score
                                 | None ->
@@ -263,7 +293,7 @@ let bootstrap
                                                 DomainError.notFound("SourceReliability", src)
                                             )
                                         )
-                            | None ->
+                            | Ok None ->
                                 return
                                     Error(
                                         ApplicationError.Infrastructure(
@@ -274,7 +304,8 @@ let bootstrap
                                         )
                                     )
                         }
-                GetHistoricalDemands = fun _ _ -> TaskResult.return' []
+                GetHistoricalDemands =
+                    fun _ _ -> unratifiedPort "GetHistoricalDemands" "Demand historical demand read model"
                 GetPublishedDemands =
                     fun scopeId ->
                         task {
@@ -288,11 +319,14 @@ let bootstrap
                                         )
                                     )
                         }
-                GetTotalSeriesCount = fun _ -> TaskResult.return' 0
-                GetRevenueContribution = fun _ _ -> task { return None }
-                GetStrategicImportance = fun _ _ -> task { return None }
-                GetRiskExposure = fun _ _ -> task { return None }
-                GetContractualObligation = fun _ _ -> task { return None }
+                GetRevenueContribution =
+                    fun _ _ -> unratifiedPort "GetRevenueContribution" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
+                GetStrategicImportance =
+                    fun _ _ -> unratifiedPort "GetStrategicImportance" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
+                GetRiskExposure =
+                    fun _ _ -> unratifiedPort "GetRiskExposure" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
+                GetContractualObligation =
+                    fun _ _ -> unratifiedPort "GetContractualObligation" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
                 GetExpectedDataCount =
                     fun _ fromTime toTime ->
                         task {
@@ -301,44 +335,141 @@ let bootstrap
                         }
                 GetPictureDemandFacts =
                     fun scopeId ->
-                        task {
+                        taskResult {
                             match! getPicture scopeId with
                             | None -> return { PictureVersion = 0; Demands = [] }
                             | Some pic ->
-                                let! facts =
+                                let! (factResults: Result<PictureDemandFact option, ApplicationError> array) =
                                     pic.DemandReferences
                                     |> List.map(fun demandId ->
                                         task {
                                             match! dmRepo.Get demandId with
+                                            | Error repoErr ->
+                                                return
+                                                    Error(
+                                                        ApplicationError.Infrastructure(
+                                                            InfrastructureError.Database
+                                                                $"Demand.Get('{DemandId.value demandId}'): %A{repoErr}"
+                                                        )
+                                                    )
                                             | Ok(Some(d: Medhavi.SemanticModel.Demand)) ->
                                                 return
-                                                    Some
-                                                        {
-                                                            DemandId = d.Id
-                                                            Item = d.Item
-                                                            Location = d.Location
-                                                            Quantity = d.Quantity
-                                                            NeedWindowPreferred = d.NeedWindow.Preferred
-                                                            NeedWindowLatest = d.NeedWindow.LatestAcceptable
-                                                        }
-                                            | _ -> return None
+                                                    Ok(
+                                                        Some
+                                                            {
+                                                                DemandId = d.Id
+                                                                Item = d.Item
+                                                                Location = d.Location
+                                                                Quantity = d.Quantity
+                                                                NeedWindowPreferred = d.NeedWindow.Preferred
+                                                                NeedWindowLatest = d.NeedWindow.LatestAcceptable
+                                                            }
+                                                    )
+                                            | Ok None -> return Ok None
                                         })
                                     |> Task.WhenAll
+                                    |> TaskResult.ofTaskValue
+
+                                let! (facts: PictureDemandFact list) =
+                                    factResults
+                                    |> Array.fold
+                                        (fun accRes itemRes ->
+                                            match accRes, itemRes with
+                                            | Error e, _ -> Error e
+                                            | Ok _, Error e -> Error e
+                                            | Ok acc, Ok(Some f) -> Ok(f :: acc)
+                                            | Ok acc, Ok None -> Ok acc)
+                                        (Ok [])
+                                    |> Result.map List.rev
+                                    |> TaskResult.ofResult
 
                                 return
                                     {
                                         PictureVersion = pic.Version
-                                        Demands = facts |> Array.choose id |> Array.toList
+                                        Demands = facts
                                     }
                         }
-                GetBaseline = fun _ _ -> TaskResult.return' None
-                IsHighPriority = fun _ -> TaskResult.return' false
-                GetAnalogItem = fun _ -> TaskResult.return' None
+                GetBaseline =
+                    fun _ _ -> unratifiedPort "GetBaseline" "Demand baseline assessment read model"
+                IsHighPriority =
+                    fun itemId ->
+                        taskResult {
+                            let! (allAssignments: PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityAssignment list) =
+                                priRepo.GetAll()
+                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                            let key = ItemId.value itemId
+
+                            let matching =
+                                allAssignments
+                                |> List.filter(fun a ->
+                                    a.EntityType = PrioritizeDemand.PlanningPriorityAssignment.Model.EntityType.Item
+                                    && a.EntityId = key)
+
+                            match matching with
+                            | [] ->
+                                // BR-D-310: missing priority evidence defaults to Unclassified (not high/critical)
+                                return false
+                            | [ single ] ->
+                                return
+                                    single.CurrentPriority = PrioritizeDemand.PlanningPriorityAssignment.Model.PriorityLevel.Critical
+                                    || single.CurrentPriority = PrioritizeDemand.PlanningPriorityAssignment.Model.PriorityLevel.High
+                            | _ ->
+                                return!
+                                    TaskResult.fail(
+                                        ApplicationError.Domain(
+                                            DomainError.conflict
+                                                $"Multiple PlanningPriorityAssignment records found for Item '{key}'."
+                                        )
+                                    )
+                        }
+                GetAnalogItem =
+                    fun itemId ->
+                        taskResult {
+                            let! (allClassifications: SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationAssignment list) =
+                                segRepo.GetAll()
+                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                            let key = ItemId.value itemId
+
+                            let withAnalog =
+                                allClassifications
+                                |> List.filter(fun c ->
+                                    c.EntityType = SegmentDemand.PlanningClassificationAssignment.Model.EntityType.Item
+                                    && c.EntityId = key
+                                    && c.AnalogItemReference.IsSome)
+
+                            match withAnalog with
+                            | [] -> return None
+                            | items ->
+                                let latestTs = items |> List.map(fun c -> c.LastUpdated) |> List.max
+
+                                let latestDistinctAnalogs =
+                                    items
+                                    |> List.filter(fun c -> c.LastUpdated = latestTs)
+                                    |> List.choose(fun c -> c.AnalogItemReference)
+                                    |> List.distinct
+
+                                match latestDistinctAnalogs with
+                                | [ analog ] -> return Some analog
+                                | [] -> return None
+                                | _ ->
+                                    return!
+                                        TaskResult.fail(
+                                            ApplicationError.Domain(
+                                                DomainError.conflict
+                                                    $"Conflicting AnalogItemReference values for Item '{key}' at {Timestamp.value latestTs:O}."
+                                            )
+                                        )
+                        }
                 IsScenarioAdjustmentActive =
                     fun _ -> unratifiedPort "IsScenarioAdjustmentActive" "O3 Scenario ratification"
-                TryGetLatestForecastAgeHours = fun _ _ _ -> task { return None }
-                TryEstimateRefreshWapeImprovement = fun _ _ -> task { return None }
-                GetPublishedInterventions = fun _ _ _ _ -> task { return [] }
+                TryGetLatestForecastAgeHours =
+                    fun _ _ _ -> unratifiedPort "TryGetLatestForecastAgeHours" "Demand forecast age read model"
+                TryEstimateRefreshWapeImprovement =
+                    fun _ _ -> unratifiedPort "TryEstimateRefreshWapeImprovement" "Demand refresh WAPE estimator read model"
+                GetPublishedInterventions =
+                    fun _ _ _ _ -> unratifiedPort "GetPublishedInterventions" "Demand published interventions read model"
             }
 
         // 1. Understand Demand (CA-D-001)
@@ -503,7 +634,7 @@ let bootstrap
             (locId: LocationId)
             (horizonStart: Timestamp)
             (horizonEnd: Timestamp)
-            : Task<PublishedInterventionFact list> =
+            : TaskResult<PublishedInterventionFact list, ApplicationError> =
             task {
                 let! allInterventions = interventionCtx.Queries.GetAll()
                 let itemStr = ItemId.value itemId
@@ -511,7 +642,7 @@ let bootstrap
                 let hStart = Timestamp.value horizonStart
                 let hEnd = Timestamp.value horizonEnd
 
-                return
+                let facts =
                     allInterventions
                     |> List.filter(fun iv ->
                         iv.LifecycleState = "Published"
@@ -538,6 +669,8 @@ let bootstrap
                                     TemporalValidityEnd = vEnd
                                 }
                         | _ -> None)
+
+                return Ok facts
             }
 
         let forecastPorts =
@@ -620,7 +753,11 @@ let bootstrap
 
         runtime.RegisterStop(fun _ -> task { evaluateCtx.Dispose() })
 
-        let tryGetLatestForecastAgeHours (itemId: ItemId) (locId: LocationId) (asOf: Timestamp) : Task<int option> =
+        let tryGetLatestForecastAgeHours
+            (itemId: ItemId)
+            (locId: LocationId)
+            (asOf: Timestamp)
+            : TaskResult<int option, ApplicationError> =
             task {
                 let! pubs = forecastCtx.Queries.GetAll()
                 let itemStr = ItemId.value itemId
@@ -638,16 +775,19 @@ let bootstrap
                         | _ -> None)
 
                 match matchingTimes with
-                | [] -> return None
+                | [] -> return Ok None
                 | times ->
                     let latest = List.max times
                     let ageHours = int((Timestamp.value asOf - latest).TotalHours)
-                    return Some(max 0 ageHours)
+                    return Ok(Some(max 0 ageHours))
             }
 
         // Fixed WAPE trend: reads Demand's own EvaluateDemandQuality read model (zero store.ReadAll)
         // and reports positive improvement only when latest WAPE improved (prevWape - latestWape > 0).
-        let tryEstimateRefreshWapeImprovement (_itemId: ItemId) (_locId: LocationId) : Task<decimal option> =
+        let tryEstimateRefreshWapeImprovement
+            (_itemId: ItemId)
+            (_locId: LocationId)
+            : TaskResult<decimal option, ApplicationError> =
             task {
                 let! assessments = evaluateCtx.Queries.GetAll()
 
@@ -659,8 +799,8 @@ let bootstrap
 
                 match publishedVersions with
                 | latest :: prev :: _ when prev.Metrics.Wape > latest.Metrics.Wape ->
-                    return Some(prev.Metrics.Wape - latest.Metrics.Wape)
-                | _ -> return None
+                    return Ok(Some(prev.Metrics.Wape - latest.Metrics.Wape))
+                | _ -> return Ok None
             }
 
         let sensePorts =
@@ -703,15 +843,7 @@ let bootstrap
 
         runtime.RegisterStop(fun _ -> task { senseCtx.Dispose() })
 
-        // 7. Segment Demand (CA-D-004)
-        let segRepo =
-            ModuleRuntime.createRepo<
-                SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationAssignment,
-                PlanningClassificationAssignmentId,
-                SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationEvent
-             >
-                runtime
-
+        // 7. Segment Demand (CA-D-004; segRepo hoisted above basePorts for GetAnalogItem local read model)
         let segCodec =
             Medhavi.Foundation.Codec.json<
                 SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationEvent
@@ -777,15 +909,7 @@ let bootstrap
 
         runtime.RegisterStop(fun _ -> task { classifyCtx.Dispose() })
 
-        // 9. Prioritize Demand (CA-D-006)
-        let priRepo =
-            ModuleRuntime.createRepo<
-                PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityAssignment,
-                PlanningPriorityAssignmentId,
-                PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityEvent
-             >
-                runtime
-
+        // 9. Prioritize Demand (CA-D-006; priRepo hoisted above basePorts for IsHighPriority local read model)
         let priCodec =
             Medhavi.Foundation.Codec.json<PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityEvent>
 
@@ -868,19 +992,37 @@ let bootstrap
 
         let expProj = ModuleRuntime.createProjectionFactory runtime expCodec
 
+        let decodeTraces (envs: Envelope list) : Result<DecisionTrace list, ApplicationError> =
+            envs
+            |> List.fold
+                (fun accRes env ->
+                    match accRes with
+                    | Error e -> Error e
+                    | Ok acc ->
+                        match Envelope.tryGetMetadata "decisionTrace" env with
+                        | None -> Ok acc
+                        | Some json ->
+                            match traceCodec.Decode json with
+                            | Ok trace -> Ok(trace :: acc)
+                            | Error err ->
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization
+                                            $"Demand.DecisionTrace decode failed for EventId='{env.EventId}': {err}"
+                                    )
+                                ))
+                (Ok [])
+            |> Result.map List.rev
+
         let readAllTraces () : TaskResult<Envelope list * DecisionTrace list, ApplicationError> =
             task {
                 match! platform.EventTransport.ReadAll None None CancellationToken.None with
                 | Ok envelopes ->
                     let envs = envelopes |> List.map(fun ee -> ee.Envelope)
 
-                    let traces =
-                        envs
-                        |> List.choose(fun env ->
-                            Envelope.tryGetMetadata "decisionTrace" env
-                            |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption))
-
-                    return Ok(envs, traces)
+                    return
+                        decodeTraces envs
+                        |> Result.map(fun traces -> (envs, traces))
                 | Error pf -> return Error pf
             }
 
@@ -889,12 +1031,11 @@ let bootstrap
                 GetDecisionTraces =
                     fun _ artifactId ->
                         readAllTraces()
-                        |> TaskResult.map(fun (envs, _) ->
+                        |> TaskResult.bind(fun (envs, _) ->
                             envs
                             |> List.filter(fun env -> env.AggregateId = artifactId)
-                            |> List.choose(fun env ->
-                                Envelope.tryGetMetadata "decisionTrace" env
-                                |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption)))
+                            |> decodeTraces
+                            |> TaskResult.ofResult)
                 GetSourceArtifactRefs =
                     fun artifactType artifactId ->
                         readAllTraces()

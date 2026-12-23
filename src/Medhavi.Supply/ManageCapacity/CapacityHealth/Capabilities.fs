@@ -19,7 +19,7 @@ open Model
 type Capabilities =
     { Publish: PublishCapacityHealthReq -> Task<Result<CapacityHealthAssessment, ApplicationError>> }
 
-type ScopePositionsTaskProvider = PlanningScopeId -> Task<CapacityPositionFact list>
+type ScopePositionsTaskProvider = PlanningScopeId -> TaskResult<CapacityPositionFact list, ApplicationError>
 
 module Capabilities =
     let create
@@ -35,10 +35,10 @@ module Capabilities =
             taskResult {
                 let! cmd: PublishCapacityHealthCmd = liftValidation (ACL.toPublishCmd req)
 
-                do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.AssessmentScopeId "PlanningScope" PlanningScopeId.value
+                do! requireEntityExists ports.PlanningScopeExists cmd.AssessmentScopeId "PlanningScope" PlanningScopeId.value
                 do! requireEntityExists ports.EvaluationPeriodExists cmd.EvaluationPeriodId "EvaluationPeriod" EvaluationPeriodId.value
 
-                let! positions = protect (positionsProvider cmd.AssessmentScopeId)
+                let! positions = positionsProvider cmd.AssessmentScopeId
 
                 let decide = Behaviors.publish (fun _ -> positions) policy
 

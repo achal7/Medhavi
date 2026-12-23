@@ -109,37 +109,36 @@ module Workflows =
                 elif envelope.EventType = ArsIdentifiers.EnterpriseEvents.capacityHealthAssessmentPublished.Id then
                     match Medhavi.Foundation.Codec.json<CapacityHealthEvent>.Decode envelope.DataJson with
                     | Ok(CapacityHealthAssessmentPublished(assessment, ver, _)) ->
-                        let verOpt = assessment.Versions |> List.tryFind(fun v -> v.VersionNumber = ver)
+                        match assessment.Versions |> List.tryFind(fun v -> v.VersionNumber = ver) with
+                        | None ->
+                            return
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization
+                                            $"CA-S-004.CapacityHealthEvent:{envelope.EventId}: version {ver} missing from CapacityHealthAssessment '{envelope.AggregateId}'."
+                                    )
+                                )
+                        | Some v ->
+                            let notif: CapacityHealthPublishedNotification =
+                                {
+                                    AssessmentScopeId = PlanningScopeId.value assessment.AssessmentScopeId
+                                    EvaluationPeriodId = EvaluationPeriodId.value assessment.EvaluationPeriodId
+                                    VersionNumber = ver
+                                    OverallCapacityHealthState =
+                                        CapacityHealth.Projection.mapHealthState v.OverallCapacityHealthState
+                                    ClassificationRationale = v.ClassificationRationale
+                                    BottleneckCount = v.BottleneckResources.Length
+                                    Timestamp = envelope.CreatedUtc
+                                }
 
-                        let notif: CapacityHealthPublishedNotification =
-                            {
-                                AssessmentScopeId = PlanningScopeId.value assessment.AssessmentScopeId
-                                EvaluationPeriodId = EvaluationPeriodId.value assessment.EvaluationPeriodId
-                                VersionNumber = ver
-                                OverallCapacityHealthState =
-                                    verOpt
-                                    |> Option.map(fun v ->
-                                        CapacityHealth.Projection.mapHealthState v.OverallCapacityHealthState)
-                                    |> Option.defaultValue Medhavi.Contracts.Supply.CapacityHealthState.Balanced
-                                ClassificationRationale =
-                                    verOpt
-                                    |> Option.map(fun v -> v.ClassificationRationale)
-                                    |> Option.defaultValue "Governed capacity health assessment published"
-                                BottleneckCount =
-                                    verOpt
-                                    |> Option.map(fun v -> v.BottleneckResources.Length)
-                                    |> Option.defaultValue 0
-                                Timestamp = envelope.CreatedUtc
-                            }
-
-                        return!
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.capacityHealthAssessmentPublished.Id
-                                ArsIdentifiers.Capabilities.manageCapacity.Id
-                                ArsIdentifiers.SemanticObjects.capacityHealthAssessment.Id
-                                envelope.AggregateId
-                                notif
+                            return!
+                                dispatchNotification
+                                    deps.DispatchEnvelope
+                                    ArsIdentifiers.BusinessNotifications.capacityHealthAssessmentPublished.Id
+                                    ArsIdentifiers.Capabilities.manageCapacity.Id
+                                    ArsIdentifiers.SemanticObjects.capacityHealthAssessment.Id
+                                    envelope.AggregateId
+                                    notif
                     | Error decodeErr ->
                         return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-004.CapacityHealthEvent:{envelope.EventId}: {decodeErr}"))
                 else

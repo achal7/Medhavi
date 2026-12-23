@@ -179,43 +179,44 @@ let createBaselineRefreshWorkflow
                 if List.isEmpty existing then
                     return Ok()
                 else
-                    let! pictureFacts = deps.Ports.GetPictureDemandFacts notif.PlanningScopeId
+                    match! deps.Ports.GetPictureDemandFacts notif.PlanningScopeId with
+                    | Error err -> return Error err
+                    | Ok pictureFacts ->
+                        let existingSet = existing |> List.map(fun d -> (d.Item, d.Location)) |> Set.ofList
 
-                    let existingSet = existing |> List.map(fun d -> (d.Item, d.Location)) |> Set.ofList
+                        let itemLocsToRefresh =
+                            pictureFacts.Demands
+                            |> List.map(fun f -> (ItemId.value f.Item, LocationId.value f.Location))
+                            |> List.distinctBy(fun (i, l) -> (i, l))
+                            |> List.filter(fun (i, l) -> Set.contains (i, l) existingSet)
 
-                    let itemLocsToRefresh =
-                        pictureFacts.Demands
-                        |> List.map(fun f -> (ItemId.value f.Item, LocationId.value f.Location))
-                        |> List.distinctBy(fun (i, l) -> (i, l))
-                        |> List.filter(fun (i, l) -> Set.contains (i, l) existingSet)
+                        return!
+                            itemLocsToRefresh
+                            |> iterTaskResult(fun (item, loc) ->
+                                task {
+                                    match ItemId.create item, LocationId.create loc with
+                                    | Ok itemId, Ok locationId ->
+                                        let! baselineOpt = deps.Ports.GetBaseline itemId locationId
 
-                    return!
-                        itemLocsToRefresh
-                        |> iterTaskResult(fun (item, loc) ->
-                            task {
-                                match ItemId.create item, LocationId.create loc with
-                                | Ok itemId, Ok locationId ->
-                                    let! baselineOpt = deps.Ports.GetBaseline itemId locationId
+                                        match baselineOpt with
+                                        | Ok(Some(mean, stdDev)) ->
+                                            let req: RefreshBaselineReq =
+                                                {
+                                                    Item = item
+                                                    Location = loc
+                                                    BaselineMean = mean
+                                                    BaselineStdDev = stdDev
+                                                }
 
-                                    match baselineOpt with
-                                    | Ok(Some(mean, stdDev)) ->
-                                        let req: RefreshBaselineReq =
-                                            {
-                                                Item = item
-                                                Location = loc
-                                                BaselineMean = mean
-                                                BaselineStdDev = stdDev
-                                            }
-
-                                        match! deps.CapabilityApi.RefreshBaseline req with
-                                        | Ok _ -> return Ok()
-                                        | Error err -> return Error err
-                                    | Ok None -> return Ok()
-                                    | Error err -> return Error(err)
-                                | itemRes, locRes ->
-                                    let detail = $"Item='{item}' ({itemRes}), Location='{loc}' ({locRes})"
-                                    return Error(ApplicationError.Validation [ ("CA-D-003.RefreshBaseline", detail) ])
-                            })
+                                            match! deps.CapabilityApi.RefreshBaseline req with
+                                            | Ok _ -> return Ok()
+                                            | Error err -> return Error err
+                                        | Ok None -> return Ok()
+                                        | Error err -> return Error(err)
+                                    | itemRes, locRes ->
+                                        let detail = $"Item='{item}' ({itemRes}), Location='{loc}' ({locRes})"
+                                        return Error(ApplicationError.Validation [ ("CA-D-003.RefreshBaseline", detail) ])
+                                })
             | Error err ->
                 return
                     Error(

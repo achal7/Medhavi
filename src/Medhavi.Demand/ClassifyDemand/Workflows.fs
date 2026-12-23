@@ -42,49 +42,50 @@ let createDemandBehaviorClassificationWorkflow
         task {
             match deps.UnderstandingCodec.Decode envelope.DataJson with
             | Ok notif ->
-                let! pictureFacts = deps.Ports.GetPictureDemandFacts notif.PlanningScopeId
+                match! deps.Ports.GetPictureDemandFacts notif.PlanningScopeId with
+                | Error err -> return Error err
+                | Ok pictureFacts ->
+                    let! resHistoryDemandIds =
+                        deps.Ports.GetHistoricalDemands notif.PlanningScopeId 24 |> TaskResult.map(List.map DemandId.value)
 
-                let! resHistoryDemandIds =
-                    deps.Ports.GetHistoricalDemands notif.PlanningScopeId 24 |> TaskResult.map(List.map DemandId.value)
+                    match resHistoryDemandIds with
+                    | Error err -> return Error(err)
+                    | Ok historyDemandIds ->
+                        let! history: list<Medhavi.Contracts.SemanticModel.DemandDto> =
+                            deps.DemandQueries.BaseQueries.Filter(fun d -> List.exists (fun i -> i = d.Id) historyDemandIds)
 
-                match resHistoryDemandIds with
-                | Error err -> return Error(err)
-                | Ok historyDemandIds ->
-                    let! history: list<Medhavi.Contracts.SemanticModel.DemandDto> =
-                        deps.DemandQueries.BaseQueries.Filter(fun d -> List.exists (fun i -> i = d.Id) historyDemandIds)
+                        let seriesByKey =
+                            history
+                            |> List.groupBy(fun dp -> dp.Item, dp.Location)
+                            |> List.map(fun ((itemStr, locStr), pts) ->
+                                let values = pts |> List.sortBy(fun p -> p.BusinessTime()) |> List.map(fun p -> p.Quantity)
 
-                    let seriesByKey =
-                        history
-                        |> List.groupBy(fun dp -> dp.Item, dp.Location)
-                        |> List.map(fun ((itemStr, locStr), pts) ->
-                            let values = pts |> List.sortBy(fun p -> p.BusinessTime()) |> List.map(fun p -> p.Quantity)
+                                ((itemStr, locStr), values))
+                            |> Map.ofList
 
-                            ((itemStr, locStr), values))
-                        |> Map.ofList
+                        let pictureKeys =
+                            pictureFacts.Demands |> List.map(fun f -> (ItemId.value f.Item, LocationId.value f.Location))
 
-                    let pictureKeys =
-                        pictureFacts.Demands |> List.map(fun f -> (ItemId.value f.Item, LocationId.value f.Location))
+                        let allKeys = (pictureKeys @ (seriesByKey |> Map.toList |> List.map fst)) |> List.distinct
 
-                    let allKeys = (pictureKeys @ (seriesByKey |> Map.toList |> List.map fst)) |> List.distinct
+                        return!
+                            allKeys
+                            |> iterTaskResult(fun (itemStr, locStr) ->
+                                task {
+                                    let quantities = Map.tryFind (itemStr, locStr) seriesByKey |> Option.defaultValue []
 
-                    return!
-                        allKeys
-                        |> iterTaskResult(fun (itemStr, locStr) ->
-                            task {
-                                let quantities = Map.tryFind (itemStr, locStr) seriesByKey |> Option.defaultValue []
+                                    let req: ClassifyDemandBehaviorReq =
+                                        {
+                                            ItemId = itemStr
+                                            LocationId = locStr
+                                            Dimension = "StatisticalPattern"
+                                            DemandQuantities = quantities
+                                        }
 
-                                let req: ClassifyDemandBehaviorReq =
-                                    {
-                                        ItemId = itemStr
-                                        LocationId = locStr
-                                        Dimension = "StatisticalPattern"
-                                        DemandQuantities = quantities
-                                    }
-
-                                match! deps.ClassificationApi.ClassifyBehavior req with
-                                | Ok _ -> return Ok()
-                                | Error err -> return Error err
-                            })
+                                    match! deps.ClassificationApi.ClassifyBehavior req with
+                                    | Ok _ -> return Ok()
+                                    | Error err -> return Error err
+                                })
             | Error err ->
                 return
                     Error(

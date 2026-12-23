@@ -70,17 +70,28 @@ let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime
 
     runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply StopSnapshot |> Async.StartAsTask)
 
-    let getSnapshot () : Task<MasterDataCatalogPublishedNotification option> =
+    let getSnapshot () : TaskResult<MasterDataCatalogPublishedNotification option, ApplicationError> =
         task {
             match! agent.PostAndAsyncReply TryGetSnapshot |> Async.StartAsTask with
-            | Some snap -> return Some snap
+            | Some snap -> return Ok(Some snap)
             | None ->
                 match! platform.EventTransport.ReadStream "category-MasterDataCatalogSnapshot" None None CancellationToken.None with
+                | Error err -> return Error err
                 | Ok events ->
-                    for ev in events do
-                        applyEnvelope ev |> ignore
-                    return! agent.PostAndAsyncReply TryGetSnapshot |> Async.StartAsTask
-                | Error _ -> return None
+                    let applyRes =
+                        events
+                        |> List.fold
+                            (fun acc ev ->
+                                match acc with
+                                | Error e -> Error e
+                                | Ok() -> applyEnvelope ev)
+                            (Ok())
+
+                    match applyRes with
+                    | Error err -> return Error err
+                    | Ok() ->
+                        let! snapOpt = agent.PostAndAsyncReply TryGetSnapshot |> Async.StartAsTask
+                        return Ok snapOpt
         }
 
     getSnapshot
@@ -161,30 +172,32 @@ let bootstrap
         let getItemById (itemId: ItemId) : TaskResult<Item option, ApplicationError> =
             task {
                 match! getMasterData() with
-                | None ->
-                    return Error(ApplicationError.Domain(DomainError.notFound("Item", ItemId.value itemId)))
-                | Some snap ->
+                | Error err -> return Error err
+                | Ok None ->
+                    return
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.ExternalService(
+                                    "MasterData",
+                                    "BN-M-001 catalog snapshot not yet available."
+                                )
+                            )
+                        )
+                | Ok(Some snap) ->
                     let target = ItemId.value itemId
 
                     match snap.Items |> List.tryFind(fun i -> i.ItemId = target) with
                     | None -> return Ok None
-                    | Some itemRef ->
-                        // UoM defaults to "EA" until ReferenceCatalog carries per-item UnitOfMeasureId.
-                        match UnitOfMeasureId.create "EA" with
-                        | Ok uom ->
-                            return
-                                Ok(
-                                    Some
-                                        { ItemIdentifier = itemId
-                                          EnterpriseBusinessIdentifier = None
-                                          ItemName = itemRef.ItemId
-                                          ItemType = None
-                                          ItemRoles = []
-                                          UnitOfMeasure = uom
-                                          LifecycleState = ReferenceLifecycleState.Active }
+                    | Some _ ->
+                        return
+                            Error(
+                                ApplicationError.Infrastructure(
+                                    InfrastructureError.UnratifiedDependency(
+                                        "MasterData.Item.UnitOfMeasureId",
+                                        $"Item '{target}' requires per-item UnitOfMeasureId in BN-M-001 (SE-C-001); refusing fabricated 'EA' default."
+                                    )
                                 )
-                        | Error e ->
-                            return Error(ApplicationError.Domain(DomainError.validation $"Invalid UnitOfMeasureId: {e}"))
+                            )
             }
 
         let! (transCtx: ItemTransitionManagement.Context.ItemTransitionManagementContext) =

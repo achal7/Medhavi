@@ -36,14 +36,14 @@ module Capabilities =
                 let! cmd: ReviseCmd = liftValidation(ACL.toReviseCmd req)
 
                 do!
-                    requireEntityExistsOfTask
+                    requireEntityExists
                         ports.PlanningScopeExists
                         cmd.PlanningScopeId
                         "PlanningScope"
                         PlanningScopeId.value
 
-                let! facts: PictureSupplyFacts = protect(ports.GetPictureSupplyFacts cmd.PlanningScopeId)
-                let! changes: string list = protect(ports.GetSupplyChangeAssessments cmd.PlanningScopeId)
+                let! facts: PictureSupplyFacts = ports.GetPictureSupplyFacts cmd.PlanningScopeId
+                let! changes: string list = ports.GetSupplyChangeAssessments cmd.PlanningScopeId
 
                 let enrichedCmd: ReviseCmd =
                     { cmd with

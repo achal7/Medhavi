@@ -8,6 +8,7 @@ open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Contracts.SemanticModel
 open Medhavi.SharedKernel.BusinessNotifications
+open Medhavi.Demand
 
 type DemandRecordingWorkflowDependencies =
     {
@@ -56,4 +57,4 @@ let createDemandRecordingWorkflow
                     )
         }
 
-    deps.Subscribe (EnvelopeFilter.EventTypes [ "BN-D-006" ]) processEnvelope ct
+    deps.Subscribe (EnvelopeFilter.EventTypes [ ArsIdentifiers.BusinessNotifications.demandObservationAccepted.Id ]) processEnvelope ct
