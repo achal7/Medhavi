@@ -4,24 +4,21 @@ module Medhavi.Promise.ResolveExceptions.Workflows
 
 open System
 open System.Threading
-open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Contracts.Promise
 open Medhavi.Promise
-open Medhavi.Promise.ArsIdentifiers
-open Capabilities
 
 type ResolveExceptionsWorkflowDependencies =
     { ExceptionCodec: Codec<PromiseExceptionAssessmentDto>
-      Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
-      DispatchEnvelope: Envelope -> Task<unit>
-      Apis: ResolveExceptionsApis
+      Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
+      DispatchEnvelope: Envelope -> TaskResult<unit, ApplicationError>
+      Apis: Capabilities
       DefaultScopeId: string }
 
 let dispatchNotification
-    (dispatch: Envelope -> Task<unit>)
+    (dispatch: Envelope -> TaskResult<unit, ApplicationError>)
     (notificationId: string)
     (capabilityId: string)
     (aggregateType: string)
@@ -31,16 +28,11 @@ let dispatchNotification
     taskResult {
         let! json =
             Medhavi.Foundation.Codec.json.Encode payload
-            |> Result.mapError (fun err -> Infrastructure(Serialization(sprintf "Notification encoding failed: %A" err)))
+            |> Result.mapError(fun err -> ApplicationError.Infrastructure(InfrastructureError.Serialization $"{notificationId}: %A{err}"))
             |> TaskResult.ofResult
 
         let env = Envelope.Create(notificationId, "P", aggregateType, aggregateId, 1L, capabilityId, json)
-
-        do!
-            dispatch env
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError (fun ex ->
-                Infrastructure(EventStore(sprintf "Notification dispatch failed: %A" ex)))
+        return! dispatch env
     }
 
 /// BW-P-012: Disruption resolution workflow observing opened cases and mitigation approvals
@@ -48,25 +40,18 @@ let createExceptionWorkflow
     (deps: ResolveExceptionsWorkflowDependencies)
     (ct: CancellationToken)
     : TaskResult<IDisposable, ApplicationError> =
-    task {
-        let processEnvelope (envelope: Envelope) : Task<unit> =
-            task {
-                let exceptionId = envelope.AggregateId
-                if not (String.IsNullOrWhiteSpace exceptionId) then
-                    // Business Notification dispatch is triggered here when disruption events are observed
-                    ()
-                else ()
-            }
+    let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+        let exceptionId = envelope.AggregateId
+        if not (String.IsNullOrWhiteSpace exceptionId) then
+            // Business Notification dispatch is triggered here when disruption events are observed
+            TaskResult.return' ()
+        else
+            TaskResult.return' ()
 
-        let filter =
-            [ ArsIdentifiers.EnterpriseEvents.disruptionCaseOpened.Id
-              ArsIdentifiers.EnterpriseEvents.disruptionRecoveryExecuted.Id ]
-            |> EnvelopeFilter.EventTypes
+    let filter =
+        [ ArsIdentifiers.EnterpriseEvents.disruptionCaseOpened.Id
+          ArsIdentifiers.EnterpriseEvents.disruptionRecoveryExecuted.Id ]
+        |> EnvelopeFilter.EventTypes
 
-        try
-            let! sub = deps.Subscribe filter processEnvelope ct
-            return Ok sub
-        with ex ->
-            return Error (Infrastructure(EventStore($"Failed to subscribe exception workflow: {ex.Message}")))
-    }
+    deps.Subscribe filter processEnvelope ct
 

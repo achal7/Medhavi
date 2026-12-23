@@ -57,8 +57,8 @@
     <Compile Include="SenseDemand\DemandBehaviorAssessment\Projections.fs" />
     <Compile Include="SenseDemand\DemandBehaviorAssessment\ACL.fs" />
     <Compile Include="SenseDemand\DemandBehaviorAssessment\Capabilities.fs" />
-    <Compile Include="SenseDemand\Workflows.fs" />
     <Compile Include="SenseDemand\Capabilities.fs" />
+    <Compile Include="SenseDemand\Workflows.fs" />
     <Compile Include="SenseDemand\Context.fs" />
 
     <Compile Include="ForecastDemand\ForecastPublication\Model.fs" />

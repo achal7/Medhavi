@@ -16,7 +16,6 @@ open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
 open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Supply
-open Medhavi.Supply.ArsIdentifiers
 
 type private SupplyMdSnapshotMsg =
     | SupMdSet of MasterDataCatalogPublishedNotification
@@ -52,13 +51,13 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
 
             loop None)
 
-    let applyEnv (env: EnvelopedEvent) : Result<unit, PortFailure> =
+    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
         if env.Envelope.EventType = MasterDataNotificationContracts.catalogPublished.NotificationId then
             match codec.Decode env.Envelope.DataJson with
             | Ok snap ->
                 agent.Post(SupMdSet snap)
                 Ok()
-            | Error err -> Error(PortFailure.SerializationFailure("BN-M-001", string err))
+            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
         else
             Ok()
 
@@ -118,7 +117,13 @@ let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
                         agent.Post(SupPicSet notif)
                         Task.FromResult(Ok())
                     | Error err ->
-                        Task.FromResult(Error(PortFailure.SerializationFailure("BN-C-001", string err)))
+                        Task.FromResult(
+                            Error(
+                                ApplicationError.Infrastructure(
+                                    InfrastructureError.Serialization $"BN-C-001: {err}"
+                                )
+                            )
+                        )
                 else
                     Task.FromResult(Ok()))
 
@@ -144,7 +149,7 @@ type SupplyConfig =
 
 let private adaptQuery<'Entity, 'DomainId, 'Err>
     (parseId: string -> Result<'DomainId, 'Err>)
-    (q: Medhavi.Foundation.Contracts.QueryService<'Entity, 'DomainId>)
+    (q: QueryService<'Entity, 'DomainId>)
     : Medhavi.Contracts.QueryService<'Entity, string> =
     {
         GetAll = q.GetAll
@@ -232,13 +237,16 @@ let bootstrap
         let getMasterData = createLocalMasterDataReader runtime platform
         let getPicture = createLocalPictureReader runtime
 
-        let mapAppStartup (cap: string) (err: ApplicationError) =
-            StartupError.InfrastructureFailure("Supply", PortFailure.Unavailable(cap, err.Message))
+        let mapAppStartup (_cap: string) (err: ApplicationError) =
+            StartupError.InfrastructureFailure("Supply", err)
 
-        let unratifiedPort (portName: string) (blocker: string) : 'T =
-            raise(
-                InvalidOperationException(
-                    $"[Supply] Port '{portName}' requires ratified upstream provider ({blocker}); refusing fabricated default."
+        let unratifiedPort (portName: string) (blocker: string) : TaskResult<'T, ApplicationError> =
+            TaskResult.fail(
+                ApplicationError.Infrastructure(
+                    InfrastructureError.UnratifiedDependency(
+                        portName,
+                        $"Requires ratified upstream provider ({blocker}); refusing fabricated default."
+                    )
                 )
             )
 
@@ -281,19 +289,22 @@ let bootstrap
                             match! getMasterData() with
                             | Some snap ->
                                 match Map.tryFind src snap.SourceReliabilities with
-                                | Some score -> return score
+                                | Some score -> return Ok score
                                 | None ->
                                     return
-                                        raise(
-                                            InvalidOperationException(
-                                                $"[Supply] SourceReliability not registered for source '{src}' in MasterData catalog (BR-M-007)."
+                                        Error(
+                                            ApplicationError.Domain(
+                                                DomainError.notFound("SourceReliability", src)
                                             )
                                         )
                             | None ->
                                 return
-                                    raise(
-                                        InvalidOperationException(
-                                            $"[Supply] MasterData BN-M-001 snapshot unavailable while resolving SourceReliability('{src}')."
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.ExternalService(
+                                                "MasterData.BN-M-001",
+                                                $"Snapshot unavailable while resolving SourceReliability('{src}')."
+                                            )
                                         )
                                     )
                         }
@@ -306,9 +317,9 @@ let bootstrap
                             | None -> return false
                         }
                 ForecastHorizonExists =
-                    fun _ -> task { return unratifiedPort "ForecastHorizonExists" "O2 MasterData ratification" }
+                    fun _ -> unratifiedPort "ForecastHorizonExists" "O2 MasterData ratification"
                 EvaluationPeriodExists =
-                    fun _ -> task { return unratifiedPort "EvaluationPeriodExists" "O2 MasterData ratification" }
+                    fun _ -> unratifiedPort "EvaluationPeriodExists" "O2 MasterData ratification"
                 GetPictureSupplyFacts =
                     fun scopeId ->
                         task {
@@ -354,25 +365,23 @@ let bootstrap
                 GetSupplyChangeAssessments = fun _ -> task { return [] }
                 GetDemandForecast = fun _ _ -> task { return [] }
                 GetPlanTriggerVersions =
-                    fun _ -> task { return unratifiedPort "GetPlanTriggerVersions" "Demand/Core BN-* local read model" }
+                    fun _ -> unratifiedPort "GetPlanTriggerVersions" "Demand/Core BN-* local read model"
                 GetBomComponents = fun _ -> task { return [] }
                 GetResourceCapacity =
-                    fun _ _ -> task { return unratifiedPort "GetResourceCapacity" "O2 MasterData ratification" }
+                    fun _ _ -> unratifiedPort "GetResourceCapacity" "O2 MasterData ratification"
                 GetSourcingAllocations = fun _ -> task { return [] }
-                GetLeadTimeDays = fun _ -> task { return unratifiedPort "GetLeadTimeDays" "O2 MasterData ratification" }
+                GetLeadTimeDays = fun _ -> unratifiedPort "GetLeadTimeDays" "O2 MasterData ratification"
                 GetSafetyStockBuffer =
                     fun _ _ ->
-                        task {
-                            return unratifiedPort "GetSafetyStockBuffer" "O2 MasterData / InventoryPolicy read model"
-                        }
+                        unratifiedPort "GetSafetyStockBuffer" "O2 MasterData / InventoryPolicy read model"
                 GetItemLocationInventory =
                     fun _ _ ->
-                        task { return unratifiedPort "GetItemLocationInventory" "O2 MasterData / Inventory fact store" }
+                        unratifiedPort "GetItemLocationInventory" "O2 MasterData / Inventory fact store"
                 GetDemandStatistics =
-                    fun _ _ -> task { return unratifiedPort "GetDemandStatistics" "Demand BN-* local read model" }
+                    fun _ _ -> unratifiedPort "GetDemandStatistics" "Demand BN-* local read model"
                 GetLeadTimeStatistics =
                     fun _ _ ->
-                        task { return unratifiedPort "GetLeadTimeStatistics" "O2 MasterData / Supplier telemetry" }
+                        unratifiedPort "GetLeadTimeStatistics" "O2 MasterData / Supplier telemetry"
                 GetItemValuation =
                     fun id ->
                         task {
@@ -381,22 +390,36 @@ let bootstrap
                                 match snap.Items |> List.tryFind(fun i -> i.ItemId = ItemId.value id) with
                                 | Some item ->
                                     return
-                                        {
-                                            UnitCost = item.StandardCogs
-                                            ShelfLifeDays = Some item.ShelfLifeDays
-                                            RemainingLifetimeDemand = None
-                                        }
+                                        Ok
+                                            {
+                                                UnitCost = item.StandardCogs
+                                                ShelfLifeDays = Some item.ShelfLifeDays
+                                                RemainingLifetimeDemand = None
+                                            }
                                 | None ->
-                                    return unratifiedPort $"GetItemValuation({ItemId.value id})" "Item absent from MasterData catalog"
+                                    return
+                                        Error(
+                                            ApplicationError.Domain(
+                                                DomainError.notFound("Item", ItemId.value id)
+                                            )
+                                        )
                             | None ->
-                                return unratifiedPort "GetItemValuation" "BN-M-001 snapshot unavailable"
+                                return
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.ExternalService(
+                                                "MasterData.BN-M-001",
+                                                $"Snapshot unavailable while resolving GetItemValuation('{ItemId.value id}')."
+                                            )
+                                        )
+                                    )
                         }
                 GetScopeItemLocations = fun _ -> task { return [] }
                 GetResourceCapacityFacts =
-                    fun _ _ _ -> task { return unratifiedPort "GetResourceCapacityFacts" "O2 MasterData ratification" }
+                    fun _ _ _ -> unratifiedPort "GetResourceCapacityFacts" "O2 MasterData ratification"
                 GetResourceLoadFacts =
                     fun _ _ _ ->
-                        task { return unratifiedPort "GetResourceLoadFacts" "Production schedule / load read model" }
+                        unratifiedPort "GetResourceLoadFacts" "Production schedule / load read model"
                 GetScopeResources =
                     fun _ ->
                         task {
@@ -424,56 +447,47 @@ let bootstrap
                 GetActiveDisruptionSignals = fun _ _ -> task { return [] }
                 GetFutureNetGaps =
                     fun _ _ _ _ ->
-                        task { return unratifiedPort "GetFutureNetGaps" "Demand/Supply PlanningNetting read model" }
+                        unratifiedPort "GetFutureNetGaps" "Demand/Supply PlanningNetting read model"
                 GetPlannedProductionRequirements = fun _ _ -> task { return [] }
                 GetResourceAvailabilityFacts = fun _ _ -> task { return None }
                 GetChangeoverMatrix =
-                    fun _ -> task { return unratifiedPort "GetChangeoverMatrix" "O2 MasterData ratification" }
+                    fun _ -> unratifiedPort "GetChangeoverMatrix" "O2 MasterData ratification"
                 GetActiveSchedulesForScope = fun _ _ -> task { return [] }
                 GetPriorActiveScheduleFact = fun _ _ _ -> task { return None }
                 DistributionRequirementExists =
                     fun _ ->
-                        task {
-                            return
-                                unratifiedPort
-                                    "DistributionRequirementExists"
-                                    "O2/PlanSupply transfer requirement read model"
-                        }
+                        unratifiedPort
+                            "DistributionRequirementExists"
+                            "O2/PlanSupply transfer requirement read model"
                 GetTransferRequirement = fun _ -> task { return None }
                 GetCandidateTransportationLanes = fun _ _ -> task { return [] }
                 GetSourceInventoryPositions = fun _ _ -> task { return Map.empty }
                 GetDockCapacity = fun _ _ -> task { return None }
                 IsSupplyPlanPublished =
-                    fun _ -> task { return unratifiedPort "IsSupplyPlanPublished" "PlanSupply local read model" }
+                    fun _ -> unratifiedPort "IsSupplyPlanPublished" "PlanSupply local read model"
                 GetActiveDistributionRecommendationsForScope = fun _ -> task { return [] }
                 GetBaselineSupplyFact = fun _ -> task { return None }
                 GetCorroboratingSignalsCount =
                     fun _ _ ->
-                        task {
-                            return
-                                unratifiedPort
-                                    "GetCorroboratingSignalsCount"
-                                    "SenseSupplyChanges corroboration read model"
-                        }
+                        unratifiedPort
+                            "GetCorroboratingSignalsCount"
+                            "SenseSupplyChanges corroboration read model"
                 GetScopePrerequisites =
                     fun _ _ _ ->
-                        task { return unratifiedPort "GetScopePrerequisites" "Intra-BC Supply read-model composition" }
+                        unratifiedPort "GetScopePrerequisites" "Intra-BC Supply read-model composition"
                 GetDimensionalOutcomesForScope = fun _ _ _ -> task { return [] }
                 GetPriorPublishedQualityAssessment = fun _ _ _ -> task { return None }
                 GetQualityEvaluationContext = fun _ _ -> task { return None }
                 GetScopeExceptionPrerequisites =
                     fun _ ->
-                        task {
-                            return
-                                unratifiedPort "GetScopeExceptionPrerequisites" "Intra-BC Supply read-model composition"
-                        }
+                        unratifiedPort "GetScopeExceptionPrerequisites" "Intra-BC Supply read-model composition"
                 GetSupplyChangeEvidence = fun _ -> task { return [] }
                 GetQualityEvidence = fun _ -> task { return None }
                 GetOperationalEvidence = fun _ -> task { return [] }
                 GetActiveExceptionsForScope = fun _ -> task { return [] }
             }
 
-        let readAllSupplyTraces () : Task<Envelope list * DecisionTrace list> =
+        let readAllSupplyTraces () : TaskResult<Envelope list * DecisionTrace list, ApplicationError> =
             task {
                 match! platform.EventTransport.ReadAll None None CancellationToken.None with
                 | Ok envelopes ->
@@ -485,51 +499,44 @@ let bootstrap
                             Envelope.tryGetMetadata "decisionTrace" env
                             |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption))
 
-                    return (envs, traces)
-                | Error pf ->
-                    return raise(InvalidOperationException($"[Supply] Failed to read decision traces: {pf.Message}"))
+                    return Ok(envs, traces)
+                | Error pf -> return Error pf
             }
 
         let explainPorts: ExplainSupplyDecisions.ExplainSupplyPorts =
             {
                 GetDecisionTraces =
                     fun _artifactType artifactId ->
-                        task {
-                            let! envs, _ = readAllSupplyTraces()
-
-                            return
-                                envs
-                                |> List.filter(fun env -> env.AggregateId = artifactId)
-                                |> List.choose(fun env ->
-                                    Envelope.tryGetMetadata "decisionTrace" env
-                                    |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption))
-                        }
+                        readAllSupplyTraces()
+                        |> TaskResult.map(fun (envs, _) ->
+                            envs
+                            |> List.filter(fun env -> env.AggregateId = artifactId)
+                            |> List.choose(fun env ->
+                                Envelope.tryGetMetadata "decisionTrace" env
+                                |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption)))
                 GetSourceArtifactRefs =
                     fun artifactType artifactId ->
-                        task {
-                            let! envs, _ = readAllSupplyTraces()
-
-                            return
-                                envs
-                                |> List.filter(fun env -> env.AggregateId = artifactId)
-                                |> List.map(fun env ->
-                                    ({
-                                        ArtifactType = artifactType
-                                        ArtifactId = env.AggregateId
-                                        Version = max 1L env.OccurrenceNumber
-                                        Properties =
-                                            [ "EventType", env.EventType; "AggregateType", env.AggregateType ]
-                                            |> Map.ofList
-                                    }
-                                    : ExplainSupplyDecisions.SupplyExplanation.Model.ExplanationSourceArtifactRef))
-                        }
+                        readAllSupplyTraces()
+                        |> TaskResult.map(fun (envs, _) ->
+                            envs
+                            |> List.filter(fun env -> env.AggregateId = artifactId)
+                            |> List.map(fun env ->
+                                ({
+                                    ArtifactType = artifactType
+                                    ArtifactId = env.AggregateId
+                                    Version = max 1L env.OccurrenceNumber
+                                    Properties =
+                                        [ "EventType", env.EventType; "AggregateType", env.AggregateType ]
+                                        |> Map.ofList
+                                }
+                                : ExplainSupplyDecisions.SupplyExplanation.Model.ExplanationSourceArtifactRef)))
                 GetCausalChain =
                     fun decisionIds ->
-                        task {
-                            let! _, allTraces = readAllSupplyTraces()
-                            let idSet = Set.ofList decisionIds
-                            return allTraces |> List.filter(fun t -> Set.contains t.DecisionId idSet)
-                        }
+                        let idSet = Set.ofList decisionIds
+
+                        readAllSupplyTraces()
+                        |> TaskResult.map(fun (_, allTraces) ->
+                            allTraces |> List.filter(fun t -> Set.contains t.DecisionId idSet))
             }
 
         // 1. Understand Supply (CA-S-001; recRepo hoisted above ports for BN-C-001 local fact hydration)
@@ -566,7 +573,7 @@ let bootstrap
 
         let undProj = ModuleRuntime.createProjectionFactory runtime undCodec
 
-        let! (understandCtx: UnderstandSupply.Context.UnderstandSupplyContext) =
+        let! (understandCtx: UnderstandSupply.Context) =
             UnderstandSupply.Context.create
                 recRepo
                 recDeps
@@ -605,7 +612,7 @@ let bootstrap
 
         let planProj = ModuleRuntime.createProjectionFactory runtime planCodec
 
-        let! (planCtx: PlanSupply.Context.PlanSupplyContext) =
+        let! (planCtx: PlanSupply.Context) =
             PlanSupply.Context.create
                 planRepo
                 planDeps
@@ -697,7 +704,7 @@ let bootstrap
 
         let invHealthProj = ModuleRuntime.createProjectionFactory runtime invHealthCodec
 
-        let! (inventoryCtx: ManageInventory.Context.ManageInventoryContext) =
+        let! (inventoryCtx: ManageInventory.Context) =
             ManageInventory.Context.create
                 invPosRepo
                 invPosDeps
@@ -770,7 +777,7 @@ let bootstrap
 
         let capHealthProj = ModuleRuntime.createProjectionFactory runtime capHealthCodec
 
-        let! (capacityCtx: ManageCapacity.ManageCapacityContext) =
+        let! (capacityCtx: ManageCapacity.Context) =
             ManageCapacity.Context.create
                 capPosRepo
                 capPosDeps
@@ -872,7 +879,7 @@ let bootstrap
 
         let supHealthProj = ModuleRuntime.createProjectionFactory runtime supHealthCodec
 
-        let! (supplierCtx: CollaborateWithSuppliers.CollaborateWithSuppliersContext) =
+        let! (supplierCtx: CollaborateWithSuppliers.Context) =
             CollaborateWithSuppliers.Context.create
                 supCommitRepo
                 supCommitDeps
@@ -939,7 +946,7 @@ let bootstrap
 
         let procPlanProj = ModuleRuntime.createProjectionFactory runtime procPlanCodec
 
-        let! (procureCtx: ProcureMaterials.ProcureMaterialsContext) =
+        let! (procureCtx: ProcureMaterials.Context) =
             ProcureMaterials.Context.create
                 procRecRepo
                 procRecDeps
@@ -1007,7 +1014,7 @@ let bootstrap
 
         let pubSchedProj = ModuleRuntime.createProjectionFactory runtime pubSchedCodec
 
-        let! (scheduleCtx: ScheduleProduction.ScheduleProductionContext) =
+        let! (scheduleCtx: ScheduleProduction.Context) =
             ScheduleProduction.Context.create
                 schedRepo
                 schedDeps
@@ -1069,7 +1076,7 @@ let bootstrap
 
         let distPlanProj = ModuleRuntime.createProjectionFactory runtime distPlanCodec
 
-        let! (distributionCtx: ManageDistribution.Context.ManageDistributionContext) =
+        let! (distributionCtx: ManageDistribution.Context) =
             ManageDistribution.Context.create
                 distRecRepo
                 distRecDeps
@@ -1109,7 +1116,7 @@ let bootstrap
 
         let senseProj = ModuleRuntime.createProjectionFactory runtime senseCodec
 
-        let! (senseCtx: SenseSupplyChanges.Context.SenseSupplyChangesContext) =
+        let! (senseCtx: SenseSupplyChanges.Context) =
             SenseSupplyChanges.Context.create
                 senseRepo
                 senseDeps
@@ -1145,7 +1152,7 @@ let bootstrap
 
         let qualProj = ModuleRuntime.createProjectionFactory runtime qualCodec
 
-        let! (qualityCtx: EvaluateSupplyQuality.Context.EvaluateSupplyQualityContext) =
+        let! (qualityCtx: EvaluateSupplyQuality.Context) =
             EvaluateSupplyQuality.Context.create
                 qualRepo
                 qualDeps
@@ -1179,7 +1186,7 @@ let bootstrap
 
         let excProj = ModuleRuntime.createProjectionFactory runtime excCodec
 
-        let! (exceptionCtx: DetectSupplyExceptions.Context.DetectSupplyExceptionsContext) =
+        let! (exceptionCtx: DetectSupplyExceptions.Context) =
             DetectSupplyExceptions.Context.create
                 excRepo
                 excDeps
@@ -1215,7 +1222,7 @@ let bootstrap
         let explProj = ModuleRuntime.createProjectionFactory runtime explCodec
         let notifCodec = Medhavi.Foundation.Codec.json<SupplyExplanationNotification>
 
-        let dispatchNotification (notif: SupplyExplanationNotification) : Task<unit> =
+        let dispatchNotification (notif: SupplyExplanationNotification) : TaskResult<unit, ApplicationError> =
             task {
                 match notifCodec.Encode notif with
                 | Ok json ->
@@ -1230,31 +1237,23 @@ let bootstrap
                             dataJson = json
                         )
 
-                    match!
+                    return!
                         platform.EventTransport.Publish
                             "category-SupplyExplanationNotification"
                             [ envelope ]
                             ExpectedRevision.Any
                             CancellationToken.None
-                    with
-                    | Ok _ -> return ()
-                    | Error pf ->
-                        return
-                            raise(
-                                InvalidOperationException(
-                                    $"[Supply] BN-S-110 notification publish failed for '{notif.ExplanationId}': {pf.Message}"
-                                )
-                            )
+                        |> TaskResult.map ignore
                 | Error err ->
                     return
-                        raise(
-                            InvalidOperationException(
-                                $"[Supply] BN-S-110 notification encode failed for '{notif.ExplanationId}': {err}"
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Serialization $"BN-S-110:{notif.ExplanationId}: {err}"
                             )
                         )
             }
 
-        let! (explainCtx: ExplainSupplyDecisions.Context.ExplainSupplyDecisionsContext) =
+        let! (explainCtx: ExplainSupplyDecisions.Context) =
             ExplainSupplyDecisions.Context.create
                 explRepo
                 explDeps
@@ -1288,7 +1287,7 @@ let bootstrap
 
         let learnProj = ModuleRuntime.createProjectionFactory runtime learnCodec
 
-        let! (learnCtx: LearnFromSupply.SupplyLearningContext) =
+        let! (learnCtx: LearnFromSupply.Context) =
             LearnFromSupply.Context.create
                 learnRepo
                 learnDeps

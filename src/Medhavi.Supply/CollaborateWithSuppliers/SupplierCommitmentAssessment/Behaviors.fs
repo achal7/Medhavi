@@ -14,14 +14,13 @@ open Rules
 open Decisions
 open Algorithms
 
-type SupplierAssessmentFactsProvider = SupplierId -> SupplierOpenPortfolioFact * SupplierTelemetryFact
-
 type AssessmentOutcome =
     | AssessmentUpdated of supplierId: SupplierId * healthState: SupplierCollaborationHealthState * isMaterial: bool
 
 /// AB-S-041: Update Supplier Commitment Assessment
 let update
-    (factsProvider: SupplierAssessmentFactsProvider)
+    (portfolio: SupplierOpenPortfolioFact)
+    (telemetry: SupplierTelemetryFact)
     (policy: SupplierCollaborationPolicy)
     : Decide<SupplierCommitmentAssessment, UpdateSupplierCommitmentAssessmentCmd, SupplierCommitmentAssessmentEvent> =
     fun (cmd: UpdateSupplierCommitmentAssessmentCmd) (stateOpt: SupplierCommitmentAssessment option) ->
@@ -34,8 +33,6 @@ let update
                 | None -> AssessmentLifecycleState.Active
 
             do! validateEligibility currentLifecycle
-
-            let portfolio, telemetry = factsProvider cmd.SupplierId
 
             let exposure =
                 evaluateCommitmentExposure

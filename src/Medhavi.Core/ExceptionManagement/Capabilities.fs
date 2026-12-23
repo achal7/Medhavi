@@ -1,7 +1,7 @@
-/// CA-C-020 Exception Management Capabilities
-module Medhavi.Core.ExceptionManagement.Capabilities
+namespace Medhavi.Core.ExceptionManagement
 
 open System.Threading.Tasks
+open Medhavi.Common
 open Medhavi.Common.Validation
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution
@@ -14,55 +14,67 @@ open Model
 open Policies
 open Medhavi.Core
 
-/// Creates the public API for Exception Management
-let create
-    (repo: Repository<CoreException, ExceptionId, ExceptionEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (policy: ExceptionManagementPolicy)
-    (deps: AggregateStages.EnvelopeStoreDependencies<ExceptionEvent>)
-    (getCurrentSeverity: ExceptionId -> Task<VocabularyEntryId option>)
-    : ExceptionApi =
+/// CA-C-020 Exception Management Capabilities
+type Capabilities =
+    {
+        ProcessEvidence: ExceptionEvidenceReq -> Task<Result<ExceptionDto, ApplicationError>>
+        Resolve: ResolveExceptionReq -> Task<Result<ExceptionDto, ApplicationError>>
+    }
 
+module Capabilities =
     let getId (cmd: ExceptionCmd) =
         match cmd with
         | ProcessEvidence c -> c.ExceptionId
         | Resolve c -> c.ExceptionId
 
-    { ProcessEvidence =
-        fun req ->
-            task {
-                let validatedCmd = ACL.toProcessEvidenceCmd req
+    /// Creates the internal ApplicationError-returning API for intra-BC workflow composition.
+    let create
+        (repo: Repository<CoreException, ExceptionId, ExceptionEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (policy: ExceptionManagementPolicy)
+        (deps: AggregateStages.EnvelopeStoreDependencies<ExceptionEvent>)
+        (getCurrentSeverity: ExceptionId -> Task<VocabularyEntryId option>)
+        =
+        {
+            ProcessEvidence =
+                fun req ->
+                    task {
+                        let validatedCmd = ACL.toProcessEvidenceCmd req
 
-                match validatedCmd with
-                | Valid cmd ->
-                    let! currentSeverity = getCurrentSeverity cmd.ExceptionId
-                    let decider = Behaviors.decide policy currentSeverity
-                    let pipeline = CommandPipeline.create repo getId decider deps
+                        match validatedCmd with
+                        | Valid cmd ->
+                            let! currentSeverity = getCurrentSeverity cmd.ExceptionId
+                            let decider = Behaviors.decide policy currentSeverity
+                            let pipeline = CommandPipeline.create repo getId decider deps
 
-                    return!
-                        CommandCapabilities.runCapability
-                            (fun c -> Valid(ExceptionCmd.ProcessEvidence c))
-                            pipeline
-                            publishKnowledge
-                            (fun agg -> Projections.mapToDto agg currentSeverity)
-                            mapAppErrorToApiError
-                            cmd
-                | Invalid errs ->
-                    return
-                        Error(
-                            DomainError.combineValidationErrors errs
-                            |> ApplicationError.fromDomainError
-                            |> mapAppErrorToApiError
-                        )
-            }
-      Resolve =
-        let cmd = ACL.toResolveCmd >> map ExceptionCmd.Resolve
-        let decider = Behaviors.decide policy None
-        let pipeline = CommandPipeline.create repo getId decider deps
+                            return!
+                                CommandCapabilities.runCapability
+                                    (fun c -> Valid(ExceptionCmd.ProcessEvidence c))
+                                    pipeline
+                                    publishKnowledge
+                                    (fun agg -> Projections.mapToDto agg currentSeverity)
+                                    id
+                                    cmd
+                        | Invalid errs ->
+                            return Error(DomainError.combineValidationErrors errs |> ApplicationError.fromDomainError)
+                    }
 
-        CommandCapabilities.runCapability
-            cmd
-            pipeline
-            publishKnowledge
-            (fun agg -> Projections.mapToDto agg None)
-            mapAppErrorToApiError }
+            Resolve =
+                let cmd = ACL.toResolveCmd >> map ExceptionCmd.Resolve
+                let decider = Behaviors.decide policy None
+                let pipeline = CommandPipeline.create repo getId decider deps
+
+                CommandCapabilities.runCapability
+                    cmd
+                    pipeline
+                    publishKnowledge
+                    (fun agg -> Projections.mapToDto agg None)
+                    id
+        }
+
+    /// Adapts the internal API to the external ApiError boundary contract.
+    let toPublicApi (internalApi: Capabilities) : ExceptionApi =
+        {
+            ProcessEvidence = internalApi.ProcessEvidence >> TaskResult.mapError mapAppErrorToApiError
+            Resolve = internalApi.Resolve >> TaskResult.mapError mapAppErrorToApiError
+        }

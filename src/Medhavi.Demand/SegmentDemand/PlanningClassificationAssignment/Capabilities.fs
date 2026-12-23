@@ -1,6 +1,4 @@
-/// Child Aggregate Capabilities for Planning Classification Assignment
-/// Returns pure domain entity: PlanningClassificationAssignment
-module Medhavi.Demand.SegmentDemand.PlanningClassificationAssignment.Capabilities
+namespace Medhavi.Demand.SegmentDemand.PlanningClassificationAssignment
 
 open System.Threading.Tasks
 open Medhavi.Common
@@ -16,74 +14,75 @@ open Medhavi.Demand
 open Model
 open Policies
 
-type AggregateApi =
+type Capabilities =
     {
         Classify: ClassifyPlanningEntityReq -> Task<Result<PlanningClassificationAssignment, ApplicationError>>
         Override: OverridePlanningClassificationReq -> Task<Result<PlanningClassificationAssignment, ApplicationError>>
     }
 
-let private liftValidation validationResult =
-    validationResult
-    |> Validation.toResult
-    |> Result.mapError(fun errs ->
-        let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
-        ApplicationError.Validation domainErrs)
+module Capabilities =
+    let private liftValidation validationResult =
+        validationResult
+        |> Validation.toResult
+        |> Result.mapError(fun errs ->
+            let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
+            ApplicationError.Validation domainErrs)
 
-let create
-    (repo: Repository<PlanningClassificationAssignment, PlanningClassificationAssignmentId, PlanningClassificationEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (getPolicy: unit -> Task<SegmentationPolicy>)
-    (getOverridePolicy: unit -> Task<SegmentationOverridePolicy>)
-    (deps: EnvelopeStoreDependencies<PlanningClassificationEvent>)
-    (ports: DemandPorts)
-    : AggregateApi =
+    let create
+        (repo: Repository<PlanningClassificationAssignment, PlanningClassificationAssignmentId, PlanningClassificationEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (getPolicy: unit -> Task<SegmentationPolicy>)
+        (getOverridePolicy: unit -> Task<SegmentationOverridePolicy>)
+        (deps: EnvelopeStoreDependencies<PlanningClassificationEvent>)
+        (ports: DemandPorts)
+        : Capabilities =
 
-    let classify (req: ClassifyPlanningEntityReq) : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
-        taskResult {
-            let! cmd = liftValidation(ACL.toClassifyCmd req)
-            let! policy = protect(getPolicy())
+        let classify (req: ClassifyPlanningEntityReq) : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
+            taskResult {
+                let! cmd = liftValidation(ACL.toClassifyCmd req)
+                let! policy = protect(getPolicy())
 
-            // If analog item is not explicitly provided in request for an Item entity, attempt lookup via port
-            let! effectiveCmd =
-                match cmd.EntityType, cmd.AnalogItemId with
-                | Item, None ->
-                    match ItemId.create cmd.EntityId with
-                    | Ok itemId ->
-                        taskResult {
-                            let! analogOpt = ports.GetAnalogItem itemId
-                            return { cmd with AnalogItemId = analogOpt }
-                        }
-                    | Error _ -> TaskResult.FromResult(Ok cmd)
-                | _ -> TaskResult.FromResult(Ok cmd)
+                // If analog item is not explicitly provided in request for an Item entity, attempt lookup via port
+                let! effectiveCmd =
+                    match cmd.EntityType, cmd.AnalogItemId with
+                    | Item, None ->
+                        match ItemId.create cmd.EntityId with
+                        | Ok itemId ->
+                            taskResult {
+                                let! analogOpt = ports.GetAnalogItem itemId
+                                return { cmd with AnalogItemId = analogOpt }
+                            }
+                        | Error _ -> TaskResult.FromResult(Ok cmd)
+                    | _ -> TaskResult.FromResult(Ok cmd)
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: ClassifyPlanningEntityCmd) -> c.AssignmentId)
-                    (Behaviors.classifyPlanningEntity policy)
-                    deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: ClassifyPlanningEntityCmd) -> c.AssignmentId)
+                        (Behaviors.classifyPlanningEntity policy)
+                        deps
 
-            return! runPipeline pipeline publishKnowledge id effectiveCmd
+                return! runPipeline pipeline publishKnowledge id effectiveCmd
+            }
+
+        let overrideClassification
+            (req: OverridePlanningClassificationReq)
+            : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
+            taskResult {
+                let! cmd = liftValidation(ACL.toOverrideCmd req)
+                let! overridePolicy = protect(getOverridePolicy())
+
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: OverridePlanningClassificationCmd) -> c.AssignmentId)
+                        (Behaviors.overrideClassification overridePolicy)
+                        deps
+
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
+
+        {
+            Classify = classify
+            Override = overrideClassification
         }
-
-    let overrideClassification
-        (req: OverridePlanningClassificationReq)
-        : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
-        taskResult {
-            let! cmd = liftValidation(ACL.toOverrideCmd req)
-            let! overridePolicy = protect(getOverridePolicy())
-
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: OverridePlanningClassificationCmd) -> c.AssignmentId)
-                    (Behaviors.overrideClassification overridePolicy)
-                    deps
-
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
-
-    {
-        Classify = classify
-        Override = overrideClassification
-    }

@@ -5,7 +5,9 @@ open System.IO
 open System.Threading
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Diagnostics
 open Microsoft.AspNetCore.Hosting
+open Microsoft.AspNetCore.Http
 open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.Hosting
 open Microsoft.Extensions.Logging
@@ -136,6 +138,63 @@ let private runAsync (args: string array) : Task<int> =
 
                     if app.Environment.IsDevelopment() then
                         app.UseDeveloperExceptionPage() |> ignore
+                    else
+                        app.UseExceptionHandler(fun errApp ->
+                            errApp.Run(fun ctx ->
+                                task {
+                                    let feature = ctx.Features.Get<IExceptionHandlerFeature>()
+                                    let ex = if isNull feature then null else feature.Error
+                                    let path = ctx.Request.Path.Value
+                                    let traceId = ctx.TraceIdentifier
+
+                                    if not(isNull ex) then
+                                        domainLogger.LogError(
+                                            ex,
+                                            "Unhandled exception processing {Path} (TraceId: {TraceId})",
+                                            path,
+                                            traceId
+                                        )
+
+                                        dispatchTelemetry
+                                            {
+                                                EventId = Guid.NewGuid()
+                                                Timestamp = DateTimeOffset.UtcNow
+                                                Severity = TelemetrySeverity.Critical
+                                                Message = $"Unhandled exception on {path}: {ex.Message}"
+                                                Properties =
+                                                    Map.ofList
+                                                        [
+                                                            "Path", box path
+                                                            "TraceId", box traceId
+                                                            "ExceptionType", box(ex.GetType().FullName)
+                                                        ]
+                                                CorrelationId = Medhavi.Foundation.ExecutionContext.CorrelationId.fromString traceId
+                                                CausationId = None
+                                                TraceId = Some traceId
+                                                SpanId = None
+                                            }
+                                    else
+                                        domainLogger.LogError(
+                                            "Unhandled exception handler invoked without exception feature for {Path} (TraceId: {TraceId})",
+                                            path,
+                                            traceId
+                                        )
+
+                                    if ctx.Request.Path.StartsWithSegments("/api") then
+                                        ctx.Response.StatusCode <- StatusCodes.Status500InternalServerError
+                                        ctx.Response.ContentType <- "application/json"
+
+                                        do!
+                                            ctx.Response.WriteAsJsonAsync
+                                                {|
+                                                    code = "UNHANDLED_ERROR"
+                                                    message = "An unexpected error occurred."
+                                                    traceId = traceId
+                                                |}
+                                    else
+                                        ctx.Response.Redirect("/error")
+                                }))
+                        |> ignore
 
                     app.UseAntiforgery() |> ignore
                     app.MapStaticAssets() |> ignore

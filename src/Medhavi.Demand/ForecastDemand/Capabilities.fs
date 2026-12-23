@@ -1,43 +1,38 @@
-/// CA-D-002 Forecast Demand — Capability Parent API
-/// Traces to: CA-D-002, FS-D-005, FS-D-006, FS-D-007, FS-D-008
-module Medhavi.Demand.ForecastDemand.Capabilities
+namespace Medhavi.Demand.ForecastDemand
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Demand
+open Medhavi.Foundation.Failure
 open Medhavi.Demand.BoundaryHelpers
 open Medhavi.Demand.ForecastDemand.ForecastPublication
 
-let create (aggregateApi: Capabilities.AggregateApi) : ForecastPublicationApi =
+/// CA-D-002 Forecast Demand — Capability Parent API
+/// Traces to: CA-D-002, FS-D-005, FS-D-006, FS-D-007, FS-D-008
+type Capabilities =
+    {
+        InitiateCycle: InitiateForecastCycleReq -> Task<Result<ForecastPublicationDto, ApplicationError>>
+        SelectChampionModel: SelectChampionModelReq -> Task<Result<ForecastPublicationDto, ApplicationError>>
+        ProduceProjection: ProduceForecastProjectionReq -> Task<Result<ForecastPublicationDto, ApplicationError>>
+        ApplyOverride: ApplyPlannerOverrideReq -> Task<Result<ForecastPublicationDto, ApplicationError>>
+        Publish: PublishForecastPublicationReq -> Task<Result<ForecastPublicationDto, ApplicationError>>
+    }
 
-    let initiateCycle (req: InitiateForecastCycleReq) : Task<Result<ForecastPublicationDto, ApiError>> =
-        aggregateApi.InitiateCycle req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
+    let create (aggregateApi: ForecastPublication.Capabilities) : Capabilities =
+        {
+            InitiateCycle = fun req -> aggregateApi.InitiateCycle req |> TaskResult.map Projection.mapToDto
+            SelectChampionModel = fun req -> aggregateApi.SelectChampionModel req |> TaskResult.map Projection.mapToDto
+            ProduceProjection = fun req -> aggregateApi.ProduceProjection req |> TaskResult.map Projection.mapToDto
+            ApplyOverride = fun req -> aggregateApi.ApplyOverride req |> TaskResult.map Projection.mapToDto
+            Publish = fun req -> aggregateApi.Publish req |> TaskResult.map Projection.mapToDto
+        }
 
-    let selectChampionModel (req: SelectChampionModelReq) : Task<Result<ForecastPublicationDto, ApiError>> =
-        aggregateApi.SelectChampionModel req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    let produceProjection (req: ProduceForecastProjectionReq) : Task<Result<ForecastPublicationDto, ApiError>> =
-        aggregateApi.ProduceProjection req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    let applyOverride (req: ApplyPlannerOverrideReq) : Task<Result<ForecastPublicationDto, ApiError>> =
-        aggregateApi.ApplyOverride req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    let publish (req: PublishForecastPublicationReq) : Task<Result<ForecastPublicationDto, ApiError>> =
-        aggregateApi.Publish req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    { InitiateCycle = initiateCycle
-      SelectChampionModel = selectChampionModel
-      ProduceProjection = produceProjection
-      ApplyOverride = applyOverride
-      Publish = publish }
+    let toPublicApi (internalApi: Capabilities) : ForecastPublicationApi =
+        {
+            InitiateCycle = internalApi.InitiateCycle >> TaskResult.mapError mapAppErrorToApiError
+            SelectChampionModel = internalApi.SelectChampionModel >> TaskResult.mapError mapAppErrorToApiError
+            ProduceProjection = internalApi.ProduceProjection >> TaskResult.mapError mapAppErrorToApiError
+            ApplyOverride = internalApi.ApplyOverride >> TaskResult.mapError mapAppErrorToApiError
+            Publish = internalApi.Publish >> TaskResult.mapError mapAppErrorToApiError
+        }

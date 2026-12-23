@@ -3,7 +3,6 @@
 /// Zero internal Contexts, Policies, Models, or SemanticModel ID parsers leak to Medhavi.Nexus.
 module Medhavi.Demand.Module
 
-open System
 open System.Threading
 open System.Threading.Tasks
 open Medhavi.Common
@@ -58,13 +57,13 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
 
             loop None)
 
-    let applyEnv (env: EnvelopedEvent) : Result<unit, PortFailure> =
+    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
         if env.Envelope.EventType = MasterDataNotificationContracts.catalogPublished.NotificationId then
             match codec.Decode env.Envelope.DataJson with
             | Ok snap ->
                 agent.Post(MdSet snap)
                 Ok()
-            | Error err -> Error(PortFailure.SerializationFailure("BN-M-001", string err))
+            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
         else
             Ok()
 
@@ -124,7 +123,13 @@ let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
                         agent.Post(PicSet notif)
                         Task.FromResult(Ok())
                     | Error err ->
-                        Task.FromResult(Error(PortFailure.SerializationFailure("BN-C-001", string err)))
+                        Task.FromResult(
+                            Error(
+                                ApplicationError.Infrastructure(
+                                    InfrastructureError.Serialization $"BN-C-001: {err}"
+                                )
+                            )
+                        )
                 else
                     Task.FromResult(Ok()))
 
@@ -135,7 +140,7 @@ let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
 
 let private adaptQuery<'Entity, 'DomainId, 'Err>
     (parseId: string -> Result<'DomainId, 'Err>)
-    (q: Medhavi.Foundation.Contracts.QueryService<'Entity, 'DomainId>)
+    (q: QueryService<'Entity, 'DomainId>)
     : Medhavi.Contracts.QueryService<'Entity, string> =
     {
         GetAll = q.GetAll
@@ -190,13 +195,16 @@ let bootstrap
         runtime.RegisterStop policyStore.Stop
         let readers = policyStore.Readers
 
-        let mapAppStartup (cap: string) (err: ApplicationError) =
-            StartupError.InfrastructureFailure(moduleName, PortFailure.Unavailable(cap, err.Message))
+        let mapAppStartup (_cap: string) (err: ApplicationError) =
+            StartupError.InfrastructureFailure(moduleName, err)
 
-        let unratifiedPort (portName: string) (blocker: string) : 'T =
-            raise(
-                InvalidOperationException(
-                    $"[{moduleName}] Port '{portName}' requires ratified upstream provider ({blocker}); refusing fabricated default."
+        let unratifiedPort (portName: string) (blocker: string) : TaskResult<'T, ApplicationError> =
+            TaskResult.fail(
+                ApplicationError.Infrastructure(
+                    InfrastructureError.UnratifiedDependency(
+                        portName,
+                        $"Requires ratified upstream provider ({blocker}); refusing fabricated default."
+                    )
                 )
             )
 
@@ -247,19 +255,22 @@ let bootstrap
                             match! getMasterData() with
                             | Some snap ->
                                 match Map.tryFind src snap.SourceReliabilities with
-                                | Some score -> return score
+                                | Some score -> return Ok score
                                 | None ->
                                     return
-                                        raise(
-                                            InvalidOperationException(
-                                                $"[{moduleName}] SourceReliability not registered for source '{src}' in MasterData catalog (BR-M-007)."
+                                        Error(
+                                            ApplicationError.Domain(
+                                                DomainError.notFound("SourceReliability", src)
                                             )
                                         )
                             | None ->
                                 return
-                                    raise(
-                                        InvalidOperationException(
-                                            $"[{moduleName}] MasterData BN-M-001 snapshot unavailable while resolving SourceReliability('{src}')."
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.ExternalService(
+                                                "MasterData.BN-M-001",
+                                                $"Snapshot unavailable while resolving SourceReliability('{src}')."
+                                            )
                                         )
                                     )
                         }
@@ -324,7 +335,7 @@ let bootstrap
                 IsHighPriority = fun _ -> TaskResult.return' false
                 GetAnalogItem = fun _ -> TaskResult.return' None
                 IsScenarioAdjustmentActive =
-                    fun _ -> task { return unratifiedPort "IsScenarioAdjustmentActive" "O3 Scenario ratification" }
+                    fun _ -> unratifiedPort "IsScenarioAdjustmentActive" "O3 Scenario ratification"
                 TryGetLatestForecastAgeHours = fun _ _ _ -> task { return None }
                 TryEstimateRefreshWapeImprovement = fun _ _ -> task { return None }
                 GetPublishedInterventions = fun _ _ _ _ -> task { return [] }
@@ -372,7 +383,7 @@ let bootstrap
 
         let undProj = ModuleRuntime.createProjectionFactory runtime undCodec
 
-        let! (understandCtx: UnderstandDemand.Context.UnderstandDemandContext) =
+        let! (understandCtx: UnderstandDemand.Context) =
             UnderstandDemand.Context.create
                 obsRepo
                 obsDeps
@@ -437,7 +448,7 @@ let bootstrap
 
         let dmProj = ModuleRuntime.createProjectionFactory runtime dmCodec
 
-        let! (dmCtx: DemandManagement.Context.DemandManagementContext) =
+        let! (dmCtx: DemandManagement.Context) =
             DemandManagement.Context.create
                 dmRepo
                 dmDeps
@@ -473,7 +484,7 @@ let bootstrap
 
         let ivProj = ModuleRuntime.createProjectionFactory runtime ivCodec
 
-        let! (interventionCtx: ModelDemandInterventions.Context.DemandInterventionContext) =
+        let! (interventionCtx: ModelDemandInterventions.Context) =
             ModelDemandInterventions.Context.create
                 ivRepo
                 ivDeps
@@ -555,7 +566,7 @@ let bootstrap
 
         let fcProj = ModuleRuntime.createProjectionFactory runtime fcCodec
 
-        let! (forecastCtx: ForecastDemand.Context.ForecastDemandContext) =
+        let! (forecastCtx: ForecastDemand.Context) =
             ForecastDemand.Context.create
                 fcRepo
                 fcDeps
@@ -595,7 +606,7 @@ let bootstrap
 
         let eqProj = ModuleRuntime.createProjectionFactory runtime eqCodec
 
-        let! (evaluateCtx: EvaluateDemandQuality.Context.ForecastQualityContext) =
+        let! (evaluateCtx: EvaluateDemandQuality.Context) =
             EvaluateDemandQuality.Context.create
                 eqRepo
                 eqDeps
@@ -679,7 +690,7 @@ let bootstrap
 
         let senseProj = ModuleRuntime.createProjectionFactory runtime senseCodec
 
-        let! (senseCtx: SenseDemand.Context.SenseDemandContext) =
+        let! (senseCtx: SenseDemand.Context) =
             SenseDemand.Context.create
                 senseRepo
                 senseDeps
@@ -716,7 +727,7 @@ let bootstrap
 
         let segProj = ModuleRuntime.createProjectionFactory runtime segCodec
 
-        let! (segmentCtx: SegmentDemand.Context.PlanningClassificationContext) =
+        let! (segmentCtx: SegmentDemand.Context) =
             SegmentDemand.Context.create
                 segRepo
                 segDeps
@@ -751,7 +762,7 @@ let bootstrap
 
         let clsProj = ModuleRuntime.createProjectionFactory runtime clsCodec
 
-        let! (classifyCtx: ClassifyDemand.Context.DemandBehaviorClassificationContext) =
+        let! (classifyCtx: ClassifyDemand.Context) =
             ClassifyDemand.Context.create
                 clsRepo
                 clsDeps
@@ -788,7 +799,7 @@ let bootstrap
 
         let priProj = ModuleRuntime.createProjectionFactory runtime priCodec
 
-        let! (prioritizeCtx: PrioritizeDemand.Context.PlanningPriorityContext) =
+        let! (prioritizeCtx: PrioritizeDemand.Context) =
             PrioritizeDemand.Context.create
                 priRepo
                 priDeps
@@ -823,7 +834,7 @@ let bootstrap
 
         let detProj = ModuleRuntime.createProjectionFactory runtime detCodec
 
-        let! (detectCtx: DetectDemandExceptions.Context.DemandExceptionContext) =
+        let! (detectCtx: DetectDemandExceptions.Context) =
             DetectDemandExceptions.Context.create
                 detRepo
                 detDeps
@@ -857,7 +868,7 @@ let bootstrap
 
         let expProj = ModuleRuntime.createProjectionFactory runtime expCodec
 
-        let readAllTraces () : Task<Envelope list * DecisionTrace list> =
+        let readAllTraces () : TaskResult<Envelope list * DecisionTrace list, ApplicationError> =
             task {
                 match! platform.EventTransport.ReadAll None None CancellationToken.None with
                 | Ok envelopes ->
@@ -869,58 +880,46 @@ let bootstrap
                             Envelope.tryGetMetadata "decisionTrace" env
                             |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption))
 
-                    return (envs, traces)
-                | Error pf ->
-                    return
-                        raise(
-                            InvalidOperationException(
-                                $"[Demand.ExplainDemand] Failed to read decision traces: {pf.Message}"
-                            )
-                        )
+                    return Ok(envs, traces)
+                | Error pf -> return Error pf
             }
 
         let explainPorts: ExplainDemand.DemandExplanation.Ports.ExplainDemandPorts =
             {
                 GetDecisionTraces =
                     fun _ artifactId ->
-                        task {
-                            let! envs, _ = readAllTraces()
-
-                            return
-                                envs
-                                |> List.filter(fun env -> env.AggregateId = artifactId)
-                                |> List.choose(fun env ->
-                                    Envelope.tryGetMetadata "decisionTrace" env
-                                    |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption))
-                        }
+                        readAllTraces()
+                        |> TaskResult.map(fun (envs, _) ->
+                            envs
+                            |> List.filter(fun env -> env.AggregateId = artifactId)
+                            |> List.choose(fun env ->
+                                Envelope.tryGetMetadata "decisionTrace" env
+                                |> Option.bind(fun json -> traceCodec.Decode json |> Result.toOption)))
                 GetSourceArtifactRefs =
                     fun artifactType artifactId ->
-                        task {
-                            let! envs, _ = readAllTraces()
-
-                            return
-                                envs
-                                |> List.filter(fun env -> env.AggregateId = artifactId)
-                                |> List.map(fun env ->
-                                    ({
-                                        ArtifactType = artifactType
-                                        ArtifactId = env.AggregateId
-                                        Version = max 1 (int env.OccurrenceNumber)
-                                        Properties =
-                                            Map [ "EventType", env.EventType; "AggregateType", env.AggregateType ]
-                                    }
-                                    : ExplainDemand.DemandExplanation.Model.ExplanationSourceArtifactRef))
-                        }
+                        readAllTraces()
+                        |> TaskResult.map(fun (envs, _) ->
+                            envs
+                            |> List.filter(fun env -> env.AggregateId = artifactId)
+                            |> List.map(fun env ->
+                                ({
+                                    ArtifactType = artifactType
+                                    ArtifactId = env.AggregateId
+                                    Version = max 1 (int env.OccurrenceNumber)
+                                    Properties =
+                                        Map [ "EventType", env.EventType; "AggregateType", env.AggregateType ]
+                                }
+                                : ExplainDemand.DemandExplanation.Model.ExplanationSourceArtifactRef)))
                 GetCausalChain =
                     fun decisionIds ->
-                        task {
-                            let! _, allTraces = readAllTraces()
-                            let idSet = Set.ofList decisionIds
-                            return allTraces |> List.filter(fun t -> Set.contains t.DecisionId idSet)
-                        }
+                        let idSet = Set.ofList decisionIds
+
+                        readAllTraces()
+                        |> TaskResult.map(fun (_, allTraces) ->
+                            allTraces |> List.filter(fun t -> Set.contains t.DecisionId idSet))
             }
 
-        let! (explainCtx: ExplainDemand.Context.DemandExplanationContext) =
+        let! (explainCtx: ExplainDemand.Context) =
             ExplainDemand.Context.create expRepo expDeps knowledge expProj readers.ExplanationGovernance explainPorts
             |> TaskResult.mapError(mapAppStartup "ExplainDemand")
 
@@ -947,7 +946,7 @@ let bootstrap
 
         let lrnProj = ModuleRuntime.createProjectionFactory runtime lrnCodec
 
-        let! (learnCtx: LearnFromDemand.Context.DemandLearningContext) =
+        let! (learnCtx: LearnFromDemand.Context) =
             LearnFromDemand.Context.create
                 lrnRepo
                 lrnDeps

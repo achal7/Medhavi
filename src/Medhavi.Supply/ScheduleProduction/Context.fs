@@ -9,9 +9,8 @@ open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.Contracts.Supply
 open Medhavi.Supply
-open Medhavi.Supply.ArsIdentifiers
 
-type ScheduleProductionContext =
+type Context =
     {
         Commands: ScheduleProductionApis
         ScheduleQueries: QueryService<ProductionScheduleDto, string>
@@ -50,7 +49,7 @@ module Context =
         (defaultResourceId: string)
         (defaultPlanningPeriodId: string)
         (defaultPlanningScopeId: string)
-        : TaskResult<ScheduleProductionContext, ApplicationError> =
+        : TaskResult<Context, ApplicationError> =
         taskResult {
             // 1. Projections
             let! (schedAggregates: ProductionSchedule.Model.ProductionScheduleAggregate list) =
@@ -58,27 +57,27 @@ module Context =
                 |> TaskResult.ofTask
                 |> TaskResult.mapError(fun e -> Infrastructure(Database(sprintf "%A" e)))
 
-            let schedInitial = ProductionSchedule.Projections.seedFromAggregates schedAggregates
+            let schedInitial = ProductionSchedule.Projection.seedFromAggregates schedAggregates
 
             let schedFilter =
                 [ ArsIdentifiers.EnterpriseEvents.productionScheduleActivated.Id ] |> EnvelopeFilter.EventTypes
 
             let! (schedQueryCtx: ProjectionContext<ProductionScheduleDto, string>) =
-                scheduleQueryService ProductionSchedule.Projections.apply schedFilter schedInitial "ProductionSchedule"
+                scheduleQueryService ProductionSchedule.Projection.apply schedFilter schedInitial "ProductionSchedule"
 
             let! (pubAggregates: PublishedProductionSchedule.Model.PublishedProductionScheduleAggregate list) =
                 publishedRepo.GetAll()
                 |> TaskResult.ofTask
-                |> TaskResult.mapError(fun e -> Infrastructure(Database(sprintf "%A" e)))
+                |> TaskResult.mapError(fun e -> Infrastructure(Database $"%A{e}"))
 
-            let pubInitial = PublishedProductionSchedule.Projections.seedFromAggregates pubAggregates
+            let pubInitial = PublishedProductionSchedule.Projection.seedFromAggregates pubAggregates
 
             let pubFilter =
                 [ ArsIdentifiers.EnterpriseEvents.productionSchedulePublished.Id ] |> EnvelopeFilter.EventTypes
 
             let! (pubQueryCtx: ProjectionContext<PublishedProductionScheduleDto, string>) =
                 publishedQueryService
-                    PublishedProductionSchedule.Projections.apply
+                    PublishedProductionSchedule.Projection.apply
                     pubFilter
                     pubInitial
                     "PublishedProductionSchedule"
@@ -101,14 +100,15 @@ module Context =
                     ports
 
             // 3. Parent Capability API
-            let apis = Capabilities.create schedApi pubApi
+            let internalApis = Capabilities.create schedApi pubApi
+            let apis = Capabilities.toPublicApi internalApis
 
             // 4. Workflows
             let wfDeps: ScheduleProductionWorkflowDependencies =
                 {
                     Subscribe = scheduleDeps.Subscribe
                     DispatchEnvelope = publishedDeps.DispatchEnvelope
-                    Apis = apis
+                    Apis = internalApis
                     DefaultResourceId = defaultResourceId
                     DefaultPlanningPeriodId = defaultPlanningPeriodId
                     DefaultPlanningScopeId = defaultPlanningScopeId
@@ -126,7 +126,7 @@ module Context =
                 sub2.Dispose()
                 sub3.Dispose()
 
-            let resultContext: ScheduleProductionContext =
+            let resultContext: Context =
                 {
                     Commands = apis
                     ScheduleQueries = schedQueryCtx.QueryService

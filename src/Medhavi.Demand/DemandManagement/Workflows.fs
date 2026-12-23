@@ -2,9 +2,9 @@ module Medhavi.Demand.DemandManagement.Workflows
 
 open System
 open System.Threading
-open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Contracts.SemanticModel
 open Medhavi.SharedKernel.BusinessNotifications
@@ -12,8 +12,12 @@ open Medhavi.SharedKernel.BusinessNotifications
 type DemandRecordingWorkflowDependencies =
     {
         Codec: Codec<DemandObservationAcceptedNotification>
-        DemandApi: DemandApi
-        Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
+        DemandApi: Capabilities
+        Subscribe:
+            EnvelopeFilter
+                -> (Envelope -> TaskResult<unit, ApplicationError>)
+                -> CancellationToken
+                -> TaskResult<IDisposable, ApplicationError>
     }
 
 /// FS-C-009: Consumes BN-D-006 (Demand Observation Accepted) from Demand Intelligence
@@ -21,31 +25,35 @@ type DemandRecordingWorkflowDependencies =
 let createDemandRecordingWorkflow
     (deps: DemandRecordingWorkflowDependencies)
     (ct: CancellationToken)
-    : Task<IDisposable> =
-    task {
-        let processEnvelope (envelope: Envelope) : Task<unit> =
-            task {
-                match deps.Codec.Decode envelope.DataJson with
-                | Ok notif ->
-                    let req: RecordDemandReq =
-                        {
-                            DemandId = notif.ObservationId
-                            Item = ItemId.value notif.Item
-                            Location = LocationId.value notif.Location
-                            Customer = notif.Customer |> Option.map CustomerId.value
-                            Quantity = Quantity.value notif.Quantity
-                            NeedWindowLatest = Timestamp.value notif.BusinessTime
-                            NeedWindowEarliest = None
-                            NeedWindowPreferred = Some(Timestamp.value notif.BusinessTime)
-                            DemandOrigin = VocabularyEntryId.value notif.ObservationType
-                            ParentDemand = None
-                        }
+    : TaskResult<IDisposable, ApplicationError> =
+    let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+        task {
+            match deps.Codec.Decode envelope.DataJson with
+            | Ok notif ->
+                let req: RecordDemandReq =
+                    {
+                        DemandId = notif.ObservationId
+                        Item = ItemId.value notif.Item
+                        Location = LocationId.value notif.Location
+                        Customer = notif.Customer |> Option.map CustomerId.value
+                        Quantity = Quantity.value notif.Quantity
+                        NeedWindowLatest = Timestamp.value notif.BusinessTime
+                        NeedWindowEarliest = None
+                        NeedWindowPreferred = Some(Timestamp.value notif.BusinessTime)
+                        DemandOrigin = VocabularyEntryId.value notif.ObservationType
+                        ParentDemand = None
+                    }
 
-                    let! _ = deps.DemandApi.Record req
-                    return ()
-                | Error _ -> return () // Decode failure logged by infrastructure
-            }
+                match! deps.DemandApi.Record req with
+                | Ok _ -> return Ok()
+                | Error err -> return Error err
+            | Error err ->
+                return
+                    Error(
+                        ApplicationError.Infrastructure(
+                            InfrastructureError.Serialization $"DemandRecording.BN-D-006:{envelope.EventId}: {err}"
+                        )
+                    )
+        }
 
-        let! subscription = deps.Subscribe (EnvelopeFilter.EventTypes [ "BN-D-006" ]) processEnvelope ct
-        return subscription
-    }
+    deps.Subscribe (EnvelopeFilter.EventTypes [ "BN-D-006" ]) processEnvelope ct

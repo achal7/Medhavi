@@ -1,4 +1,4 @@
-module Medhavi.Demand.EvaluateDemandQuality.ForecastQualityAssessment.Capabilities
+namespace Medhavi.Demand.EvaluateDemandQuality.ForecastQualityAssessment
 
 open System.Threading.Tasks
 open Medhavi.Common
@@ -13,53 +13,54 @@ open Medhavi.Demand
 open Model
 open Policies
 
-type AggregateApi =
+type Capabilities =
     { Evaluate: EvaluateForecastQualityReq -> Task<Result<ForecastQualityAssessment, ApplicationError>>
       Publish: PublishForecastQualityAssessmentReq -> Task<Result<ForecastQualityAssessment, ApplicationError>> }
 
-let private liftValidation validationResult =
-    validationResult
-    |> Validation.toResult
-    |> Result.mapError(fun errs ->
-        let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
-        ApplicationError.Validation domainErrs)
+module Capabilities =
+    let private liftValidation validationResult =
+        validationResult
+        |> Validation.toResult
+        |> Result.mapError(fun errs ->
+            let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
+            ApplicationError.Validation domainErrs)
 
-let create
-    (repo: Repository<ForecastQualityAssessment, ForecastQualityAssessmentId, ForecastQualityEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (getPolicy: unit -> Task<ForecastMeasurementPolicy>)
-    (deps: EnvelopeStoreDependencies<ForecastQualityEvent>)
-    : AggregateApi =
+    let create
+        (repo: Repository<ForecastQualityAssessment, ForecastQualityAssessmentId, ForecastQualityEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (getPolicy: unit -> Task<ForecastMeasurementPolicy>)
+        (deps: EnvelopeStoreDependencies<ForecastQualityEvent>)
+        : Capabilities =
 
-    let evaluate (req: EvaluateForecastQualityReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
-        taskResult {
-            let! cmd = liftValidation(ACL.toEvaluateCmd req)
-            let! policy = protect(getPolicy ())
+        let evaluate (req: EvaluateForecastQualityReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
+            taskResult {
+                let! cmd = liftValidation(ACL.toEvaluateCmd req)
+                let! policy = protect(getPolicy ())
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: EvaluateForecastQualityCmd) -> c.AssessmentId)
-                    (Behaviors.evaluateForecastQuality policy)
-                    deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: EvaluateForecastQualityCmd) -> c.AssessmentId)
+                        (Behaviors.evaluateForecastQuality policy)
+                        deps
 
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
 
-    let publish (req: PublishForecastQualityAssessmentReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
-        taskResult {
-            let! cmd = liftValidation(ACL.toPublishCmd req)
-            let! policy = protect(getPolicy ())
+        let publish (req: PublishForecastQualityAssessmentReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
+            taskResult {
+                let! cmd = liftValidation(ACL.toPublishCmd req)
+                let! policy = protect(getPolicy ())
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: PublishForecastQualityAssessmentCmd) -> c.AssessmentId)
-                    (Behaviors.publishForecastQualityAssessment policy)
-                    deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: PublishForecastQualityAssessmentCmd) -> c.AssessmentId)
+                        (Behaviors.publishForecastQualityAssessment policy)
+                        deps
 
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
 
-    { Evaluate = evaluate
-      Publish = publish }
+        { Evaluate = evaluate
+          Publish = publish }

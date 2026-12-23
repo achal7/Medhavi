@@ -9,30 +9,33 @@ open Microsoft.Extensions.Logging
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.ExecutionContext
+open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.Infrastructure.Retry
 open Medhavi.Infrastructure.Stores
 open Medhavi.Infrastructure.Stores.EnvelopeStore
 
-let private mapStoreError (op: string) (err: EnvelopeStoreError) : PortFailure =
+let private mapStoreError (op: string) (err: EnvelopeStoreError) : ApplicationError =
     match err with
-    | ReadError msg -> PortFailure.Unavailable(op, msg)
-    | WriteError msg -> PortFailure.Unavailable(op, msg)
-    | TransientError msg -> PortFailure.Unavailable(op, msg)
-    | ConcurrencyError msg -> PortFailure.Conflict(op, msg)
-    | UnknownError msg -> PortFailure.Unavailable(op, msg)
-    | Cancelled -> PortFailure.Cancelled(op, "Operation cancelled.")
+    | ReadError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
+    | WriteError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
+    | TransientError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
+    | ConcurrencyError msg -> ApplicationError.Domain(DomainError.conflict $"{op}: {msg}")
+    | UnknownError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
+    | Cancelled -> ApplicationError.Infrastructure(InfrastructureError.Cancelled $"{op}: Operation cancelled.")
 
-let private mapIdemError (op: string) (err: IdempotencyStore.IdempotencyStoreError) : PortFailure =
+let private mapIdemError (op: string) (err: IdempotencyStore.IdempotencyStoreError) : ApplicationError =
     match err with
-    | IdempotencyStore.StorageError msg -> PortFailure.Unavailable(op, msg)
-    | IdempotencyStore.NotFound key -> PortFailure.NotFound("IdempotencyKey", key)
+    | IdempotencyStore.StorageError msg -> ApplicationError.Infrastructure(InfrastructureError.Database $"{op}: {msg}")
+    | IdempotencyStore.NotFound key -> ApplicationError.Domain(DomainError.notFound("IdempotencyKey", key))
     | IdempotencyStore.TokenMismatch(existing, requested) ->
-        PortFailure.Conflict(op, $"Token mismatch: existing={existing}, requested={requested}")
-    | IdempotencyStore.AppendFailed msg -> PortFailure.Unavailable(op, msg)
-    | IdempotencyStore.ParseError msg -> PortFailure.SerializationFailure(op, msg)
-    | IdempotencyStore.UnknownError msg -> PortFailure.Unavailable(op, msg)
-    | IdempotencyStore.Cancelled -> PortFailure.Cancelled(op, "Operation cancelled.")
+        ApplicationError.Domain(DomainError.conflict $"{op}: Token mismatch: existing={existing}, requested={requested}")
+    | IdempotencyStore.AppendFailed msg -> ApplicationError.Infrastructure(InfrastructureError.Database $"{op}: {msg}")
+    | IdempotencyStore.ParseError msg ->
+        ApplicationError.Infrastructure(InfrastructureError.Serialization $"{op}: {msg}")
+    | IdempotencyStore.UnknownError msg -> ApplicationError.Infrastructure(InfrastructureError.Database $"{op}: {msg}")
+    | IdempotencyStore.Cancelled ->
+        ApplicationError.Infrastructure(InfrastructureError.Cancelled $"{op}: Operation cancelled.")
 
 let private extractExecutionContext (ev: EnvelopedEvent) (clock: unit -> DateTimeOffset) : ExecutionContext =
     let env = ev.Envelope
@@ -55,27 +58,46 @@ let private extractExecutionContext (ev: EnvelopedEvent) (clock: unit -> DateTim
 
 let rec private invokeWithRetry
     (retryConfig: RetryConfig)
-    (handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, PortFailure>)
+    (handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>)
     (ev: EnvelopedEvent)
     (execCtx: ExecutionContext)
     (attempt: int)
     (ct: CancellationToken)
-    : Task<Result<unit, PortFailure> * int> =
+    : Task<Result<unit, ApplicationError> * int> =
     task {
         if ct.IsCancellationRequested then
-            return Error(PortFailure.Cancelled("EventTransport.Subscribe", "Operation cancelled.")), attempt
+            return
+                Error(
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Cancelled "EventTransport.Subscribe: Operation cancelled."
+                    )
+                ),
+                attempt
         else
             let! res =
                 try
                     handler ev execCtx
                 with
                 | :? OperationCanceledException ->
-                    Task.FromResult(Error(PortFailure.Cancelled("EventTransport.Subscribe", "Operation cancelled.")))
-                | ex -> Task.FromResult(Error(PortFailure.Unavailable("EventTransport.Subscribe", ex.Message)))
+                    Task.FromResult(
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Cancelled "EventTransport.Subscribe: Operation cancelled."
+                            )
+                        )
+                    )
+                | ex ->
+                    Task.FromResult(
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.ExternalService("EventTransport.Subscribe", ex.Message)
+                            )
+                        )
+                    )
 
             match res with
             | Ok() -> return Ok(), attempt
-            | Error err when PortFailure.isRetryable err && shouldRetry attempt retryConfig ->
+            | Error err when ApplicationError.isRetryable err && shouldRetry attempt retryConfig ->
                 let delayMs = calculateRetryDelay attempt retryConfig None
 
                 try
@@ -83,14 +105,19 @@ let rec private invokeWithRetry
                     return! invokeWithRetry retryConfig handler ev execCtx (attempt + 1) ct
                 with :? OperationCanceledException ->
                     return
-                        Error(PortFailure.Cancelled("EventTransport.Subscribe", "Operation cancelled during backoff.")),
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Cancelled
+                                    "EventTransport.Subscribe: Operation cancelled during backoff."
+                            )
+                        ),
                         attempt
             | Error err -> return Error err, attempt
     }
 
 /// Adapts an EnvelopeStoreOps (configured without internal retry so this adapter is the single retry owner)
 /// to Foundation EventTransportOps with checkpoint resume/save, explicit ExecutionContext propagation,
-/// injected Clock, bounded retry strictly for retryable PortFailures, and non-cancelled DLQ enqueue.
+/// injected Clock, bounded retry strictly for retryable ApplicationErrors, and non-cancelled DLQ enqueue.
 let createEventTransport
     (store: EnvelopeStoreOps)
     (checkpointStore: CheckpointStoreOps)
@@ -169,7 +196,7 @@ let createEventTransport
                                                 Timestamp = clock()
                                             }
                                 | None -> ()
-                            | Error(PortFailure.Cancelled _) -> ()
+                            | Error(ApplicationError.Infrastructure(InfrastructureError.Cancelled _)) -> ()
                             | Error failure ->
                                 let record: DeadLetterRecord<Envelope> =
                                     {
@@ -247,7 +274,7 @@ let createEventTransport
 
 type private CheckpointAgentMsg =
     | LoadCheckpoint of string * AsyncReplyChannel<CheckpointRecord option>
-    | SaveCheckpoint of CheckpointRecord * AsyncReplyChannel<Result<unit, PortFailure>>
+    | SaveCheckpoint of CheckpointRecord * AsyncReplyChannel<Result<unit, ApplicationError>>
     | StopCheckpoint of AsyncReplyChannel<unit>
 
 /// Pure MailboxProcessor-backed checkpoint store enforcing monotonic LastGlobalPosition (no position regression).
@@ -267,9 +294,9 @@ let createInMemoryCheckpointStoreManaged () : CheckpointStoreOps * (Cancellation
                         | Some prev when record.LastGlobalPosition < prev.LastGlobalPosition ->
                             reply.Reply(
                                 Error(
-                                    PortFailure.Conflict(
-                                        "CheckpointStore.Save",
-                                        $"Monotonic checkpoint violation for '{record.ConsumerName}': {record.LastGlobalPosition} < {prev.LastGlobalPosition}."
+                                    ApplicationError.Domain(
+                                        DomainError.conflict
+                                            $"CheckpointStore.Save: Monotonic checkpoint violation for '{record.ConsumerName}': {record.LastGlobalPosition} < {prev.LastGlobalPosition}."
                                     )
                                 )
                             )
@@ -290,7 +317,11 @@ let createInMemoryCheckpointStoreManaged () : CheckpointStoreOps * (Cancellation
             Load =
                 fun consumerName ct ->
                     if ct.IsCancellationRequested then
-                        TaskResult.fail(PortFailure.Cancelled("CheckpointStore.Load", "Operation cancelled."))
+                        TaskResult.fail(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Cancelled "CheckpointStore.Load: Operation cancelled."
+                            )
+                        )
                     else
                         task {
                             let! recd =
@@ -302,7 +333,11 @@ let createInMemoryCheckpointStoreManaged () : CheckpointStoreOps * (Cancellation
             Save =
                 fun record ct ->
                     if ct.IsCancellationRequested then
-                        TaskResult.fail(PortFailure.Cancelled("CheckpointStore.Save", "Operation cancelled."))
+                        TaskResult.fail(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Cancelled "CheckpointStore.Save: Operation cancelled."
+                            )
+                        )
                     else
                         agent.PostAndAsyncReply(fun reply -> SaveCheckpoint(record, reply)) |> Async.StartAsTask
         }
@@ -321,7 +356,11 @@ let createDeadLetterAdapter (maxEntries: int) : DeadLetterOps<Envelope> =
         Enqueue =
             fun recd ct ->
                 if ct.IsCancellationRequested then
-                    TaskResult.fail(PortFailure.Cancelled("DeadLetterQueue.Enqueue", "Operation cancelled."))
+                    TaskResult.fail(
+                        ApplicationError.Infrastructure(
+                            InfrastructureError.Cancelled "DeadLetterQueue.Enqueue: Operation cancelled."
+                        )
+                    )
                 else
                     task {
                         let entry: DeadLetterQueue.DeadLetterEntry<Envelope> =
@@ -339,12 +378,19 @@ let createDeadLetterAdapter (maxEntries: int) : DeadLetterOps<Envelope> =
                             }
 
                         let! res = store.AddAsync entry
-                        return res |> Result.mapError(fun e -> PortFailure.Unavailable("DeadLetterQueue", e))
+                        return
+                            res
+                            |> Result.mapError(fun e ->
+                                ApplicationError.Infrastructure(InfrastructureError.ExternalService("DeadLetterQueue", e)))
                     }
         ListAll =
             fun ct ->
                 if ct.IsCancellationRequested then
-                    TaskResult.fail(PortFailure.Cancelled("DeadLetterQueue.ListAll", "Operation cancelled."))
+                    TaskResult.fail(
+                        ApplicationError.Infrastructure(
+                            InfrastructureError.Cancelled "DeadLetterQueue.ListAll: Operation cancelled."
+                        )
+                    )
                 else
                     task {
                         let! res = store.GetAllAsync()
@@ -365,7 +411,8 @@ let createDeadLetterAdapter (maxEntries: int) : DeadLetterOps<Envelope> =
                                         Metadata = e.Metadata
                                     })
                             )
-                            |> Result.mapError(fun e -> PortFailure.Unavailable("DeadLetterQueue", e))
+                            |> Result.mapError(fun e ->
+                                ApplicationError.Infrastructure(InfrastructureError.ExternalService("DeadLetterQueue", e)))
                     }
     }
 
@@ -429,11 +476,11 @@ let createIdempotencyAdapter (envStore: EnvelopeStoreOps) (logger: ILogger) : Id
                 |> TaskResult.mapError(mapIdemError "IdempotencyStore.TryGet")
     }
 
-let private resolveSafeDocumentPath (rootDirectory: string) (relativeKey: string) : Result<string, PortFailure> =
+let private resolveSafeDocumentPath (rootDirectory: string) (relativeKey: string) : Result<string, ApplicationError> =
     if String.IsNullOrWhiteSpace relativeKey then
-        Error(PortFailure.InvalidData("DocumentKey", "Storage key must be non-empty."))
+        Error(ApplicationError.Validation [ ("DocumentKey", "Storage key must be non-empty.") ])
     elif Path.IsPathRooted relativeKey then
-        Error(PortFailure.InvalidData("DocumentKey", $"Key '{relativeKey}' must be relative."))
+        Error(ApplicationError.Validation [ ("DocumentKey", $"Key '{relativeKey}' must be relative.") ])
     else
         let fullRoot = Path.GetFullPath rootDirectory
         let combined = Path.GetFullPath(Path.Combine(fullRoot, relativeKey))
@@ -446,7 +493,9 @@ let private resolveSafeDocumentPath (rootDirectory: string) (relativeKey: string
             || rel.StartsWith(".." + string Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
 
         if escapes then
-            Error(PortFailure.InvalidData("DocumentKey", $"Key '{relativeKey}' escapes configured storage root."))
+            Error(
+                ApplicationError.Validation [ ("DocumentKey", $"Key '{relativeKey}' escapes configured storage root.") ]
+            )
         else
             Ok combined
 
@@ -467,13 +516,29 @@ let createFileReadOnlyDocs (rootDirectory: string) : ReadOnlyDocStoreOps =
                                 return Ok(Some content)
                             with
                             | :? OperationCanceledException ->
-                                return Error(PortFailure.Cancelled("ReadOnlyDocs.ReadDocument", "Operation cancelled."))
-                            | ex -> return Error(PortFailure.Unavailable("ReadOnlyDocs.ReadDocument", ex.Message))
+                                return
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.Cancelled
+                                                "ReadOnlyDocs.ReadDocument: Operation cancelled."
+                                        )
+                                    )
+                            | ex ->
+                                return
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.ExternalService("ReadOnlyDocs.ReadDocument", ex.Message)
+                                        )
+                                    )
                 }
         Exists =
             fun key ct ->
                 if ct.IsCancellationRequested then
-                    TaskResult.fail(PortFailure.Cancelled("ReadOnlyDocs.Exists", "Operation cancelled."))
+                    TaskResult.fail(
+                        ApplicationError.Infrastructure(
+                            InfrastructureError.Cancelled "ReadOnlyDocs.Exists: Operation cancelled."
+                        )
+                    )
                 else
                     match resolveSafeDocumentPath rootDirectory key with
                     | Error err -> TaskResult.fail err
@@ -498,8 +563,19 @@ let createFilePolicyStorage (rootDirectory: string) : PolicyStorageOps =
                             with
                             | :? OperationCanceledException ->
                                 return
-                                    Error(PortFailure.Cancelled("PolicyStorage.ReadDocument", "Operation cancelled."))
-                            | ex -> return Error(PortFailure.Unavailable("PolicyStorage.ReadDocument", ex.Message))
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.Cancelled
+                                                "PolicyStorage.ReadDocument: Operation cancelled."
+                                        )
+                                    )
+                            | ex ->
+                                return
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.ExternalService("PolicyStorage.ReadDocument", ex.Message)
+                                        )
+                                    )
                 }
         WriteDocument =
             fun key content ct ->
@@ -543,7 +619,13 @@ let createFilePolicyStorage (rootDirectory: string) : PolicyStorageOps =
                                 with _ ->
                                     ()
 
-                            return Error(PortFailure.Cancelled("PolicyStorage.WriteDocument", "Operation cancelled."))
+                            return
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Cancelled
+                                            "PolicyStorage.WriteDocument: Operation cancelled."
+                                    )
+                                )
                         | ex ->
                             if File.Exists tmpPath then
                                 try
@@ -551,6 +633,11 @@ let createFilePolicyStorage (rootDirectory: string) : PolicyStorageOps =
                                 with _ ->
                                     ()
 
-                            return Error(PortFailure.Unavailable("PolicyStorage.WriteDocument", ex.Message))
+                            return
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.ExternalService("PolicyStorage.WriteDocument", ex.Message)
+                                    )
+                                )
                 }
     }

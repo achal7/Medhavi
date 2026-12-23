@@ -2,13 +2,14 @@ module Medhavi.MasterData.Lookups
 
 open System.Threading.Tasks
 open Medhavi.Foundation.Contracts
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 
-/// Queries an explicit SourceReliability map; returns PortFailure.NotFound for unregistered sources (BR-M-007).
-let trySourceReliability (registry: Map<string, decimal>) (source: string) : Result<decimal, PortFailure> =
+/// Queries an explicit SourceReliability map; returns DomainEntityNotFound for unregistered sources (BR-M-007).
+let trySourceReliability (registry: Map<string, decimal>) (source: string) : Result<decimal, ApplicationError> =
     match Map.tryFind source registry with
     | Some score -> Ok score
-    | None -> Error(PortFailure.NotFound("DataSource", source))
+    | None -> Error(ApplicationError.Domain(DomainError.notFound("DataSource", source)))
 
 /// Commercial weights require explicit governed ERP/CRM analytics records (no .Contains heuristics).
 let getRevenueContribution (_entityType: string) (_entityId: string) : Task<decimal option> = Task.FromResult None

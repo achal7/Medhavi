@@ -101,9 +101,9 @@ module Capabilities =
                                     PatternConfidence = cand.PatternConfidence.AsString
                                     PatternConfidenceScore = cand.PatternConfidenceScore
                                     ImprovementOpportunities =
-                                        cand.ImprovementOpportunities |> List.map Projections.mapOpportunityToDto
+                                        cand.ImprovementOpportunities |> List.map Projection.mapOpportunityToDto
                                     SupportingEvidence =
-                                        cand.SupportingEvidence |> List.map Projections.mapEvidenceRefToDto
+                                        cand.SupportingEvidence |> List.map Projection.mapEvidenceRefToDto
                                     SourceEvidenceVersionSet = []
                                     PolicyVersion = policy.PolicyId
                                 }

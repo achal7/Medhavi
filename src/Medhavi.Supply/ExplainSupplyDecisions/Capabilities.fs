@@ -1,34 +1,37 @@
-/// CA-S-012 Explain Supply Decisions Public Capability API
-module Medhavi.Supply.ExplainSupplyDecisions.Capabilities
+namespace Medhavi.Supply.ExplainSupplyDecisions
 
 open System.Threading.Tasks
-open Medhavi.Contracts
+open Medhavi.Common
+open Medhavi.Foundation.Failure
 open Medhavi.Contracts.Supply
+open Medhavi.Supply
 
 type ExplainSupplyDecisionsApis = { Explanation: SupplyExplanationApi }
 
-let create
-    (aggregateApi: SupplyExplanation.Capabilities.AggregateApi)
-    (ports: ExplainSupplyPorts)
-    : ExplainSupplyDecisionsApis =
+type InternalExplanationApi =
+    { RecordExplanation: RecordSupplyExplanationReq -> Task<Result<SupplyExplanationDto, ApplicationError>> }
 
-    let recordExplanation (req: RecordSupplyExplanationReq) : Task<Result<SupplyExplanationDto, ApiError>> =
-        task {
-            // Retrieve historical decision traces via decoupled port
-            let! traces = ports.GetDecisionTraces req.ExplainedArtifactType req.ExplainedArtifactId
+/// CA-S-012 Explain Supply Decisions Public Capability API
+type Capabilities = { Explanation: InternalExplanationApi }
 
-            let! outcome = aggregateApi.Record traces req
+module Capabilities =
+    let create
+        (aggregateApi: SupplyExplanation.Capabilities)
+        (ports: ExplainSupplyPorts)
+        : Capabilities =
 
-            match outcome with
-            | Ok exp ->
-                let dto = SupplyExplanation.Projections.toDto exp
-                return Ok dto
-            | Error appErr -> return Error(ApiError.validation $"{appErr}")
-        }
+        let recordExplanation (req: RecordSupplyExplanationReq) : Task<Result<SupplyExplanationDto, ApplicationError>> =
+            taskResult {
+                // Retrieve historical decision traces via decoupled port
+                let! traces =
+                    ports.GetDecisionTraces req.ExplainedArtifactType req.ExplainedArtifactId
 
-    let explanationApi: SupplyExplanationApi =
-        {
-            RecordExplanation = recordExplanation
-        }
+                let! exp = aggregateApi.Record traces req
+                return SupplyExplanation.Projection.toDto exp
+            }
 
-    { Explanation = explanationApi }
+        { Explanation = { RecordExplanation = recordExplanation } }
+
+    let toPublicApi (internalApis: Capabilities) : ExplainSupplyDecisionsApis =
+        { Explanation =
+            { RecordExplanation = internalApis.Explanation.RecordExplanation >> TaskResult.mapError AclHelpers.mapAppErrorToApiError } }

@@ -1,10 +1,10 @@
-/// CA-C-019 Enterprise Picture Management Capabilities
-module Medhavi.Core.EnterprisePictureManagement.Capabilities
+namespace Medhavi.Core.EnterprisePictureManagement
 
 open Medhavi.SemanticModel
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution
+open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi
 open Model
@@ -12,39 +12,45 @@ open Medhavi.Core
 
 type EnterprisePictureDto = Contracts.Core.EnterprisePicture
 
-/// Creates the public API for Enterprise Picture Management
-let create
-    (repo: Repository<EnterprisePicture, PlanningScopeId, EnterprisePictureEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (policy: EnterprisePicturePolicy)
-    (deps: AggregateStages.EnvelopeStoreDependencies<EnterprisePictureEvent>)
-    : Contracts.Core.EnterprisePictureApi =
+/// CA-C-019 Enterprise Picture Management Capabilities
+type Capabilities =
+    {
+        Compose:
+            Contracts.Core.ComposePictureVersionReq
+                -> System.Threading.Tasks.Task<Result<EnterprisePictureDto, ApplicationError>>
+        Publish:
+            Contracts.Core.PublishPictureVersionReq
+                -> System.Threading.Tasks.Task<Result<EnterprisePictureDto, ApplicationError>>
+    }
 
-    let decider = Behaviors.decide policy
+module Capabilities =
+    let create
+        (repo: Repository<EnterprisePicture, PlanningScopeId, EnterprisePictureEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (policy: EnterprisePicturePolicy)
+        (deps: AggregateStages.EnvelopeStoreDependencies<EnterprisePictureEvent>)
+        : Capabilities =
 
-    let getId (cmd: EnterprisePictureCmd) = cmd.PlanningScopeId
+        let decider = Behaviors.decide policy
 
-    let pipeline = CommandPipeline.create repo getId decider deps
+        let getId (cmd: EnterprisePictureCmd) = cmd.PlanningScopeId
 
-    { Compose =
-        let cmd = ACL.toComposeCmd >> Validation.map EnterprisePictureCmd.Compose
+        let pipeline = CommandPipeline.create repo getId decider deps
 
-        fun req ->
-            CommandCapabilities.runCapability
-                cmd
-                pipeline
-                publishKnowledge
-                Projection.mapToDto
-                mapAppErrorToApiError
-                req
-      Publish =
-        let cmd = ACL.toPublishCmd >> Validation.map EnterprisePictureCmd.Publish
+        {
+            Compose =
+                let cmd = ACL.toComposeCmd >> Validation.map EnterprisePictureCmd.Compose
 
-        fun req ->
-            CommandCapabilities.runCapability
-                cmd
-                pipeline
-                publishKnowledge
-                Projection.mapToDto
-                mapAppErrorToApiError
-                req }
+                fun req -> CommandCapabilities.runCapability cmd pipeline publishKnowledge Projection.mapToDto id req
+            Publish =
+                let cmd = ACL.toPublishCmd >> Validation.map EnterprisePictureCmd.Publish
+
+                fun req -> CommandCapabilities.runCapability cmd pipeline publishKnowledge Projection.mapToDto id req
+        }
+
+    /// Adapts the internal API to the external ApiError boundary contract.
+    let toPublicApi (internalApi: Capabilities) : Contracts.Core.EnterprisePictureApi =
+        {
+            Compose = internalApi.Compose >> TaskResult.mapError mapAppErrorToApiError
+            Publish = internalApi.Publish >> TaskResult.mapError mapAppErrorToApiError
+        }

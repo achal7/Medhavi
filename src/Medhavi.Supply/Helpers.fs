@@ -81,9 +81,19 @@ let ruleViolation (rule: ArsArtifact) : DomainError =
 let ruleViolationWithDetail (rule: ArsArtifact) (detail: string) : DomainError =
     DomainError.rule($"{rule.Explanation} ({detail})", rule = rule.Id)
 
+let rec iterTaskResult (f: 'T -> TaskResult<unit, 'E>) (items: 'T list) : TaskResult<unit, 'E> =
+    task {
+        match items with
+        | [] -> return Ok()
+        | item :: rest ->
+            match! f item with
+            | Ok() -> return! iterTaskResult f rest
+            | Error err -> return Error err
+    }
+
 /// Dispatches a strongly typed Business Notification as a canonical Envelope to the store
 let dispatchNotification
-    (dispatch: Envelope -> Task<unit>)
+    (dispatch: Envelope -> TaskResult<unit, ApplicationError>)
     (notificationId: string)
     (capabilityId: string)
     (aggregateType: string)
@@ -93,14 +103,10 @@ let dispatchNotification
     taskResult {
         let! json =
             Medhavi.Foundation.Codec.json.Encode payload
-            |> Result.mapError(fun err -> Infrastructure(Serialization(sprintf "Notification encoding failed: %A" err)))
+            |> Result.mapError(fun err ->
+                ApplicationError.Infrastructure(InfrastructureError.Serialization $"{notificationId}: %A{err}"))
             |> TaskResult.ofResult
 
         let env = Envelope.Create(notificationId, "S", aggregateType, aggregateId, 1L, capabilityId, json)
-
-        do!
-            dispatch env
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError(fun ex ->
-                Infrastructure(EventStore(sprintf "Notification dispatch failed: %A" ex)))
+        return! dispatch env
     }

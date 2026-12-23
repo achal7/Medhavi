@@ -1,13 +1,11 @@
-/// CA-S-009 — Sense Supply Changes Capability API
-/// Traces to: CR-S-021, FS-S-085, BN-S-080
-module Medhavi.Supply.SenseSupplyChanges.Capabilities
+namespace Medhavi.Supply.SenseSupplyChanges
 
 open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Contracts
 open Medhavi.Contracts.Supply
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.AclHelpers
-open SupplyChangeAssessment.Capabilities
 
 type SenseSupplyChangesApis =
     {
@@ -15,22 +13,23 @@ type SenseSupplyChangesApis =
         Archive: ArchiveSupplyChangeReq -> Task<Result<SupplyChangeAssessmentDto, ApiError>>
     }
 
-/// Pure factory for CA-S-009 Sense Supply Changes Capability API
-let create
-    (aggApi: SupplyChangeAssessmentAggregateApi)
-    : SenseSupplyChangesApis =
-
-    let handleAssess (req: AssessSupplyChangeReq) : Task<Result<SupplyChangeAssessmentDto, ApiError>> =
-        aggApi.Assess req
-        |> TaskResult.map SupplyChangeAssessment.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    let handleArchive (req: ArchiveSupplyChangeReq) : Task<Result<SupplyChangeAssessmentDto, ApiError>> =
-        aggApi.Archive req
-        |> TaskResult.map SupplyChangeAssessment.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
+/// CA-S-009 — Sense Supply Changes Capability API
+/// Traces to: CR-S-021, FS-S-085, BN-S-080
+type Capabilities =
     {
-        Assess = handleAssess
-        Archive = handleArchive
+        Assess: AssessSupplyChangeReq -> Task<Result<SupplyChangeAssessmentDto, ApplicationError>>
+        Archive: ArchiveSupplyChangeReq -> Task<Result<SupplyChangeAssessmentDto, ApplicationError>>
     }
+
+module Capabilities =
+    let create (aggApi: SupplyChangeAssessment.Capabilities) : Capabilities =
+        {
+            Assess = fun req -> aggApi.Assess req |> TaskResult.map SupplyChangeAssessment.Projection.mapToDto
+            Archive = fun req -> aggApi.Archive req |> TaskResult.map SupplyChangeAssessment.Projection.mapToDto
+        }
+
+    let toPublicApi (internalApis: Capabilities) : SenseSupplyChangesApis =
+        {
+            Assess = internalApis.Assess >> TaskResult.mapError mapAppErrorToApiError
+            Archive = internalApis.Archive >> TaskResult.mapError mapAppErrorToApiError
+        }

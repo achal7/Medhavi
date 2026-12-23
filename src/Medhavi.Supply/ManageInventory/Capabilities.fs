@@ -1,36 +1,44 @@
-/// CA-S-003 Manage Inventory — Capability Parent API
-/// Traces to: CR-S-008, CR-S-009, CR-S-010, FS-S-020, FS-S-021, FS-S-022, BW-S-020, BW-S-021, BW-S-022
-module Medhavi.Supply.ManageInventory.Capabilities
+namespace Medhavi.Supply.ManageInventory
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Supply
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.AclHelpers
+open Medhavi.Supply.ManageInventory
 
-let create
-    (positionAggApi: InventoryPosition.Capabilities.InventoryPositionAggregateApi)
-    (policyAggApi: InventoryPolicy.Capabilities.InventoryPolicyAggregateApi)
-    (healthAggApi: InventoryHealth.Capabilities.InventoryHealthAggregateApi)
-    : ManageInventoryApis =
+type InternalPositionApi =
+    { Update: UpdateInventoryPositionReq -> Task<Result<InventoryPositionAssessmentDto, ApplicationError>> }
 
-    let updatePosition (req: UpdateInventoryPositionReq) : Task<Result<InventoryPositionAssessmentDto, ApiError>> =
-        positionAggApi.Update req
-        |> TaskResult.map InventoryPosition.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+type InternalPolicyApi =
+    { Update: UpdateInventoryPolicyReq -> Task<Result<InventoryPolicyAssignmentDto, ApplicationError>> }
 
-    let updatePolicy (req: UpdateInventoryPolicyReq) : Task<Result<InventoryPolicyAssignmentDto, ApiError>> =
-        policyAggApi.Update req
-        |> TaskResult.map InventoryPolicy.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+type InternalHealthApi =
+    { Publish: PublishInventoryHealthReq -> Task<Result<InventoryHealthAssessmentDto, ApplicationError>> }
 
-    let publishHealth (req: PublishInventoryHealthReq) : Task<Result<InventoryHealthAssessmentDto, ApiError>> =
-        healthAggApi.Publish req
-        |> TaskResult.map InventoryHealth.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+/// CA-S-003 Manage Inventory — Capability Parent API
+/// Traces to: CR-S-008, CR-S-009, CR-S-010, FS-S-020, FS-S-021, FS-S-022, BW-S-020, BW-S-021, BW-S-022
+type Capabilities =
+    { Position: InternalPositionApi
+      Policy: InternalPolicyApi
+      Health: InternalHealthApi }
 
-    {
-        Position = { Update = updatePosition }
-        Policy = { Update = updatePolicy }
-        Health = { Publish = publishHealth }
-    }
+module Capabilities =
+    let create
+        (positionAggApi: InventoryPosition.Capabilities)
+        (policyAggApi: InventoryPolicy.Capabilities)
+        (healthAggApi: InventoryHealth.Capabilities)
+        : Capabilities =
+        {
+            Position = { Update = fun req -> positionAggApi.Update req |> TaskResult.map InventoryPosition.Projection.mapToDto }
+            Policy = { Update = fun req -> policyAggApi.Update req |> TaskResult.map InventoryPolicy.Projection.mapToDto }
+            Health = { Publish = fun req -> healthAggApi.Publish req |> TaskResult.map InventoryHealth.Projection.mapToDto }
+        }
+
+    let toPublicApi (internalApis: Capabilities) : ManageInventoryApis =
+        {
+            Position = { Update = internalApis.Position.Update >> TaskResult.mapError mapAppErrorToApiError }
+            Policy = { Update = internalApis.Policy.Update >> TaskResult.mapError mapAppErrorToApiError }
+            Health = { Publish = internalApis.Health.Publish >> TaskResult.mapError mapAppErrorToApiError }
+        }
+

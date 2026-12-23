@@ -13,8 +13,6 @@ open Model
 open Rules
 open Decisions
 
-type SupplierEvaluationFactsProvider = SupplierId -> ItemId -> ResponseEvaluationFacts
-
 type CommitmentOutcome =
     | RequestRecorded of commitmentId: SupplierCommitmentId * sequence: int
     | ResponseRecorded of commitmentId: SupplierCommitmentId * state: SupplierCommitmentState * outcome: SupplierResponseAcceptanceOutcome
@@ -86,7 +84,7 @@ let recordRequest
 
 /// AB-S-040: Record supplier response and evaluate acceptance via DE-S-041
 let recordResponse
-    (factsProvider: SupplierEvaluationFactsProvider)
+    (facts: ResponseEvaluationFacts)
     : Decide<SupplierCommitment, RecordSupplierResponseCmd, SupplierCommitmentEvent> =
     fun (cmd: RecordSupplierResponseCmd) (stateOpt: SupplierCommitment option) ->
         result {
@@ -98,8 +96,6 @@ let recordResponse
 
                 let nextSeq = current.CollaborationEvents.Length + 1
                 do! validateNextSequenceNumber current.CollaborationEvents nextSeq
-
-                let facts = factsProvider cmd.SupplierId cmd.ItemId
 
                 let evaluation =
                     acceptResponse

@@ -2,7 +2,6 @@ module Medhavi.Foundation.Execution.AggregateStages
 
 open System
 open System.Threading
-open System.Threading.Tasks
 open Microsoft.FSharp.Reflection
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Observation
@@ -23,14 +22,14 @@ type EnvelopeStoreDependencies<'Event> =
         SerializeEvent: 'Event -> Result<string, string>
 
         /// Dispatch envelope to the store (write-side)
-        DispatchEnvelope: Envelope -> Task<unit>
+        DispatchEnvelope: Envelope -> TaskResult<unit, ApplicationError>
 
         /// Codec for serializing/deserializing DecisionTrace
         TraceCodec: Codec<DecisionTrace>
 
         /// Subscribe to envelopes (read-side)
         /// Returns IDisposable for cleanup
-        Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
+        Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
     }
 
 let private withCorrelation (ctx: ExecutionContext) (k: ArchitecturalKnowledge) =
@@ -151,27 +150,25 @@ let rec private formatAggregateId (idObj: obj) : string =
         if FSharpType.IsUnion(t, allowAccessToPrivateRepresentation = true) then
             let cases = FSharpType.GetUnionCases(t, allowAccessToPrivateRepresentation = true)
 
-            if cases.Length = 1 && cases.[0].GetFields().Length = 1 then
+            if cases.Length = 1 && cases[0].GetFields().Length = 1 then
                 let _, fields = FSharpValue.GetUnionFields(idObj, t, allowAccessToPrivateRepresentation = true)
-                formatAggregateId fields.[0]
+                formatAggregateId fields[0]
             else
                 idObj.ToString()
         else
             idObj.ToString()
 
 let rec private dispatchAllEnvelopes
-    (dispatch: Envelope -> Task<unit>)
+    (dispatch: Envelope -> TaskResult<unit, ApplicationError>)
     (remaining: ('Event * Envelope) list)
-    : Task<string option> =
+    : TaskResult<unit, ApplicationError> =
     task {
         match remaining with
-        | [] -> return None
+        | [] -> return Ok()
         | (_evt, envelope) :: rest ->
-            try
-                do! dispatch envelope
-                return! dispatchAllEnvelopes dispatch rest
-            with ex ->
-                return Some $"Event '{envelope.EventType}' ({envelope.EventId}) dispatch failed: {ex.Message}"
+            match! dispatch envelope with
+            | Ok() -> return! dispatchAllEnvelopes dispatch rest
+            | Error pf -> return Error pf
     }
 
 // TODO: Open
@@ -292,21 +289,21 @@ let persist
                             return Complete(ExecutionOutcome.Failed appErr, [ knowledge ])
 
                         | Ok _ ->
-                            let! dispatchFailure = dispatchAllEnvelopes deps.DispatchEnvelope enrichedEvents
+                            let! dispatchResult = dispatchAllEnvelopes deps.DispatchEnvelope enrichedEvents
 
-                            match dispatchFailure with
-                            | Some errMsg ->
+                            match dispatchResult with
+                            | Error pf ->
                                 let knowledge =
                                     makeKnowledge(
                                         ArchitecturalKnowledge.ofError
                                             "EventDispatchFailed"
-                                            [ "AggregateId", box id; "Error", box errMsg ]
+                                            [ "AggregateId", box id; "Error", box pf.Message ]
                                     )
 
                                 return
-                                    Complete(ExecutionOutcome.Failed(Infrastructure(EventStore errMsg)), [ knowledge ])
+                                    Complete(ExecutionOutcome.Failed pf, [ knowledge ])
 
-                            | None ->
+                            | Ok() ->
                                 let knowledge =
                                     makeKnowledge(
                                         ArchitecturalKnowledge.ofBusinessEvent

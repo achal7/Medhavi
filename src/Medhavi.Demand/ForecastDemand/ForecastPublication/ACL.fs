@@ -1,7 +1,6 @@
 /// Forecast Demand Anti-Corruption Layer (ACL)
 module Medhavi.Demand.ForecastDemand.ForecastPublication.ACL
 
-open System
 open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Common.Validation
@@ -89,7 +88,7 @@ let private groupHistoricalData
 /// Translates SelectChampionModelReq into SelectChampionModelCmd with optional holdout history.
 let toSelectChampionCmd
     (ports: DemandPorts)
-    (demandQueries: DemandManagement.Projections.DemandQueries)
+    (demandQueries: DemandManagement.DemandQueries)
     (pub: ForecastPublication)
     (req: SelectChampionModelReq)
     : TaskResult<SelectChampionModelCmd, ApplicationError> =
@@ -143,7 +142,7 @@ let toSelectChampionCmd
 /// Translates ProduceForecastProjectionReq into ProduceForecastProjectionCmd with historical data & intervention fetching.
 let toProduceProjectionCmd
     (ports: DemandPorts)
-    (demandQueries: DemandManagement.Projections.DemandQueries)
+    (demandQueries: DemandManagement.DemandQueries)
     (pub: ForecastPublication)
     (_req: ProduceForecastProjectionReq)
     : Task<Result<ProduceForecastProjectionCmd, ApplicationError>> =

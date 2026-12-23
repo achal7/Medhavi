@@ -1,6 +1,3 @@
-/// Flat, domain-free public module API records exposed by each BC's Module.bootstrap.
-/// Medhavi.Nexus depends ONLY on these Contracts records (plus Foundation.Contracts PlatformDeps/HostedModule)
-/// and never touches internal BC Models, Policies, Ports, or Contexts.
 namespace Medhavi.Contracts
 
 open Medhavi.Contracts.Core

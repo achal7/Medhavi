@@ -9,18 +9,27 @@ open Medhavi.Contracts.Traceability
 open Medhavi.Infrastructure.Observation
 
 /// Explicit severity parser — rejects unknown values rather than silently dropping the filter.
-let parseSeverity (raw: string) : Result<TelemetrySeverity, string> =
+let parseSeverity (raw: string) : Result<TelemetrySeverityFilter, string> =
     match raw.Trim().ToLowerInvariant() with
-    | "trace" -> Ok TelemetrySeverity.Trace
-    | "debug" -> Ok TelemetrySeverity.Debug
+    | "trace" -> Ok TelemetrySeverityFilter.Trace
+    | "debug" -> Ok TelemetrySeverityFilter.Debug
     | "information"
-    | "info" -> Ok TelemetrySeverity.Information
+    | "info" -> Ok TelemetrySeverityFilter.Information
     | "warning"
-    | "warn" -> Ok TelemetrySeverity.Warning
+    | "warn" -> Ok TelemetrySeverityFilter.Warning
     | "errors"
-    | "error" -> Ok TelemetrySeverity.Errors
-    | "critical" -> Ok TelemetrySeverity.Critical
+    | "error" -> Ok TelemetrySeverityFilter.Errors
+    | "critical" -> Ok TelemetrySeverityFilter.Critical
     | other -> Error $"Unknown telemetry severity '{other}'. Allowed: trace, debug, information, warning, error, critical."
+
+let private toTelemetrySeverity (severity: TelemetrySeverityFilter) : TelemetrySeverity =
+    match severity with
+    | TelemetrySeverityFilter.Trace -> TelemetrySeverity.Trace
+    | TelemetrySeverityFilter.Debug -> TelemetrySeverity.Debug
+    | TelemetrySeverityFilter.Information -> TelemetrySeverity.Information
+    | TelemetrySeverityFilter.Warning -> TelemetrySeverity.Warning
+    | TelemetrySeverityFilter.Errors -> TelemetrySeverity.Errors
+    | TelemetrySeverityFilter.Critical -> TelemetrySeverity.Critical
 
 /// Anti-Corruption Layer (ACL) adapting internal infrastructure observation types
 /// to external public client and API wire contracts without fabricating missing metrics.
@@ -220,20 +229,12 @@ let toTraceabilityQueryService (ops: ObservationQueryOps) : TraceabilityQuerySer
     { QueryTelemetry =
         fun q ->
             task {
-                let minSevOpt =
-                    match q.MinimumSeverity with
-                    | None -> None
-                    | Some raw ->
-                        match parseSeverity raw with
-                        | Ok sev -> Some sev
-                        | Error msg -> raise(ArgumentException(msg, "MinimumSeverity"))
-
                 let internalQuery =
                     { SearchTerm = q.SearchTerm
                       CorrelationId = q.CorrelationId
                       AggregateId = q.AggregateId
                       BoundedContext = q.BoundedContext
-                      MinimumSeverity = minSevOpt
+                      MinimumSeverity = q.MinimumSeverity |> Option.map toTelemetrySeverity
                       StartTime = q.StartTime
                       EndTime = q.EndTime
                       Limit = q.Limit

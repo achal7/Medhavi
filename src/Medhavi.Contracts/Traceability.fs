@@ -176,6 +176,14 @@ type HighFidelityTraceDossierDto =
         AlertsAndWarnings: TraceAlertDto list
     }
 
+type TelemetrySeverityFilter =
+    | Trace
+    | Debug
+    | Information
+    | Warning
+    | Errors
+    | Critical
+
 [<CLIMutable>]
 type TelemetryFilterQuery =
     {
@@ -183,7 +191,7 @@ type TelemetryFilterQuery =
         CorrelationId: string option
         AggregateId: string option
         BoundedContext: string option
-        MinimumSeverity: string option
+        MinimumSeverity: TelemetrySeverityFilter option
         StartTime: DateTimeOffset option
         EndTime: DateTimeOffset option
         Limit: int

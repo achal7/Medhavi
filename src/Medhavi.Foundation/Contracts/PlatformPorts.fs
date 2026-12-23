@@ -8,51 +8,6 @@ open Medhavi.Foundation.ExecutionContext
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 
-/// Never collapse failures into silent fallback values (true, 0.0m, [], None).
-type PortFailure =
-    | NotFound of entityType: string * entityId: string
-    | Unavailable of dependency: string * message: string
-    | Conflict of resource: string * message: string
-    | InvalidData of field: string * message: string
-    | Timeout of operation: string * message: string
-    | Cancelled of operation: string * message: string
-    | SerializationFailure of target: string * message: string
-
-    member this.Message =
-        match this with
-        | NotFound(et, eid) -> $"{et} '{eid}' was not found."
-        | Unavailable(dep, msg) -> $"Dependency '{dep}' unavailable: {msg}"
-        | Conflict(res, msg) -> $"Conflict on '{res}': {msg}"
-        | InvalidData(fld, msg) -> $"Invalid data for '{fld}': {msg}"
-        | Timeout(op, msg) -> $"Timeout during '{op}': {msg}"
-        | Cancelled(op, msg) -> $"Operation '{op}' was cancelled: {msg}"
-        | SerializationFailure(tgt, msg) -> $"Serialization failure for '{tgt}': {msg}"
-
-[<RequireQualifiedAccess>]
-module PortFailure =
-    /// Only transient unavailability and timeouts are eligible for automatic retry.
-    let isRetryable (failure: PortFailure) : bool =
-        match failure with
-        | Unavailable _
-        | Timeout _ -> true
-        | NotFound _
-        | Conflict _
-        | InvalidData _
-        | Cancelled _
-        | SerializationFailure _ -> false
-
-    /// Canonical conversion from PortFailure to ApplicationError (zero loss of NotFound/Conflict/Timeout/Cancelled).
-    let toApplicationError (failure: PortFailure) : ApplicationError =
-        match failure with
-        | NotFound(et, eid) -> ApplicationError.Domain(DomainError.notFound(et, eid))
-        | Conflict(_, msg) -> ApplicationError.Domain(DomainError.conflict msg)
-        | InvalidData(fld, msg) -> ApplicationError.Validation [ (fld, msg) ]
-        | Timeout(_, msg) -> ApplicationError.Infrastructure(InfrastructureError.Timeout msg)
-        | Cancelled(_, msg) -> ApplicationError.Infrastructure(InfrastructureError.Cancelled msg)
-        | SerializationFailure(tgt, msg) ->
-            ApplicationError.Infrastructure(InfrastructureError.Serialization $"{tgt}: {msg}")
-        | Unavailable(dep, msg) -> ApplicationError.Infrastructure(InfrastructureError.ExternalService(dep, msg))
-
 /// Single canonical stream position shared by Foundation, Infrastructure, and hosted BCs (CN-003).
 type Position =
     {
@@ -99,7 +54,7 @@ type ExpectedRevision =
     | StreamRevision of int64
 
 type PublishEventsPort =
-    string -> Envelope list -> ExpectedRevision -> CancellationToken -> TaskResult<AppendResult, PortFailure>
+    string -> Envelope list -> ExpectedRevision -> CancellationToken -> TaskResult<AppendResult, ApplicationError>
 
 type PublishAtomicOutboxPort =
     string
@@ -108,20 +63,20 @@ type PublishAtomicOutboxPort =
         -> Envelope list
         -> ExpectedRevision
         -> CancellationToken
-        -> TaskResult<AppendResult, PortFailure>
+        -> TaskResult<AppendResult, ApplicationError>
 
 type ReadStreamPort =
-    string -> Position option -> int option -> CancellationToken -> TaskResult<EnvelopedEvent list, PortFailure>
+    string -> Position option -> int option -> CancellationToken -> TaskResult<EnvelopedEvent list, ApplicationError>
 
-type ReadAllPort = Position option -> int option -> CancellationToken -> TaskResult<EnvelopedEvent list, PortFailure>
+type ReadAllPort = Position option -> int option -> CancellationToken -> TaskResult<EnvelopedEvent list, ApplicationError>
 
 type SubscribeEventsPort =
     string // Explicit consumer name for accurate DLQ & checkpoint provenance (CN-005 / CN-006)
         -> SubscriptionMode
         -> Position option
-        -> (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, PortFailure>)
+        -> (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>)
         -> CancellationToken
-        -> TaskResult<SubscriptionHandle, PortFailure>
+        -> TaskResult<SubscriptionHandle, ApplicationError>
 
 /// Pure event-transport port implemented by Medhavi.Infrastructure (in-process or broker-backed).
 type EventTransportOps =
@@ -142,8 +97,8 @@ type CheckpointRecord =
         UpdatedUtc: DateTimeOffset
     }
 
-type LoadCheckpointPort = string -> CancellationToken -> TaskResult<CheckpointRecord option, PortFailure>
-type SaveCheckpointPort = CheckpointRecord -> CancellationToken -> TaskResult<unit, PortFailure>
+type LoadCheckpointPort = string -> CancellationToken -> TaskResult<CheckpointRecord option, ApplicationError>
+type SaveCheckpointPort = CheckpointRecord -> CancellationToken -> TaskResult<unit, ApplicationError>
 
 /// Pure checkpoint persistence port.
 type CheckpointStoreOps =
@@ -166,8 +121,8 @@ type DeadLetterRecord<'T> =
         Metadata: Map<string, string>
     }
 
-type EnqueueDeadLetterPort<'T> = DeadLetterRecord<'T> -> CancellationToken -> TaskResult<unit, PortFailure>
-type ListDeadLettersPort<'T> = CancellationToken -> TaskResult<DeadLetterRecord<'T> list, PortFailure>
+type EnqueueDeadLetterPort<'T> = DeadLetterRecord<'T> -> CancellationToken -> TaskResult<unit, ApplicationError>
+type ListDeadLettersPort<'T> = CancellationToken -> TaskResult<DeadLetterRecord<'T> list, ApplicationError>
 
 /// Pure dead-letter persistence port.
 type DeadLetterOps<'T> =
@@ -176,9 +131,9 @@ type DeadLetterOps<'T> =
         ListAll: ListDeadLettersPort<'T>
     }
 
-type ReadPolicyDocumentPort = string -> CancellationToken -> TaskResult<string option, PortFailure>
-type WritePolicyDocumentPort = string -> string -> CancellationToken -> TaskResult<unit, PortFailure>
-type DocumentExistsPort = string -> CancellationToken -> TaskResult<bool, PortFailure>
+type ReadPolicyDocumentPort = string -> CancellationToken -> TaskResult<string option, ApplicationError>
+type WritePolicyDocumentPort = string -> string -> CancellationToken -> TaskResult<unit, ApplicationError>
+type DocumentExistsPort = string -> CancellationToken -> TaskResult<bool, ApplicationError>
 
 /// Opaque read-only document access port (e.g., MasterData reference data) separate from writable policy storage.
 type ReadOnlyDocStoreOps =
@@ -224,7 +179,7 @@ type IdempotencyStoreOps =
                 -> string
                 -> DateTimeOffset option
                 -> CancellationToken
-                -> TaskResult<IdempotencyReservation, PortFailure>
+                -> TaskResult<IdempotencyReservation, ApplicationError>
         Complete:
             string
                 -> string
@@ -233,8 +188,8 @@ type IdempotencyStoreOps =
                 -> string option
                 -> Position option
                 -> CancellationToken
-                -> TaskResult<unit, PortFailure>
-        TryGet: string -> string -> CancellationToken -> TaskResult<IdempotencyRecord option, PortFailure>
+                -> TaskResult<unit, ApplicationError>
+        TryGet: string -> string -> CancellationToken -> TaskResult<IdempotencyRecord option, ApplicationError>
     }
 
 /// Structured startup error returned by a bounded context's opaque bootstrap function.
@@ -242,7 +197,7 @@ type StartupError =
     | InvalidConfiguration of moduleName: string * details: string
     | InvalidPolicy of moduleName: string * details: string
     | InvalidReferenceData of moduleName: string * details: string list
-    | InfrastructureFailure of moduleName: string * failure: PortFailure
+    | InfrastructureFailure of moduleName: string * failure: ApplicationError
 
     member this.Message =
         match this with

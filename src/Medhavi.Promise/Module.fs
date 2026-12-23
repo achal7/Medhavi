@@ -1,7 +1,6 @@
 /// Opaque Bounded-Context Hosting Boundary for Medhavi.Promise and exposes flat Medhavi.Contracts.PromiseModuleApi via HostedModule.
 module Medhavi.Promise.Module
 
-open System
 open System.Threading
 open System.Threading.Tasks
 open Medhavi.Common
@@ -46,13 +45,13 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
 
             loop None)
 
-    let applyEnv (env: EnvelopedEvent) : Result<unit, PortFailure> =
+    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
         if env.Envelope.EventType = MasterDataNotificationContracts.catalogPublished.NotificationId then
             match codec.Decode env.Envelope.DataJson with
             | Ok snap ->
                 agent.Post(PrMdSet snap)
                 Ok()
-            | Error err -> Error(PortFailure.SerializationFailure("BN-M-001", string err))
+            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
         else
             Ok()
 
@@ -79,7 +78,7 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
 
 let private adaptQuery<'Entity, 'DomainId, 'Err>
     (parseId: string -> Result<'DomainId, 'Err>)
-    (q: Medhavi.Foundation.Contracts.QueryService<'Entity, 'DomainId>)
+    (q: QueryService<'Entity, 'DomainId>)
     : Medhavi.Contracts.QueryService<'Entity, string> =
     {
         GetAll = q.GetAll
@@ -113,8 +112,8 @@ let bootstrap
         let traceCodec = Medhavi.Foundation.Codec.json<DecisionTrace>
         let getMasterData = createLocalMasterDataReader runtime platform
 
-        let mapAppStartup (cap: string) (err: ApplicationError) =
-            StartupError.InfrastructureFailure("Promise", PortFailure.Unavailable(cap, err.Message))
+        let mapAppStartup (_cap: string) (err: ApplicationError) =
+            StartupError.InfrastructureFailure("Promise", err)
 
         // Cross-BC ports backed by autonomous local BN-M-001 replicated read model (O2 ratified).
         let ports: PromisePorts =
@@ -160,19 +159,22 @@ let bootstrap
                             match! getMasterData() with
                             | Some snap ->
                                 match Map.tryFind src snap.SourceReliabilities with
-                                | Some score -> return score
+                                | Some score -> return Ok score
                                 | None ->
                                     return
-                                        raise(
-                                            InvalidOperationException(
-                                                $"[Promise] SourceReliability not registered for source '{src}' in MasterData catalog (BR-M-007)."
+                                        Error(
+                                            ApplicationError.Domain(
+                                                DomainError.notFound("SourceReliability", src)
                                             )
                                         )
                             | None ->
                                 return
-                                    raise(
-                                        InvalidOperationException(
-                                            $"[Promise] MasterData BN-M-001 snapshot unavailable while resolving SourceReliability('{src}')."
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.ExternalService(
+                                                "MasterData.BN-M-001",
+                                                $"Snapshot unavailable while resolving SourceReliability('{src}')."
+                                            )
                                         )
                                     )
                         }
@@ -267,7 +269,7 @@ let bootstrap
 
         let cpProj = ModuleRuntime.createProjectionFactory runtime cpCodec
 
-        let! (understandCtx: UnderstandOrders.Context.UnderstandOrdersContext) =
+        let! (understandCtx: UnderstandOrders.Context) =
             UnderstandOrders.Context.create
                 obRepo
                 obDeps
@@ -306,7 +308,7 @@ let bootstrap
 
         let alProj = ModuleRuntime.createProjectionFactory runtime alCodec
 
-        let! (allocCtx: AllocateSupply.Context.AllocateSupplyContext) =
+        let! (allocCtx: AllocateSupply.Context) =
             AllocateSupply.Context.create
                 alRepo
                 alDeps
@@ -343,7 +345,7 @@ let bootstrap
 
         let resProj = ModuleRuntime.createProjectionFactory runtime resCodec
 
-        let! (resCtx: ReserveInventory.Context.ReserveInventoryContext) =
+        let! (resCtx: ReserveInventory.Context) =
             ReserveInventory.Context.create
                 resRepo
                 resDeps
@@ -367,7 +369,7 @@ let bootstrap
                 (atpCodec.Encode >> Result.mapError string)
                 traceCodec
 
-        let! (atpCtx: EvaluateATP.Context.EvaluateATPContext) =
+        let! (atpCtx: EvaluateATP.Context) =
             EvaluateATP.Context.create
                 atpDeps
                 EvaluateATP.Policies.defaultMultiOptionPolicy
@@ -388,7 +390,7 @@ let bootstrap
                 (ctpCodec.Encode >> Result.mapError string)
                 traceCodec
 
-        let! (ctpCtx: EvaluateCTP.Context.EvaluateCTPContext) =
+        let! (ctpCtx: EvaluateCTP.Context) =
             EvaluateCTP.Context.create
                 ctpDeps
                 EvaluateCTP.Policies.defaultCTPPolicy
@@ -441,7 +443,7 @@ let bootstrap
 
         let explProj = ModuleRuntime.createProjectionFactory runtime explCodec
 
-        let! (commCtx: EstablishCommitments.Context.EstablishCommitmentsContext) =
+        let! (commCtx: EstablishCommitments.Context) =
             EstablishCommitments.Context.create
                 commRepo
                 commDeps
@@ -478,7 +480,7 @@ let bootstrap
 
         let riskProj = ModuleRuntime.createProjectionFactory runtime riskCodec
 
-        let! (riskCtx: AssessPromiseRisk.Context.AssessPromiseRiskContext) =
+        let! (riskCtx: AssessPromiseRisk.Context) =
             AssessPromiseRisk.Context.create
                 riskRepo
                 riskDeps
@@ -512,7 +514,7 @@ let bootstrap
 
         let boProj = ModuleRuntime.createProjectionFactory runtime boCodec
 
-        let! (boCtx: ManageBackorders.Context.ManageBackordersContext) =
+        let! (boCtx: ManageBackorders.Context) =
             ManageBackorders.Context.create
                 boRepo
                 boDeps
@@ -547,7 +549,7 @@ let bootstrap
 
         let excProj = ModuleRuntime.createProjectionFactory runtime excCodec
 
-        let! (excCtx: ResolveExceptions.Context.ResolveExceptionsContext) =
+        let! (excCtx: ResolveExceptions.Context) =
             ResolveExceptions.Context.create
                 excRepo
                 excDeps
@@ -582,7 +584,7 @@ let bootstrap
 
         let qaProj = ModuleRuntime.createProjectionFactory runtime qaCodec
 
-        let! (qaCtx: MeasurePerformance.Context.MeasurePerformanceContext) =
+        let! (qaCtx: MeasurePerformance.Context) =
             MeasurePerformance.Context.create
                 qaRepo
                 qaDeps
@@ -615,7 +617,7 @@ let bootstrap
 
         let lnProj = ModuleRuntime.createProjectionFactory runtime lnCodec
 
-        let! (lnCtx: LearnFromPromises.Context.LearnFromPromisesContext) =
+        let! (lnCtx: LearnFromPromises.Context) =
             LearnFromPromises.Context.create
                 lnRepo
                 lnDeps
@@ -630,14 +632,14 @@ let bootstrap
             taskResult {
                 let! assessment = atpCtx.Commands.Evaluate req |> TaskResult.mapError AclHelpers.mapAppErrorToApiError
 
-                return EvaluateATP.Projections.mapAssessmentToDto assessment
+                return EvaluateATP.Projection.mapAssessmentToDto assessment
             }
 
         let evaluateCtp (req: EvaluateCTPOptionsReq) : Task<Result<CTPFeasibilityAssessmentDto, ApiError>> =
             taskResult {
                 let! assessment = ctpCtx.Commands.Evaluate req |> TaskResult.mapError AclHelpers.mapAppErrorToApiError
 
-                return EvaluateCTP.Projections.mapToDto assessment
+                return EvaluateCTP.Projection.mapToDto assessment
             }
 
         let api: PromiseModuleApi =

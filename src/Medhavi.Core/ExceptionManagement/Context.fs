@@ -18,9 +18,11 @@ open Medhavi.Core.ExceptionManagement.Workflows
 
 /// Public context exposing commands and queries
 type ExceptionManagementContext =
-    { Commands: ExceptionApi
-      Queries: QueryService<ExceptionDto, ExceptionId>
-      Dispose: unit -> unit }
+    {
+        Commands: ExceptionApi
+        Queries: QueryService<ExceptionDto, ExceptionId>
+        Dispose: unit -> unit
+    }
 
 /// Creates the complete context with all dependencies wired
 let create
@@ -41,43 +43,44 @@ let create
         let state = seedFromAggregates aggregates
 
         let validEventTypes =
-            [ ArsIdentifiers.EnterpriseEvents.exceptionActivated.Id
-              ArsIdentifiers.EnterpriseEvents.exceptionUpdated.Id
-              ArsIdentifiers.EnterpriseEvents.exceptionResolved.Id ]
+            [
+                ArsIdentifiers.EnterpriseEvents.exceptionActivated.Id
+                ArsIdentifiers.EnterpriseEvents.exceptionUpdated.Id
+                ArsIdentifiers.EnterpriseEvents.exceptionResolved.Id
+            ]
             |> EnvelopeFilter.EventTypes
 
-        let! queryCtx:ProjectionContext<ExceptionDto, ExceptionId> =
+        let! queryCtx: ProjectionContext<ExceptionDto, ExceptionId> =
             createQueryService apply validEventTypes state "Exception"
 
         // Helper to query current severity from projection
         let getCurrentSeverity (id: ExceptionId) : Task<VocabularyEntryId option> =
             task {
                 let! dtoOpt = queryCtx.QueryService.GetById id
+
                 return
                     dtoOpt
-                    |> Option.bind (fun dto -> dto.Severity)
-                    |> Option.bind (fun s ->
+                    |> Option.bind(fun dto -> dto.Severity)
+                    |> Option.bind(fun s ->
                         match VocabularyEntryId.create s with
                         | Ok vId -> Some vId
                         | Error _ -> None)
             }
 
         // 2. Create capabilities
-        let commands = Capabilities.create repo publishKnowledge policy deps getCurrentSeverity
+        let capabilities = Capabilities.create repo publishKnowledge policy deps getCurrentSeverity
 
         // 3. Wire FS-C-003: Exception evidence ingestion workflow
-        let workflowDeps : EvidenceWorkflowDependencies =
-            { DemandCodec = Medhavi.Foundation.Codec.json
-              SupplyCodec = Medhavi.Foundation.Codec.json
-              InventoryCodec = Medhavi.Foundation.Codec.json
-              Subscribe = deps.Subscribe
-              ExceptionApi = commands }
+        let workflowDeps: EvidenceWorkflowDependencies =
+            {
+                DemandCodec = Medhavi.Foundation.Codec.json
+                SupplyCodec = Medhavi.Foundation.Codec.json
+                InventoryCodec = Medhavi.Foundation.Codec.json
+                Subscribe = deps.Subscribe
+                ExceptionApi = capabilities
+            }
 
-        let! workflowSubscription:System.IDisposable =
-            createEvidenceWorkflow workflowDeps CancellationToken.None
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError(fun err ->
-                Infrastructure(EventStore($"Failed to create exception evidence ingestion workflow: {err}")))
+        let! workflowSubscription: System.IDisposable = createEvidenceWorkflow workflowDeps CancellationToken.None
 
         // 4. Combine disposables
         let dispose () =
@@ -85,7 +88,9 @@ let create
             workflowSubscription.Dispose()
 
         return
-            { Commands = commands
-              Queries = queryCtx.QueryService
-              Dispose = dispose }
+            {
+                Commands = Capabilities.toPublicApi capabilities
+                Queries = queryCtx.QueryService
+                Dispose = dispose
+            }
     }

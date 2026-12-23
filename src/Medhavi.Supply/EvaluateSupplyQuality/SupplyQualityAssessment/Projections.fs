@@ -1,5 +1,5 @@
 /// SE-S-100 — Supply Quality Assessment Projections
-module Medhavi.Supply.EvaluateSupplyQuality.SupplyQualityAssessment.Projections
+module Medhavi.Supply.EvaluateSupplyQuality.SupplyQualityAssessment.Projection
 
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Supply

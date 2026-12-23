@@ -4,12 +4,14 @@
 namespace Medhavi.Supply.ExplainSupplyDecisions
 
 open System.Threading.Tasks
+open Medhavi.Common
 open Medhavi.Foundation.Contracts
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.ExplainSupplyDecisions.SupplyExplanation.Model
 
-type GetDecisionTracesPort = string -> string -> Task<DecisionTrace list>
-type GetSourceArtifactRefsPort = string -> string -> Task<ExplanationSourceArtifactRef list>
-type GetCausalChainPort = string list -> Task<DecisionTrace list>
+type GetDecisionTracesPort = string -> string -> TaskResult<DecisionTrace list, ApplicationError>
+type GetSourceArtifactRefsPort = string -> string -> TaskResult<ExplanationSourceArtifactRef list, ApplicationError>
+type GetCausalChainPort = string list -> TaskResult<DecisionTrace list, ApplicationError>
 
 type ExplainSupplyPorts =
     { GetDecisionTraces: GetDecisionTracesPort

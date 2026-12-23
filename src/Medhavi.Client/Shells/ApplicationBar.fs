@@ -135,7 +135,9 @@ let view (model: Model) (dispatch: Msg -> unit) : Node =
                             |> Option.map fst
                             |> Option.defaultValue "baseline"
 
-                        dispatch(SetScenario(ScenarioId.literal matchedKey)))
+                        match ScenarioId.create matchedKey with
+                        | Ok scenarioId -> dispatch(SetScenario scenarioId)
+                        | Error err -> eprintfn $"[ApplicationBar] Invalid scenario key '{matchedKey}': {err}")
                 )
 
                 // Horizon Selector

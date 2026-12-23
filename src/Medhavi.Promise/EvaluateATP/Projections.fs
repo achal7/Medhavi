@@ -1,5 +1,5 @@
 /// CA-P-004 Evaluate Multi-Option ATP Projections
-module Medhavi.Promise.EvaluateATP.Projections
+module Medhavi.Promise.EvaluateATP.Projection
 
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Promise
@@ -11,7 +11,7 @@ let mapLegToDto (l: SourcingLeg) : SourcingLegDto =
       OriginLocation = LocationId.value l.OriginLocation
       Item = ItemId.value l.Item
       SourcedQuantity = Quantity.value l.SourcedQuantity
-      FulfillmentMode = sprintf "%A" l.FulfillmentMode
+      FulfillmentMode = $"%A{l.FulfillmentMode}"
       EstimatedShipDate = Timestamp.value l.EstimatedShipDate
       EstimatedDeliveryDate = Timestamp.value l.EstimatedDeliveryDate
       FreightCost = l.FreightCost

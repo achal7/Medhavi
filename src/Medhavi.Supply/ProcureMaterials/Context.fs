@@ -2,7 +2,6 @@ namespace Medhavi.Supply.ProcureMaterials
 
 open System
 open System.Threading
-open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
@@ -16,7 +15,7 @@ open Medhavi.Supply.ProcureMaterials.ProcurementPlan.Model
 open Medhavi.Supply.ProcureMaterials.ProcurementRecommendation
 open Medhavi.Supply.ProcureMaterials.ProcurementRecommendation.Model
 
-type ProcureMaterialsContext =
+type Context =
     { Commands: ProcureMaterialsApis
       RecommendationQueries: QueryService<ProcurementRecommendationDto, ProcurementRequirementId>
       PlanQueries: QueryService<ProcurementPlanDto, ProcurementPlanId>
@@ -43,7 +42,7 @@ module Context =
         (defaultScopeId: string)
         (defaultCycleId: string)
         (defaultAuthority: string)
-        : TaskResult<ProcureMaterialsContext, ApplicationError> =
+        : TaskResult<Context, ApplicationError> =
         taskResult {
 
             // 1. Projections
@@ -51,28 +50,30 @@ module Context =
                 recommendationRepo.GetAll ()
                 |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
-            let recInitial = ProcurementRecommendation.Projections.seedFromAggregates recAggs
+            let recInitial = Projection.seedFromAggregates recAggs
             let recFilter = [ ArsIdentifiers.EnterpriseEvents.procurementRecommendationCreated.Id ] |> EnvelopeFilter.EventTypes
             let! recQueryCtx: ProjectionContext<ProcurementRecommendationDto, ProcurementRequirementId> =
-                recommendationQueryService ProcurementRecommendation.Projections.apply recFilter recInitial "ProcurementRecommendation"
+                recommendationQueryService Projection.apply recFilter recInitial "ProcurementRecommendation"
 
             let! planAggs: ProcurementPlan list =
                 planRepo.GetAll ()
                 |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
-            let planInitial = ProcurementPlan.Projections.seedFromAggregates planAggs
+            let planInitial = ProcurementPlan.Projection.seedFromAggregates planAggs
             let planFilter = [ ArsIdentifiers.EnterpriseEvents.procurementPlanPublished.Id ] |> EnvelopeFilter.EventTypes
             let! planQueryCtx: ProjectionContext<ProcurementPlanDto, ProcurementPlanId> =
-                planQueryService ProcurementPlan.Projections.apply planFilter planInitial "ProcurementPlan"
+                planQueryService ProcurementPlan.Projection.apply planFilter planInitial "ProcurementPlan"
 
             // 2. Facts Providers
-            let recFactsProvider : ProcurementRecommendation.Behaviors.ProcurementFactsProvider =
+            let recFactsProvider : ProcurementFactsProvider =
                 fun itemId locationId ->
-                    let paramsOpt = (ports.GetItemPurchasingParameters itemId locationId).GetAwaiter().GetResult()
-                    let candidates = (ports.GetCandidateSuppliers itemId locationId).GetAwaiter().GetResult()
-                    let disruptions = (ports.GetActiveDisruptionSignals itemId locationId).GetAwaiter().GetResult()
-                    let netGaps = (ports.GetFutureNetGaps itemId locationId (Timestamp.now()) (TimeSpan.FromDays(30.0))).GetAwaiter().GetResult()
-                    paramsOpt, candidates, Map.empty, disruptions, netGaps
+                    taskResult {
+                        let! (paramsOpt: ItemPurchasingParametersFact option) = Medhavi.Foundation.Execution.CommandCapabilities.protect(ports.GetItemPurchasingParameters itemId locationId)
+                        let! (candidates: SupplierCandidateFact list) = Medhavi.Foundation.Execution.CommandCapabilities.protect(ports.GetCandidateSuppliers itemId locationId)
+                        let! (disruptions: string list) = Medhavi.Foundation.Execution.CommandCapabilities.protect(ports.GetActiveDisruptionSignals itemId locationId)
+                        let! (netGaps: decimal) = ports.GetFutureNetGaps itemId locationId (Timestamp.now()) (TimeSpan.FromDays(30.0))
+                        return (paramsOpt, candidates, Map.empty, disruptions, netGaps)
+                    }
 
             let planFactsProvider : ProcurementPlan.Behaviors.ProcurementPlanFactsProvider =
                 fun _scopeId ->
@@ -107,7 +108,7 @@ module Context =
 
             // 3. Aggregate APIs
             let recAggregate =
-                ProcurementRecommendation.Capabilities.create
+                Capabilities.create
                     recommendationRepo
                     publishKnowledge
                     recommendationDeps
@@ -123,16 +124,17 @@ module Context =
                     planPolicy
 
             // 4. Parent Capability API
-            let apis =
+            let internalApis =
                 Medhavi.Supply.ProcureMaterials.Capabilities.create
                     { RecommendationAggregate = recAggregate
                       PlanAggregate = planAggregate }
+            let apis = Medhavi.Supply.ProcureMaterials.Capabilities.toPublicApi internalApis
 
             // 5. Background Workflows
             let wfDeps: ProcureMaterialsWorkflowDependencies =
                 { Subscribe = recommendationDeps.Subscribe
                   DispatchEnvelope = recommendationDeps.DispatchEnvelope
-                  Apis = apis
+                  Apis = internalApis
                   DefaultRequirementId = defaultRequirementId
                   DefaultPlanId = defaultPlanId
                   DefaultItemId = defaultItemId

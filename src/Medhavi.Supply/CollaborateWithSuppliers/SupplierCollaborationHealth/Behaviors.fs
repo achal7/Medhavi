@@ -15,11 +15,9 @@ open Decisions
 type HealthPublicationOutcome =
     | Published of version: int * supersededOpt: int option
 
-type ScopeAssessmentsProvider = PlanningScopeId -> SupplierCommitmentAssessmentFact list
-
 /// AB-S-042: Execute Publish Supplier Collaboration Health Assessment
 let publish
-    (assessmentsProvider: ScopeAssessmentsProvider)
+    (assessments: SupplierCommitmentAssessmentFact list)
     (policy: SupplierCollaborationHealthPolicy)
     : Decide<SupplierCollaborationHealthAssessment, PublishSupplierCollaborationHealthCmd, SupplierCollaborationHealthEvent> =
     fun (cmd: PublishSupplierCollaborationHealthCmd) (stateOpt: SupplierCollaborationHealthAssessment option) ->
@@ -28,8 +26,6 @@ let publish
 
             let nextVersion = getNextVersionNumber stateOpt
             do! validateVersionNotPublished stateOpt nextVersion
-
-            let assessments = assessmentsProvider cmd.AssessmentScopeId
 
             let updatedAssessment, newVersion, supersededOpt =
                 classifyScopeHealth

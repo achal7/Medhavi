@@ -10,27 +10,32 @@ let mapAppErrorToApiError (appError: ApplicationError) : ApiError =
     let code, msg, details = ApplicationError.toBoundaryError appError
     ApiError.create code msg details
 
+let rec iterTaskResult (f: 'T -> TaskResult<unit, 'E>) (items: 'T list) : TaskResult<unit, 'E> =
+    task {
+        match items with
+        | [] -> return Ok()
+        | item :: rest ->
+            match! f item with
+            | Ok() -> return! iterTaskResult f rest
+            | Error err -> return Error err
+    }
+
 /// Dispatches a strongly typed Business Notification as a canonical Envelope to the store
 let dispatchNotification
-    (dispatch: Envelope -> Task<unit>)
+    (dispatch: Envelope -> TaskResult<unit, ApplicationError>)
     (notificationId: string)
     (capabilityId: string)
     (aggregateType: string)
     (aggregateId: string)
     (payload: 'T)
-    : TaskResult<unit, ApiError> =
+    : TaskResult<unit, ApplicationError> =
     taskResult {
         let! json =
             Medhavi.Foundation.Codec.json.Encode payload
             |> Result.mapError(fun err ->
-                ApiError.infrastructureError $"Notification encoding failed: %A{err}")
+                ApplicationError.Infrastructure(InfrastructureError.Serialization $"{notificationId}: %A{err}"))
             |> TaskResult.ofResult
 
         let env = Envelope.Create(notificationId, "D", aggregateType, aggregateId, 1L, capabilityId, json)
-
-        do!
-            dispatch env
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError(fun ex ->
-                ApiError.infrastructureError $"Notification dispatch failed: %A{ex}")
+        return! dispatch env
     }

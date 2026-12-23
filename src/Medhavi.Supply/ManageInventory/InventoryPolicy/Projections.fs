@@ -1,5 +1,5 @@
 /// SE-S-031 — Inventory Policy Projections
-module Medhavi.Supply.ManageInventory.InventoryPolicy.Projections
+module Medhavi.Supply.ManageInventory.InventoryPolicy.Projection
 
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel

@@ -1,4 +1,4 @@
-module Medhavi.Supply.UnderstandSupply.SupplyUnderstanding.Capabilities
+namespace Medhavi.Supply.UnderstandSupply.SupplyUnderstanding
 
 open System.Threading.Tasks
 open Medhavi.Common
@@ -13,59 +13,63 @@ open Medhavi.Supply
 open Model
 open Policies
 
-type SupplyUnderstandingAggregateApi =
-    { Revise: ReviseSupplyUnderstandingReq -> Task<Result<SupplyUnderstanding, ApplicationError>>
-      Publish: PublishSupplyUnderstandingReq -> Task<Result<SupplyUnderstanding, ApplicationError>> }
-
 /// CA-S-001 — Supply Understanding command capabilities (FS-S-003 Revise, FS-S-004 Publish).
-let create
-    (repo: Repository<SupplyUnderstanding, PlanningScopeId, SupplyUnderstandingEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (materialityPolicy: MaterialityPolicy)
-    (cadencePolicy: CadencePolicy)
-    (deps: AggregateStages.EnvelopeStoreDependencies<SupplyUnderstandingEvent>)
-    (ports: SupplyPorts)
-    : SupplyUnderstandingAggregateApi =
+type Capabilities =
+    {
+        Revise: ReviseSupplyUnderstandingReq -> Task<Result<SupplyUnderstanding, ApplicationError>>
+        Publish: PublishSupplyUnderstandingReq -> Task<Result<SupplyUnderstanding, ApplicationError>>
+    }
 
-    /// FS-S-003 — Revise Supply Understanding.
-    let revise (req: ReviseSupplyUnderstandingReq) : Task<Result<SupplyUnderstanding, ApplicationError>> =
-        taskResult {
-            let! cmd: ReviseCmd = liftValidation (ACL.toReviseCmd req)
+module Capabilities =
+    let create
+        (repo: Repository<SupplyUnderstanding, PlanningScopeId, SupplyUnderstandingEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (materialityPolicy: MaterialityPolicy)
+        (cadencePolicy: CadencePolicy)
+        (deps: AggregateStages.EnvelopeStoreDependencies<SupplyUnderstandingEvent>)
+        (ports: SupplyPorts)
+        : Capabilities =
 
-            do! requireEntityExistsOfTask ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+        /// FS-S-003 — Revise Supply Understanding.
+        let revise (req: ReviseSupplyUnderstandingReq) : Task<Result<SupplyUnderstanding, ApplicationError>> =
+            taskResult {
+                let! cmd: ReviseCmd = liftValidation(ACL.toReviseCmd req)
 
-            let! facts: PictureSupplyFacts = protect (ports.GetPictureSupplyFacts cmd.PlanningScopeId)
-            let! changes: string list = protect (ports.GetSupplyChangeAssessments cmd.PlanningScopeId)
+                do!
+                    requireEntityExistsOfTask
+                        ports.PlanningScopeExists
+                        cmd.PlanningScopeId
+                        "PlanningScope"
+                        PlanningScopeId.value
 
-            let enrichedCmd: ReviseCmd =
-                { cmd with
-                    PictureSupplyFacts = facts
-                    SupplyChangeAssessments = changes }
+                let! facts: PictureSupplyFacts = protect(ports.GetPictureSupplyFacts cmd.PlanningScopeId)
+                let! changes: string list = protect(ports.GetSupplyChangeAssessments cmd.PlanningScopeId)
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: ReviseCmd) -> c.PlanningScopeId)
-                    Behaviors.revise
-                    deps
+                let enrichedCmd: ReviseCmd =
+                    { cmd with
+                        PictureSupplyFacts = facts
+                        SupplyChangeAssessments = changes
+                    }
 
-            return! runPipeline pipeline publishKnowledge id enrichedCmd
-        }
+                let pipeline =
+                    CommandPipeline.create repo (fun (c: ReviseCmd) -> c.PlanningScopeId) Behaviors.revise deps
 
-    /// FS-S-004 — Publish Supply Understanding.
-    let publish (req: PublishSupplyUnderstandingReq) : Task<Result<SupplyUnderstanding, ApplicationError>> =
-        taskResult {
-            let! cmd: PublishCmd = liftValidation (ACL.toPublishCmd req)
+                return! runPipeline pipeline publishKnowledge id enrichedCmd
+            }
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: PublishCmd) -> c.PlanningScopeId)
-                    (Behaviors.publish materialityPolicy cadencePolicy)
-                    deps
+        /// FS-S-004 — Publish Supply Understanding.
+        let publish (req: PublishSupplyUnderstandingReq) : Task<Result<SupplyUnderstanding, ApplicationError>> =
+            taskResult {
+                let! cmd: PublishCmd = liftValidation(ACL.toPublishCmd req)
 
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: PublishCmd) -> c.PlanningScopeId)
+                        (Behaviors.publish materialityPolicy cadencePolicy)
+                        deps
 
-    { Revise = revise
-      Publish = publish }
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
+
+        { Revise = revise; Publish = publish }

@@ -1,27 +1,29 @@
-/// CA-D-004 — Segment Demand Parent Capability API
-/// Maps child aggregate domain entities to public DTOs
-module Medhavi.Demand.SegmentDemand.Capabilities
+namespace Medhavi.Demand.SegmentDemand
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Demand
+open Medhavi.Foundation.Failure
 open Medhavi.Demand.BoundaryHelpers
 open Medhavi.Demand.SegmentDemand.PlanningClassificationAssignment
 
-let create (aggregateApi: Capabilities.AggregateApi) : PlanningClassificationApi =
+/// CA-D-004 — Segment Demand Parent Capability API
+type Capabilities =
+    {
+        ClassifyEntity: ClassifyPlanningEntityReq -> Task<Result<PlanningClassificationDto, ApplicationError>>
+        OverrideClassification:
+            OverridePlanningClassificationReq -> Task<Result<PlanningClassificationDto, ApplicationError>>
+    }
 
-    let classifyEntity (req: ClassifyPlanningEntityReq) : Task<Result<PlanningClassificationDto, ApiError>> =
-        aggregateApi.Classify req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
+    let create (aggregateApi: PlanningClassificationAssignment.Capabilities) : Capabilities =
+        {
+            ClassifyEntity = fun req -> aggregateApi.Classify req |> TaskResult.map Projection.mapToDto
+            OverrideClassification = fun req -> aggregateApi.Override req |> TaskResult.map Projection.mapToDto
+        }
 
-    let overrideClassification
-        (req: OverridePlanningClassificationReq)
-        : Task<Result<PlanningClassificationDto, ApiError>> =
-        aggregateApi.Override req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    { ClassifyEntity = classifyEntity
-      OverrideClassification = overrideClassification }
+    let toPublicApi (internalApi: Capabilities) : PlanningClassificationApi =
+        {
+            ClassifyEntity = internalApi.ClassifyEntity >> TaskResult.mapError mapAppErrorToApiError
+            OverrideClassification = internalApi.OverrideClassification >> TaskResult.mapError mapAppErrorToApiError
+        }

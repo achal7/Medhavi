@@ -18,7 +18,7 @@ open Medhavi.Supply.CollaborateWithSuppliers.SupplierCommitmentAssessment.Polici
 open Medhavi.Supply.CollaborateWithSuppliers.SupplierCollaborationHealth.Model
 open Medhavi.Supply.CollaborateWithSuppliers.SupplierCollaborationHealth.Policies
 
-type CollaborateWithSuppliersContext =
+type Context =
     { Commands: CollaborateWithSuppliersApis
       CommitmentQueries: QueryService<SupplierCommitmentDto, SupplierCommitmentId>
       AssessmentQueries: QueryService<SupplierCommitmentAssessmentDto, SupplierId>
@@ -46,7 +46,7 @@ module Context =
         (defaultItemId: string)
         (defaultScopeId: string)
         (defaultPeriodId: string)
-        : TaskResult<CollaborateWithSuppliersContext, ApplicationError> =
+        : TaskResult<Context, ApplicationError> =
         taskResult {
 
             // 1. Projections
@@ -54,19 +54,19 @@ module Context =
                 commitmentRepo.GetAll ()
                 |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
-            let commitmentInitial = SupplierCommitment.Projections.seedFromAggregates commitmentAggs
+            let commitmentInitial = SupplierCommitment.Projection.seedFromAggregates commitmentAggs
             let commitmentFilter = [ ArsIdentifiers.EnterpriseEvents.supplierCommitmentChanged.Id ] |> EnvelopeFilter.EventTypes
             let! commitmentQueryCtx: ProjectionContext<SupplierCommitmentDto, SupplierCommitmentId> =
-                commitmentQueryService SupplierCommitment.Projections.apply commitmentFilter commitmentInitial "SupplierCommitment"
+                commitmentQueryService SupplierCommitment.Projection.apply commitmentFilter commitmentInitial "SupplierCommitment"
 
             let! assessmentAggs: SupplierCommitmentAssessment list =
                 assessmentRepo.GetAll ()
                 |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
-            let assessmentInitial = SupplierCommitmentAssessment.Projections.seedFromAggregates assessmentAggs
+            let assessmentInitial = SupplierCommitmentAssessment.Projection.seedFromAggregates assessmentAggs
             let assessmentFilter = [ ArsIdentifiers.EnterpriseEvents.supplierCommitmentAssessmentChanged.Id ] |> EnvelopeFilter.EventTypes
             let! assessmentQueryCtx: ProjectionContext<SupplierCommitmentAssessmentDto, SupplierId> =
-                assessmentQueryService SupplierCommitmentAssessment.Projections.apply assessmentFilter assessmentInitial "SupplierCommitmentAssessment"
+                assessmentQueryService SupplierCommitmentAssessment.Projection.apply assessmentFilter assessmentInitial "SupplierCommitmentAssessment"
 
             let! healthAggs: SupplierCollaborationHealthAssessment list =
                 healthRepo.GetAll ()
@@ -78,49 +78,75 @@ module Context =
                 healthQueryService SupplierCollaborationHealth.Projections.apply healthFilter healthInitial "SupplierCollaborationHealthAssessment"
 
             // 2. Fact Providers (A5: refuse fabricated defaults when upstream telemetry/portfolio facts are missing)
-            let factsProvider: SupplierCommitment.Behaviors.SupplierEvaluationFactsProvider =
+            let factsProvider: SupplierCommitment.SupplierEvaluationFactsProvider =
                 fun supplierId _itemId ->
-                    match (ports.GetSupplierTelemetry supplierId).GetAwaiter().GetResult() with
-                    | Some t ->
-                        { AcknowledgeHours = t.AverageAcknowledgementHours
-                          CommitHours = t.AverageCommitmentHours
-                          HistoricalOtif = t.HistoricalOTIF
-                          IsCriticalItem = false
-                          ActiveRiskSignals = [] }
-                    | None ->
-                        raise(InvalidOperationException($"Missing SupplierTelemetry fact for supplier '{SupplierId.value supplierId}'; refusing fabricated fallback (A5)."))
+                    task {
+                        let sid = SupplierId.value supplierId
 
-            let assessmentFactsProvider: SupplierCommitmentAssessment.Behaviors.SupplierAssessmentFactsProvider =
+                        match! ports.GetSupplierTelemetry supplierId with
+                        | Some t ->
+                            return
+                                Ok
+                                    { AcknowledgeHours = t.AverageAcknowledgementHours
+                                      CommitHours = t.AverageCommitmentHours
+                                      HistoricalOtif = t.HistoricalOTIF
+                                      IsCriticalItem = false
+                                      ActiveRiskSignals = [] }
+                        | None -> return Error(ApplicationError.Domain(DomainError.notFound("SupplierTelemetry", sid)))
+                    }
+
+            let assessmentFactsProvider: SupplierCommitmentAssessment.SupplierAssessmentFactsProvider =
                 fun supplierId ->
-                    let sid = SupplierId.value supplierId
+                    task {
+                        let sid = SupplierId.value supplierId
+                        let! portfolioOpt = ports.GetSupplierPortfolio supplierId
+                        let! telemetryOpt = ports.GetSupplierTelemetry supplierId
 
-                    match (ports.GetSupplierPortfolio supplierId).GetAwaiter().GetResult(),
-                          (ports.GetSupplierTelemetry supplierId).GetAwaiter().GetResult() with
-                    | Some portfolio, Some telemetry -> portfolio, telemetry
-                    | None, _ ->
-                        raise(InvalidOperationException($"Missing SupplierPortfolio fact for supplier '{sid}'; refusing fabricated fallback (A5)."))
-                    | _, None ->
-                        raise(InvalidOperationException($"Missing SupplierTelemetry fact for supplier '{sid}'; refusing fabricated fallback (A5)."))
+                        match portfolioOpt, telemetryOpt with
+                        | Some portfolio, Some telemetry -> return Ok(portfolio, telemetry)
+                        | None, _ -> return Error(ApplicationError.Domain(DomainError.notFound("SupplierPortfolio", sid)))
+                        | _, None -> return Error(ApplicationError.Domain(DomainError.notFound("SupplierTelemetry", sid)))
+                    }
 
-            let scopeAssessmentsProvider: SupplierCollaborationHealth.Behaviors.ScopeAssessmentsProvider =
+            let scopeAssessmentsProvider: SupplierCollaborationHealth.ScopeAssessmentsProvider =
                 fun scopeId ->
-                    let suppliers = (ports.GetScopeSuppliers scopeId).GetAwaiter().GetResult()
-                    let (assessments: Result<SupplierCommitmentAssessment option, RepositoryError> array) =
-                        suppliers
-                        |> List.map (fun sid -> assessmentRepo.Get sid)
-                        |> Task.WhenAll
-                        |> fun t -> t.GetAwaiter().GetResult()
+                    task {
+                        let! suppliers = ports.GetScopeSuppliers scopeId
 
-                    assessments
-                    |> Array.choose (function Ok(Some a) -> Some a | _ -> None)
-                    |> Array.map (fun a ->
-                        { SupplierId = a.SupplierId
-                          OnTimeDeliveryRate = a.OnTimeDeliveryRate
-                          AverageAcknowledgementHours = a.AverageAcknowledgementHours
-                          ActiveRiskSignalsCount = a.ActiveRiskSignals.Length
-                          AuthoritativeHealthState = a.AuthoritativeHealthState
-                          OverallConfidence = a.OverallConfidence })
-                    |> Array.toList
+                        let! (assessments: Result<SupplierCommitmentAssessment option, RepositoryError> array) =
+                            suppliers
+                            |> List.map(fun sid -> assessmentRepo.Get sid)
+                            |> Task.WhenAll
+
+                        let folder
+                            (accRes: Result<SupplierCommitmentAssessmentFact list, ApplicationError>)
+                            (res: Result<SupplierCommitmentAssessment option, RepositoryError>)
+                            =
+                            match accRes, res with
+                            | Error pf, _ -> Error pf
+                            | Ok _, Error repoErr ->
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Database $"SupplierCommitmentAssessment.Get: %A{repoErr}"
+                                    )
+                                )
+                            | Ok facts, Ok None -> Ok facts
+                            | Ok facts, Ok(Some a) ->
+                                let fact: SupplierCommitmentAssessmentFact =
+                                    { SupplierId = a.SupplierId
+                                      OnTimeDeliveryRate = a.OnTimeDeliveryRate
+                                      AverageAcknowledgementHours = a.AverageAcknowledgementHours
+                                      ActiveRiskSignalsCount = a.ActiveRiskSignals.Length
+                                      AuthoritativeHealthState = a.AuthoritativeHealthState
+                                      OverallConfidence = a.OverallConfidence }
+
+                                Ok(fact :: facts)
+
+                        return
+                            assessments
+                            |> Array.fold folder (Ok [])
+                            |> Result.map List.rev
+                    }
 
             // 3. Child Aggregate APIs
             let commitmentApi = SupplierCommitment.Capabilities.create commitmentRepo publishKnowledge commitmentDeps factsProvider
@@ -128,17 +154,18 @@ module Context =
             let healthApi = SupplierCollaborationHealth.Capabilities.create healthRepo publishKnowledge healthDeps scopeAssessmentsProvider healthPolicy
 
             // 4. Parent Capability API
-            let apis =
+            let internalApis =
                 Capabilities.create
                     { CommitmentAggregate = commitmentApi
                       AssessmentAggregate = assessmentApi
                       HealthAggregate = healthApi }
+            let apis = Capabilities.toPublicApi internalApis
 
             // 5. Background Workflows
             let wfDeps: CollaborateWithSuppliersWorkflowDependencies =
                 { Subscribe = commitmentDeps.Subscribe
                   DispatchEnvelope = commitmentDeps.DispatchEnvelope
-                  Apis = apis
+                  Apis = internalApis
                   DefaultSupplierId = defaultSupplierId
                   DefaultItemId = defaultItemId
                   DefaultScopeId = defaultScopeId

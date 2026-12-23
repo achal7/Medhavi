@@ -1,25 +1,30 @@
-/// CA-D-010 Learn From Demand — Capability Parent API
-/// Traces to: CA-D-010, CR-D-017, FS-D-017
-module Medhavi.Demand.LearnFromDemand.Capabilities
+namespace Medhavi.Demand.LearnFromDemand
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Demand
+open Medhavi.Foundation.Failure
 open Medhavi.Demand.BoundaryHelpers
 open Medhavi.Demand.LearnFromDemand.DemandLearning
 
-let create (aggregateApi: Capabilities.AggregateApi) : DemandLearningApi =
+/// CA-D-010 Learn From Demand — Capability Parent API
+/// Traces to: CA-D-010, CR-D-017, FS-D-017
+type Capabilities =
+    {
+        DeriveLearnings: DeriveDemandLearningsReq -> Task<Result<DemandLearningDto list, ApplicationError>>
+        RecordLearning: RecordDemandLearningReq -> Task<Result<DemandLearningDto, ApplicationError>>
+    }
 
-    let recordLearning (req: RecordDemandLearningReq) : Task<Result<DemandLearningDto, ApiError>> =
-        aggregateApi.Establish req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
+    let create (aggregateApi: DemandLearning.Capabilities) : Capabilities =
+        {
+            DeriveLearnings =
+                fun req -> aggregateApi.DeriveAndEstablishAll req |> TaskResult.map(List.map Projection.mapToDto)
+            RecordLearning = fun req -> aggregateApi.Establish req |> TaskResult.map Projection.mapToDto
+        }
 
-    let deriveLearnings (req: DeriveDemandLearningsReq) : Task<Result<DemandLearningDto list, ApiError>> =
-        aggregateApi.DeriveAndEstablishAll req
-        |> TaskResult.map (List.map Projections.mapToDto)
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    { DeriveLearnings = deriveLearnings
-      RecordLearning = recordLearning }
+    let toPublicApi (internalApi: Capabilities) : DemandLearningApi =
+        {
+            DeriveLearnings = internalApi.DeriveLearnings >> TaskResult.mapError mapAppErrorToApiError
+            RecordLearning = internalApi.RecordLearning >> TaskResult.mapError mapAppErrorToApiError
+        }

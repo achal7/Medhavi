@@ -12,6 +12,7 @@ type InfrastructureError =
     | Serialization of message: string
     | CircuitOpen of message: string
     | ExternalService of serviceName: string * message: string
+    | UnratifiedDependency of dependency: string * message: string
 
     member this.Message =
         match this with
@@ -22,7 +23,8 @@ type InfrastructureError =
         | EventStore msg
         | Serialization msg
         | CircuitOpen msg -> msg
-        | ExternalService(svc, msg) -> $"[{svc}] {msg}"
+        | ExternalService(svc, msg)
+        | UnratifiedDependency(svc, msg) -> $"[{svc}] {msg}"
 
 module ErrorCodes =
     // Infrastructure errors
@@ -131,6 +133,7 @@ type ApplicationError =
             | Serialization _ -> ErrorCodes.OtherInfra
             | CircuitOpen _ -> ErrorCodes.CircuitOpen
             | ExternalService _ -> ErrorCodes.ExternalServiceUnavailable
+            | UnratifiedDependency _ -> ErrorCodes.OtherInfra
 
     static member validation errors = Validation errors
 
@@ -143,6 +146,15 @@ module ApplicationError =
     let fromDomainError (err: DomainError) : ApplicationError = Domain err
 
     let fromInfrastructureError (err: InfrastructureError) : ApplicationError = Infrastructure err
+
+    /// Only transient infrastructure failures are eligible for automatic retry.
+    /// CircuitOpen, Cancelled, Serialization, UnratifiedDependency, Validation, and Domain failures are not retried automatically.
+    let isRetryable (err: ApplicationError) : bool =
+        match err with
+        | Infrastructure(Timeout _ | Network _ | Database _ | EventStore _ | ExternalService _) -> true
+        | Infrastructure(CircuitOpen _ | Cancelled _ | Serialization _ | UnratifiedDependency _) -> false
+        | Validation _
+        | Domain _ -> false
 
     let rec fromExceptionToInfra (ex: exn) : InfrastructureError =
         match ex with

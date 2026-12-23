@@ -1,6 +1,6 @@
 /// Projections for Procurement Plan Aggregate
 /// Maps pure domain models to Medhavi.Contracts.Supply DTOs and provides projection reducers
-module Medhavi.Supply.ProcureMaterials.ProcurementPlan.Projections
+module Medhavi.Supply.ProcureMaterials.ProcurementPlan.Projection
 
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel

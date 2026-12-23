@@ -1,14 +1,16 @@
 namespace Medhavi.Promise.LearnFromPromises.PromiseCalibrationModel
 
-/// CA-P-011 Learn & Calibrate Promising Models — Projections
-/// Architectural Lineage: ARS §3, §14; Table A.3 EV-P-027, EV-P-028
 
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Promise
 open Medhavi.Promise
 open Model
 
-module Projections =
+/// CA-P-011 Learn & Calibrate Promising Models — Projections
+/// Architectural Lineage: ARS §3, §14; Table A.3 EV-P-027, EV-P-028
+type Projection = Map<PromiseLearningId, PromiseCalibrationModelDto>
+
+module Projection =
     let mapParamToDto (p: CalibratedParameter) : CalibratedParameterDto =
         { ParameterName = p.ParameterName
           TargetEntityType = p.TargetEntityType
@@ -43,11 +45,10 @@ module Projections =
           LifecycleState = stateStr
           DecisionTraceability = entity.DecisionTraceability }
 
-    type State = Map<PromiseLearningId, PromiseCalibrationModelDto>
 
-    let initial: State = Map.empty
+    let initial: Projection = Map.empty
 
-    let apply (state: State) (event: PromiseCalibrationEvent) : State =
+    let apply (state: Projection) (event: PromiseCalibrationEvent) : Projection =
         match event with
         | PromiseCalibrationProposed e ->
             state
@@ -74,7 +75,7 @@ module Projections =
                 { dto with
                     LifecycleState = "Applied" }))
 
-    let seedFromAggregates (aggregates: PromiseCalibrationModel list) : State =
+    let seedFromAggregates (aggregates: PromiseCalibrationModel list) : Projection =
         aggregates
         |> List.map (fun a -> a.ModelId, toDto a)
         |> Map.ofList

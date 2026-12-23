@@ -4,7 +4,6 @@ open Medhavi
 open Medhavi.Common
 open Medhavi.Contracts.Core
 open Medhavi.Foundation.Contracts
-open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Core
 open Model
@@ -198,8 +197,8 @@ let createProjection
 
         let validEventTypes =
             [
-                Medhavi.Core.ArsIdentifiers.EnterpriseEvents.pictureVersionComposed.Id
-                Medhavi.Core.ArsIdentifiers.EnterpriseEvents.pictureVersionPublished.Id
+                ArsIdentifiers.EnterpriseEvents.pictureVersionComposed.Id
+                ArsIdentifiers.EnterpriseEvents.pictureVersionPublished.Id
             ]
             |> EnvelopeFilter.EventTypes
 

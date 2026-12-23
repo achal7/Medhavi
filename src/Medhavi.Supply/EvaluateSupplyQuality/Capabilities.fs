@@ -1,32 +1,43 @@
-/// CA-S-010 — Evaluate Supply Quality Capability API
-/// Traces to: CR-S-022, FS-S-090, BN-S-090
-module Medhavi.Supply.EvaluateSupplyQuality.Capabilities
+namespace Medhavi.Supply.EvaluateSupplyQuality
 
 open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Contracts
 open Medhavi.Contracts.Supply
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.AclHelpers
-open SupplyQualityAssessment.Capabilities
 
 type EvaluateSupplyQualityApis =
     {
         Evaluate: EvaluateSupplyQualityReq -> Task<Result<SupplyQualityAssessmentDto, ApiError>>
     }
 
-let create
-    (aggApi: SupplyQualityAssessmentAggregateApi)
-    : EvaluateSupplyQualityApis =
+/// CA-S-010 — Evaluate Supply Quality Capability API
+/// Traces to: CR-S-022, FS-S-090, BN-S-090
+type Capabilities =
+    {
+        Evaluate: EvaluateSupplyQualityReq -> Task<Result<SupplyQualityAssessmentDto, ApplicationError>>
+    }
 
-    let evaluate (req: EvaluateSupplyQualityReq) : Task<Result<SupplyQualityAssessmentDto, ApiError>> =
-        taskResult {
-            let! domainAgg = aggApi.Evaluate req |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
+    let create (aggApi: SupplyQualityAssessment.Capabilities) : Capabilities =
+        let evaluate (req: EvaluateSupplyQualityReq) : Task<Result<SupplyQualityAssessmentDto, ApplicationError>> =
+            taskResult {
+                let! domainAgg = aggApi.Evaluate req
 
-            match SupplyQualityAssessment.Projections.mapToDto domainAgg with
-            | Some dto ->
-                return dto
-            | None ->
-                return! TaskResult.fail(ApiError.infrastructureError "Failed to map SupplyQualityAssessment to DTO")
-        }
+                match SupplyQualityAssessment.Projection.mapToDto domainAgg with
+                | Some dto ->
+                    return dto
+                | None ->
+                    return!
+                        TaskResult.fail(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Serialization "Failed to map SupplyQualityAssessment to DTO"
+                            )
+                        )
+            }
 
-    { Evaluate = evaluate }
+        { Evaluate = evaluate }
+
+    let toPublicApi (internalApis: Capabilities) : EvaluateSupplyQualityApis =
+        { Evaluate = internalApis.Evaluate >> TaskResult.mapError mapAppErrorToApiError }

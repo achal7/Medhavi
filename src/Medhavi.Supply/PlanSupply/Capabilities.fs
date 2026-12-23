@@ -1,38 +1,33 @@
-/// CA-S-002 Plan Supply — Capability Parent API
-/// Traces to: CR-S-005, CR-S-006, CR-S-007, FS-S-010, FS-S-011, FS-S-012, BW-S-010, BW-S-011, BW-S-012
-module Medhavi.Supply.PlanSupply.Capabilities
+namespace Medhavi.Supply.PlanSupply
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Supply
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.AclHelpers
 
 type PlanSupplyApis =
     { Plan: SupplyPlanApi }
 
-let create
-    (planAggApi: SupplyPlan.Capabilities.SupplyPlanAggregateApi)
-    : PlanSupplyApis =
+type InternalPlanApi =
+    { Generate: GenerateSupplyPlanReq -> Task<Result<SupplyPlanDto, ApplicationError>>
+      Evaluate: EvaluateSupplyPlanReq -> Task<Result<SupplyPlanDto, ApplicationError>>
+      Publish: PublishSupplyPlanReq -> Task<Result<SupplyPlanDto, ApplicationError>> }
 
-    let generatePlan (req: GenerateSupplyPlanReq) : Task<Result<SupplyPlanDto, ApiError>> =
-        planAggApi.Generate req
-        |> TaskResult.map SupplyPlan.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+/// CA-S-002 Plan Supply — Capability Parent API
+/// Traces to: CR-S-005, CR-S-006, CR-S-007, FS-S-010, FS-S-011, FS-S-012, BW-S-010, BW-S-011, BW-S-012
+type Capabilities =
+    { Plan: InternalPlanApi }
 
-    let evaluatePlan (req: EvaluateSupplyPlanReq) : Task<Result<SupplyPlanDto, ApiError>> =
-        planAggApi.Evaluate req
-        |> TaskResult.map SupplyPlan.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
+    let create (planAggApi: SupplyPlan.Capabilities) : Capabilities =
+        { Plan =
+            { Generate = fun req -> planAggApi.Generate req |> TaskResult.map SupplyPlan.Projection.mapToDto
+              Evaluate = fun req -> planAggApi.Evaluate req |> TaskResult.map SupplyPlan.Projection.mapToDto
+              Publish = fun req -> planAggApi.Publish req |> TaskResult.map SupplyPlan.Projection.mapToDto } }
 
-    let publishPlan (req: PublishSupplyPlanReq) : Task<Result<SupplyPlanDto, ApiError>> =
-        planAggApi.Publish req
-        |> TaskResult.map SupplyPlan.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    let planApi: SupplyPlanApi =
-        { Generate = generatePlan
-          Evaluate = evaluatePlan
-          Publish = publishPlan }
-
-    { Plan = planApi }
+    let toPublicApi (internalApis: Capabilities) : PlanSupplyApis =
+        { Plan =
+            { Generate = internalApis.Plan.Generate >> TaskResult.mapError mapAppErrorToApiError
+              Evaluate = internalApis.Plan.Evaluate >> TaskResult.mapError mapAppErrorToApiError
+              Publish = internalApis.Plan.Publish >> TaskResult.mapError mapAppErrorToApiError } }

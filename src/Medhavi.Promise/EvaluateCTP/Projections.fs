@@ -1,5 +1,5 @@
 /// CA-P-005 Evaluate Capable-to-Promise Projections
-module Medhavi.Promise.EvaluateCTP.Projections
+module Medhavi.Promise.EvaluateCTP.Projection
 
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Promise
@@ -15,6 +15,6 @@ let mapToDto (a: CTPFeasibilityAssessment) : CTPFeasibilityAssessmentDto =
       RequiredLeadTimeDays = a.RequiredLeadTimeDays
       ComponentStockoutGaps = a.ComponentStockoutGaps
       BottleneckWorkCenter = a.BottleneckWorkCenter
-      CandidateOption = a.CandidateOption |> Option.map EvaluateATP.Projections.mapCandidateOptionToDto
+      CandidateOption = a.CandidateOption |> Option.map EvaluateATP.Projection.mapCandidateOptionToDto
       EvaluatedAt = Timestamp.value a.EvaluatedAt }
 

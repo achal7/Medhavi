@@ -1,6 +1,6 @@
 /// Projections for Supplier Commitment Aggregate
 /// Maps pure domain models to Medhavi.Contracts.Supply DTOs and provides projection reducers
-module Medhavi.Supply.CollaborateWithSuppliers.SupplierCommitment.Projections
+module Medhavi.Supply.CollaborateWithSuppliers.SupplierCommitment.Projection
 
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel

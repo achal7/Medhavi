@@ -1,6 +1,6 @@
 /// SE-S-040 — Capacity Position Projections
 /// Maps pure domain models to Medhavi.Contracts.Supply DTOs and provides projection reducers
-module Medhavi.Supply.ManageCapacity.CapacityPosition.Projections
+module Medhavi.Supply.ManageCapacity.CapacityPosition.Projection
 
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel
@@ -44,15 +44,15 @@ let mapRiskLevel (level: CapacityRiskLevel) : Medhavi.Contracts.Supply.CapacityR
 let mapBucketToDto (b: CapacityPeriodBucket) (envelopeDto: CapacityOperatingEnvelopeDto) : CapacityPeriodBucketDto =
     let healthState =
         if b.UtilizationStatus = CapacityUtilizationStatus.Overloaded || b.BottleneckStatus = BottleneckAssessmentStatus.CurrentBottleneck then
-            Medhavi.Contracts.Supply.CapacityHealthState.CriticallyConstrained
+            CapacityHealthState.CriticallyConstrained
         elif b.ConstraintStatus = CapacityConstraintStatus.ActiveConstraint then
-            Medhavi.Contracts.Supply.CapacityHealthState.Constrained
+            CapacityHealthState.Constrained
         elif b.UtilizationStatus = CapacityUtilizationStatus.Underutilized then
-            Medhavi.Contracts.Supply.CapacityHealthState.Underutilized
+            CapacityHealthState.Underutilized
         elif b.UtilizationStatus = CapacityUtilizationStatus.NearCapacity then
-            Medhavi.Contracts.Supply.CapacityHealthState.AtRisk
+            CapacityHealthState.AtRisk
         else
-            Medhavi.Contracts.Supply.CapacityHealthState.Balanced
+            CapacityHealthState.Balanced
 
     let bucketDto: CapacityPeriodBucketDto =
         { BucketIndex = b.BucketIndex
@@ -92,7 +92,7 @@ let mapToDto (a: CapacityPositionAssessment) : CapacityPositionAssessmentDto =
 
     let dto: CapacityPositionAssessmentDto =
         { PhysicalResourceId = PhysicalResourceId.value a.ResourceId
-          LifecycleState = sprintf "%A" a.LifecycleState
+          LifecycleState = $"%A{a.LifecycleState}"
           AvailableCapacityHours = a.AvailableCapacityHours
           CurrentLoadHours = a.CurrentCommittedHours
           CurrentUtilizationPercentage = (if a.AvailableCapacityHours > 0m then (a.CurrentCommittedHours / a.AvailableCapacityHours) * 100.0m else 0m)

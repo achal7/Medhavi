@@ -1,14 +1,12 @@
 /// CA-P-010 Measure Promise Performance & Service Quality — Parent Capabilities
 module Medhavi.Promise.MeasurePerformance.Capabilities
 
-open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Promise
 open Medhavi.Promise.AclHelpers
 open Medhavi.Promise.MeasurePerformance.PromiseQualityAssessment
 
-let createApi (aggregateApi: PromiseQualityAssessment.Capabilities.PromiseQualityAggregateApi) : PromiseQualityApi =
+let createApi (aggregateApi: PromiseQualityAssessment.Capabilities) : PromiseQualityApi =
     { AuditQuality = fun req ->
         taskResult {
             let! assessment =

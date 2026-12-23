@@ -9,6 +9,7 @@ open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution.AggregateStages
 open Medhavi.Foundation.ExecutionContext
+open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 
 type private RepoMsg<'Agg, 'Id, 'Event when 'Id: comparison> =
@@ -131,7 +132,7 @@ type private LifecycleMsg =
     | RegisterSubscription of
         consumerName: string *
         mode: SubscriptionMode *
-        handler: (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, PortFailure>) *
+        handler: (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>) *
         AsyncReplyChannel<Guid>
     | CancelSubscription of Guid
     | StartAll of CancellationToken * AsyncReplyChannel<Result<unit, StartupError>>
@@ -145,7 +146,7 @@ type private PendingSub =
         Id: Guid
         ConsumerName: string
         Mode: SubscriptionMode
-        Handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, PortFailure>
+        Handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>
     }
 
 /// Per-BC lifecycle coordinator enforcing strict 3-phase boot (bootstrap registers handlers ->
@@ -159,7 +160,7 @@ type ModuleRuntime =
         RegisterDeferredSubscription:
             string
                 -> SubscriptionMode
-                -> (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, PortFailure>)
+                -> (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>)
                 -> IDisposable
         Start: CancellationToken -> TaskResult<unit, StartupError>
         Stop: CancellationToken -> Task<unit>
@@ -287,7 +288,7 @@ let createModuleRuntime (moduleName: string) (platform: PlatformDeps) : ModuleRu
     let registerDeferredSubscription
         (consumerName: string)
         (mode: SubscriptionMode)
-        (handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, PortFailure>)
+        (handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>)
         : IDisposable =
         let id = agent.PostAndReply(fun ch -> RegisterSubscription(consumerName, mode, handler, ch))
 
@@ -354,32 +355,21 @@ let createTransportDeps<'Event>
     (serializeEvent: 'Event -> Result<string, string>)
     (traceCodec: Codec<DecisionTrace>)
     : EnvelopeStoreDependencies<'Event> =
-    let dispatchEnvelope (envelope: Envelope) : Task<unit> =
-        task {
-            let streamName = $"category-{envelope.EventType}"
+    let dispatchEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+        let streamName = $"category-{envelope.EventType}"
 
-            match!
-                runtime.Platform.EventTransport.Publish
-                    streamName
-                    [ envelope ]
-                    ExpectedRevision.Any
-                    CancellationToken.None
-            with
-            | Ok _ -> return ()
-            | Error pf ->
-                return
-                    raise(
-                        InvalidOperationException(
-                            $"EventTransport.Publish failed for '{envelope.EventType}': {pf.Message}"
-                        )
-                    )
-        }
+        runtime.Platform.EventTransport.Publish
+            streamName
+            [ envelope ]
+            ExpectedRevision.Any
+            CancellationToken.None
+        |> TaskResult.map ignore
 
     let subscribe
         (filter: EnvelopeFilter)
-        (handler: Envelope -> Task<unit>)
+        (handler: Envelope -> TaskResult<unit, ApplicationError>)
         (_ct: CancellationToken)
-        : Task<IDisposable> =
+        : TaskResult<IDisposable, ApplicationError> =
         let consumerName = $"{runtime.ModuleName}.{capabilityPrefix}:{filter}"
 
         let mode =
@@ -389,7 +379,7 @@ let createTransportDeps<'Event>
             | EnvelopeFilter.Aggregate s -> SubscriptionMode.Stream s
             | EnvelopeFilter.Capability c -> SubscriptionMode.Stream $"$ce-{c}"
 
-        let adapted (ev: EnvelopedEvent) (_execCtx: ExecutionContext) : TaskResult<unit, PortFailure> =
+        let adapted (ev: EnvelopedEvent) (_execCtx: ExecutionContext) : TaskResult<unit, ApplicationError> =
             task {
                 let shouldProcess =
                     match filter with
@@ -405,16 +395,10 @@ let createTransportDeps<'Event>
                 if not shouldProcess then
                     return Ok()
                 else
-                    try
-                        do! handler ev.Envelope
-                        return Ok()
-                    with
-                    | :? OperationCanceledException ->
-                        return Error(PortFailure.Cancelled(consumerName, "Handler cancelled."))
-                    | ex -> return Error(PortFailure.Unavailable(consumerName, ex.Message))
+                    return! handler ev.Envelope
             }
 
-        Task.FromResult(runtime.RegisterDeferredSubscription consumerName mode adapted)
+        TaskResult.return'(runtime.RegisterDeferredSubscription consumerName mode adapted)
 
     {
         GetEventType = getEventType
@@ -562,7 +546,7 @@ let createProjectionFactory<'Event, 'Entity, 'Id when 'Id: comparison>
                 | EventTypes types -> Set.ofList types
                 | _ -> Set.empty
 
-            let handleEnvelope (ev: EnvelopedEvent) (_execCtx: ExecutionContext) : TaskResult<unit, PortFailure> =
+            let handleEnvelope (ev: EnvelopedEvent) (_execCtx: ExecutionContext) : TaskResult<unit, ApplicationError> =
                 let envelope = ev.Envelope
 
                 let aggType =
@@ -584,9 +568,9 @@ let createProjectionFactory<'Event, 'Entity, 'Id when 'Id: comparison>
                     match eventCodec.Decode envelope.DataJson with
                     | Error decodeErr ->
                         TaskResult.fail(
-                            PortFailure.SerializationFailure(
-                                projectionName,
-                                $"Envelope {envelope.EventId} decode failed: %A{decodeErr}"
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Serialization
+                                    $"{projectionName}: Envelope {envelope.EventId} decode failed: %A{decodeErr}"
                             )
                         )
                     | Ok domainEvent ->
@@ -605,7 +589,12 @@ let createProjectionFactory<'Event, 'Entity, 'Id when 'Id: comparison>
                                     ))
                                 |> Async.StartAsTask
 
-                            return applyRes |> Result.mapError(fun msg -> PortFailure.Unavailable(projectionName, msg))
+                            return
+                                applyRes
+                                |> Result.mapError(fun msg ->
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.ExternalService(projectionName, msg)
+                                    ))
                         }
 
             let consumerName = $"{runtime.ModuleName}.Projection.{projectionName}"

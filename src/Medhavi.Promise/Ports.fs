@@ -2,6 +2,9 @@ namespace Medhavi.Promise
 
 open System
 open System.Threading.Tasks
+open Medhavi.Common
+open Medhavi.Foundation.Contracts
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 
 type ItemExistsPort = ItemId -> Task<bool>
@@ -9,7 +12,7 @@ type LocationExistsPort = LocationId -> Task<bool>
 type CustomerExistsPort = CustomerId -> Task<bool>
 type PlanningScopeExistsPort = PlanningScopeId -> Task<bool>
 type PhysicalResourceExistsPort = PhysicalResourceId -> Task<bool>
-type SourceReliabilityPort = string -> Task<decimal>
+type SourceReliabilityPort = string -> TaskResult<decimal, ApplicationError>
 
 /// Customer commercial profile fact queried from Core/Customer domain
 type CustomerProfileFact =

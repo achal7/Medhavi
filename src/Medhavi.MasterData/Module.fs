@@ -316,7 +316,16 @@ let bootstrap
                 task {
                     match Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>.Encode notification with
                     | Error encErr ->
-                        return Error(StartupError.InfrastructureFailure("MasterData", PortFailure.SerializationFailure("BN-M-001", string encErr)))
+                        return
+                            Error(
+                                StartupError.InfrastructureFailure(
+                                    "MasterData",
+                                    Medhavi.Foundation.Failure.ApplicationError.Infrastructure(
+                                        Medhavi.Foundation.Failure.InfrastructureError.Serialization
+                                            $"BN-M-001: {encErr}"
+                                    )
+                                )
+                            )
                     | Ok json ->
                         let env =
                             Envelope.Create(

@@ -561,19 +561,35 @@ let renderExplanation (expl: SupplyExplanationDto) (dispatch: ComponentEvent -> 
                                 Map.tryFind "ActionCode" node.Properties
                                 |> Option.defaultValue "supply.mitigate"
 
-                            button {
-                                attr.style
-                                    "background: var(--rz-primary); color: var(--rz-on-primary); border: none; border-radius: 6px; padding: 8px 12px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: space-between;"
-                                on.click (fun _ ->
-                                    dispatch (ActionRequested(ActionDefId.literal actionCode, [ expl.ExplainedArtifactId ], NoPayload)))
+                            match ActionDefId.create actionCode with
+                            | Error err ->
+                                button {
+                                    attr.disabled true
+                                    attr.title $"Invalid ActionCode '{actionCode}': {err}"
+                                    attr.style
+                                        "background: var(--rz-surface-disabled, #e5e7eb); color: var(--rz-text-disabled-color, #6b7280); border: none; border-radius: 6px; padding: 8px 12px; font-size: 11px; font-weight: 600; cursor: not-allowed; display: flex; align-items: center; justify-content: space-between;"
 
-                                span { buttonLabel }
+                                    span { $"{buttonLabel} (invalid action)" }
 
-                                span {
-                                    attr.``class`` "rzi"
-                                    buttonIcon
+                                    span {
+                                        attr.``class`` "rzi"
+                                        "error_outline"
+                                    }
                                 }
-                            })
+                            | Ok actionId ->
+                                button {
+                                    attr.style
+                                        "background: var(--rz-primary); color: var(--rz-on-primary); border: none; border-radius: 6px; padding: 8px 12px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: space-between;"
+                                    on.click (fun _ ->
+                                        dispatch (ActionRequested(actionId, [ expl.ExplainedArtifactId ], NoPayload)))
+
+                                    span { buttonLabel }
+
+                                    span {
+                                        attr.``class`` "rzi"
+                                        buttonIcon
+                                    }
+                                })
                     else
                         button {
                             attr.style

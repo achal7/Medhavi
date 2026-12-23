@@ -1,36 +1,37 @@
-/// CA-D-003 Sense Demand — Capability Parent API
-/// Traces to: CA-D-003, FS-D-009, FS-D-010
-module Medhavi.Demand.SenseDemand.Capabilities
+namespace Medhavi.Demand.SenseDemand
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Demand
+open Medhavi.Foundation.Failure
 open Medhavi.Demand.BoundaryHelpers
 open Medhavi.Demand.SenseDemand.DemandBehaviorAssessment
 
-let create (aggregateApi: Capabilities.AggregateApi) : DemandBehaviorAssessmentApi =
+/// CA-D-003 Sense Demand — Capability Parent API
+/// Traces to: CA-D-003, FS-D-009, FS-D-010
+type Capabilities =
+    {
+        InitializeBaseline: InitializeBaselineReq -> Task<Result<DemandBehaviorAssessmentDto, ApplicationError>>
+        RefreshBaseline: RefreshBaselineReq -> Task<Result<DemandBehaviorAssessmentDto, ApplicationError>>
+        EvaluateSignal: EvaluateDemandSignalReq -> Task<Result<DemandBehaviorAssessmentDto, ApplicationError>>
+        EvaluateForecastRefresh:
+            EvaluateForecastRefreshReq -> Task<Result<ForecastRefreshDecisionDto, ApplicationError>>
+    }
 
-    let initializeBaseline (req: InitializeBaselineReq) : Task<Result<DemandBehaviorAssessmentDto, ApiError>> =
-        aggregateApi.InitializeBaseline req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
 
-    let refreshBaseline (req: RefreshBaselineReq) : Task<Result<DemandBehaviorAssessmentDto, ApiError>> =
-        aggregateApi.RefreshBaseline req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+    let create (aggregateApi: DemandBehaviorAssessment.Capabilities) : Capabilities =
+        {
+            InitializeBaseline = fun req -> aggregateApi.InitializeBaseline req |> TaskResult.map Projection.mapToDto
+            RefreshBaseline = fun req -> aggregateApi.RefreshBaseline req |> TaskResult.map Projection.mapToDto
+            EvaluateSignal = fun req -> aggregateApi.EvaluateSignal req |> TaskResult.map Projection.mapToDto
+            EvaluateForecastRefresh = aggregateApi.EvaluateForecastRefresh
+        }
 
-    let evaluateSignal (req: EvaluateDemandSignalReq) : Task<Result<DemandBehaviorAssessmentDto, ApiError>> =
-        aggregateApi.EvaluateSignal req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    let evaluateForecastRefresh (req: EvaluateForecastRefreshReq) : Task<Result<ForecastRefreshDecisionDto, ApiError>> =
-        aggregateApi.EvaluateForecastRefresh req
-        |> TaskResult.mapError mapAppErrorToApiError
-
-    { InitializeBaseline = initializeBaseline
-      RefreshBaseline = refreshBaseline
-      EvaluateSignal = evaluateSignal
-      EvaluateForecastRefresh = evaluateForecastRefresh }
+    let toPublicApi (internalApi: Capabilities) : DemandBehaviorAssessmentApi =
+        {
+            InitializeBaseline = internalApi.InitializeBaseline >> TaskResult.mapError mapAppErrorToApiError
+            RefreshBaseline = internalApi.RefreshBaseline >> TaskResult.mapError mapAppErrorToApiError
+            EvaluateSignal = internalApi.EvaluateSignal >> TaskResult.mapError mapAppErrorToApiError
+            EvaluateForecastRefresh = internalApi.EvaluateForecastRefresh >> TaskResult.mapError mapAppErrorToApiError
+        }

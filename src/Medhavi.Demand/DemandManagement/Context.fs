@@ -1,4 +1,4 @@
-module Medhavi.Demand.DemandManagement.Context
+namespace Medhavi.Demand.DemandManagement
 
 open System
 open System.Threading
@@ -13,56 +13,48 @@ open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Demand.DemandManagement.Workflows
 open Model
 open Policies
-open Projections
 
-type DemandManagementContext =
+type Context =
     {
         Commands: DemandApi
-        Queries: DemandQueries
+        Queries: Medhavi.Demand.DemandManagement.DemandQueries
         Dispose: unit -> unit
     }
 
-let create
-    (repo: Repository<Demand, DemandId, DemandEvent>)
-    (deps: EnvelopeStoreDependencies<DemandEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (createQueryService: CreateQueryService<DemandEvent, DemandDto, DemandId>)
-    (ports: Medhavi.Demand.DemandPorts)
-    (policy: DemandManagementPolicy)
-    : TaskResult<DemandManagementContext, ApplicationError> =
-    taskResult {
-        // 1. Projection
-        let! aggregates: Demand list =
-            repo.GetAll() |> TaskResult.ofTask |> TaskResult.mapError(fun e -> Infrastructure(Database $"%A{e}"))
+module Context =
+    let create
+        (repo: Repository<Demand, DemandId, DemandEvent>)
+        (deps: EnvelopeStoreDependencies<DemandEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (createQueryService: CreateQueryService<DemandEvent, DemandDto, DemandId>)
+        (ports: Medhavi.Demand.DemandPorts)
+        (policy: DemandManagementPolicy)
+        = //: TaskResult<DemandManagementContext, ApplicationError> =
+        taskResult {
+            // 1. Projection
+            let! aggregates: Demand list =
+                repo.GetAll() |> TaskResult.ofTask |> TaskResult.mapError(fun e -> Infrastructure(Database $"%A{e}"))
 
-        let! queries, projectionDispose = Projections.createProjection createQueryService ports aggregates
+            let! queries, projectionDispose = Projection.createProjection createQueryService ports aggregates
 
-        // 2. Capabilities
-        let commands = Capabilities.create repo publishKnowledge policy deps
+            // 2. Capabilities
+            let internalCommands = Capabilities.create repo publishKnowledge policy deps
+            let commands = Capabilities.toPublicApi internalCommands
 
-        // 3. Wire FS-C-009: Demand Recording Workflow (consumes BN-D-006)
-        let workflowDeps: DemandRecordingWorkflowDependencies =
-            {
-                Codec = Medhavi.Foundation.Codec.json<DemandObservationAcceptedNotification>
-                DemandApi = commands
-                Subscribe = deps.Subscribe
-            }
+            // 3. Wire FS-C-009: Demand Recording Workflow (consumes BN-D-006)
+            let workflowDeps: DemandRecordingWorkflowDependencies =
+                {
+                    Codec = Medhavi.Foundation.Codec.json<DemandObservationAcceptedNotification>
+                    DemandApi = internalCommands
+                    Subscribe = deps.Subscribe
+                }
 
-        let! (workflowSubscription: IDisposable) =
-            createDemandRecordingWorkflow workflowDeps CancellationToken.None
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError(fun err ->
-                Infrastructure(Database($"Failed to create demand recording workflow: {err}")))
+            let! (workflowSubscription: IDisposable) = createDemandRecordingWorkflow workflowDeps CancellationToken.None
 
-        // 4. Dispose
-        let dispose () =
-            projectionDispose()
-            workflowSubscription.Dispose()
+            // 4. Dispose
+            let dispose () =
+                projectionDispose()
+                workflowSubscription.Dispose()
 
-        return
-            {
-                Commands = commands
-                Queries = queries
-                Dispose = dispose
-            }
-    }
+            return { Commands = commands; Queries = queries; Dispose = dispose }
+        }

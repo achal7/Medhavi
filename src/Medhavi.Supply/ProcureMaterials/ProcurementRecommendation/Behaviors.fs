@@ -12,17 +12,15 @@ open Medhavi.Supply
 open Model
 open Decisions
 
-type ProcurementFactsProvider =
-    ItemId
-        -> LocationId
-        -> (ItemPurchasingParametersFact option *
-        SupplierCandidateFact list *
-        Map<SupplierId, SupplierCollaborationHealthState> *
-        string list *
-        decimal)
+type ProcurementFacts =
+    ItemPurchasingParametersFact option *
+    SupplierCandidateFact list *
+    Map<SupplierId, SupplierCollaborationHealthState> *
+    string list *
+    decimal
 
 let createRecommendation
-    (factsProvider: ProcurementFactsProvider)
+    (facts: ProcurementFacts)
     (policy: ProcurementPolicyConfig)
     : Decide<ProcurementRecommendation, CreateProcurementRecommendationCmd, ProcurementRecommendationEvent> =
     fun (cmd: CreateProcurementRecommendationCmd) (existingState: ProcurementRecommendation option) ->
@@ -37,8 +35,7 @@ let createRecommendation
 
             do! Rules.validateActiveStateTransition existingState
 
-            let paramsOpt, candidates, healthStates, activeDisruptions, futureNetGaps =
-                factsProvider cmd.ItemId cmd.LocationId
+            let paramsOpt, candidates, healthStates, activeDisruptions, futureNetGaps = facts
 
             let! purchasingParams =
                 match paramsOpt with

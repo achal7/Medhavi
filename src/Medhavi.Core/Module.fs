@@ -51,14 +51,14 @@ let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime
 
             loop None)
 
-    let applyEnvelope (env: EnvelopedEvent) : Result<unit, PortFailure> =
+    let applyEnvelope (env: EnvelopedEvent) : Result<unit, ApplicationError> =
         if env.Envelope.EventType = MasterDataNotificationContracts.catalogPublished.NotificationId then
             match codec.Decode env.Envelope.DataJson with
             | Ok snap ->
                 agent.Post(SetSnapshot snap)
                 Ok()
             | Error err ->
-                Error(PortFailure.SerializationFailure("BN-M-001", string err))
+                Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
         else
             Ok()
 
@@ -131,7 +131,7 @@ let bootstrap
                 knowledge
                 excProj
                 ExceptionManagement.Policies.ExceptionManagementPolicy.defaultPolicy
-            |> TaskResult.mapError(fun err -> StartupError.InfrastructureFailure("Core", PortFailure.Unavailable("ExceptionManagement", err.Message)))
+            |> TaskResult.mapError(fun err -> StartupError.InfrastructureFailure("Core", err))
 
         runtime.RegisterStop(fun _ -> task { excCtx.Dispose() })
 
@@ -148,7 +148,7 @@ let bootstrap
                 epicProj
                 knowledge
                 EnterprisePictureManagement.EnterprisePicturePolicy.defaultPolicy
-            |> TaskResult.mapError(fun err -> StartupError.InfrastructureFailure("Core", PortFailure.Unavailable("EnterprisePictureManagement", err.Message)))
+            |> TaskResult.mapError(fun err -> StartupError.InfrastructureFailure("Core", err))
 
         runtime.RegisterStop(fun _ -> task { epicCtx.Dispose() })
 
@@ -195,7 +195,7 @@ let bootstrap
                 transProj
                 ItemTransitionPolicy.defaultPolicy
                 getItemById
-            |> TaskResult.mapError(fun err -> StartupError.InfrastructureFailure("Core", PortFailure.Unavailable("ItemTransitionManagement", err.Message)))
+            |> TaskResult.mapError(fun err -> StartupError.InfrastructureFailure("Core", err))
 
         runtime.RegisterStop(fun _ -> task { transCtx.Dispose() })
 

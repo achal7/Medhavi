@@ -1,18 +1,25 @@
-/// CA-D-009 — Explain Demand Parent Capability API
-module Medhavi.Demand.ExplainDemand.Capabilities
+namespace Medhavi.Demand.ExplainDemand
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Demand
+open Medhavi.Foundation.Failure
 open Medhavi.Demand.BoundaryHelpers
 open Medhavi.Demand.ExplainDemand.DemandExplanation
 
-let create (aggregateApi: Capabilities.AggregateApi) : DemandExplanationApi =
+/// CA-D-009 — Explain Demand Parent Capability API
+type Capabilities =
+    {
+        EstablishExplanation: EstablishDemandExplanationReq -> Task<Result<DemandExplanationDto, ApplicationError>>
+    }
 
-    let establishExplanation (req: EstablishDemandExplanationReq) : Task<Result<DemandExplanationDto, ApiError>> =
-        aggregateApi.Establish req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
+    let create (aggregateApi: DemandExplanation.Capabilities) : Capabilities =
+        {
+            EstablishExplanation = fun req -> aggregateApi.Establish req |> TaskResult.map Projection.mapToDto
+        }
 
-    { EstablishExplanation = establishExplanation }
+    let toPublicApi (internalApi: Capabilities) : DemandExplanationApi =
+        {
+            EstablishExplanation = internalApi.EstablishExplanation >> TaskResult.mapError mapAppErrorToApiError
+        }

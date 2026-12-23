@@ -30,36 +30,32 @@ type CrossDomainQueryPorts =
 let create
     (repo: Repository<SemanticModel.EnterprisePicture, SemanticModel.PlanningScopeId, EnterprisePictureEvent>)
     (deps: EnvelopeStoreDependencies<EnterprisePictureEvent>)
-    (createQueryService:
-        CreateQueryService<EnterprisePictureEvent, EnterprisePictureDto, SemanticModel.PlanningScopeId>)
+    (createQueryService: CreateQueryService<EnterprisePictureEvent, EnterprisePictureDto, SemanticModel.PlanningScopeId>)
     (publishKnowledge: KnowledgeRepresentation)
     (policy: EnterprisePicturePolicy)
     : TaskResult<EnterprisePictureContext, ApplicationError> =
     taskResult {
 
         // 1. Create capabilities
-        let commands = Capabilities.create repo publishKnowledge policy deps
+        let capabilities = Capabilities.create repo publishKnowledge policy deps
+        let commands = Capabilities.toPublicApi capabilities
 
         // 2. Projection
         let! aggregates: SemanticModel.EnterprisePicture list =
-            repo.GetAll()
-            |> TaskResult.mapError(fun repoErr -> Infrastructure(Database $"%A{repoErr}"))
+            repo.GetAll() |> TaskResult.mapError(fun repoErr -> Infrastructure(Database $"%A{repoErr}"))
 
         let! projection, dispose = createProjection createQueryService aggregates
 
         // 3. Wire FS-C-002: Picture Publication Workflow (materiality gate)
         let publicationDeps: PicturePublication.PublicationDependencies =
             {
-                EnterprisePictureApi = commands
+                EnterprisePictureApi = capabilities
                 Subscribe = deps.Subscribe
                 Codec = Foundation.Codec.json<SharedKernel.BusinessNotifications.PictureVersionComposedNotification>
             }
 
         let! publicationSubscription: System.IDisposable =
             PicturePublication.create publicationDeps CancellationToken.None
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError(fun err ->
-                Infrastructure(EventStore($"Failed to create picture publication workflow: {err}")))
 
         // 4. Wire BN-C-001 Notification Node strictly after EV-C-002 exists
         let notificationDeps: PictureNotification.NotificationDependencies =
@@ -72,9 +68,6 @@ let create
 
         let! notificationSubscription: System.IDisposable =
             PictureNotification.create notificationDeps CancellationToken.None
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError(fun err ->
-                Infrastructure(EventStore($"Failed to create picture notification workflow: {err}")))
 
         let dispose () =
             dispose()

@@ -1,4 +1,4 @@
-module Medhavi.Demand.ClassifyDemand.DemandBehaviorAssignment.Capabilities
+namespace Medhavi.Demand.ClassifyDemand.DemandBehaviorAssignment
 
 open System.Threading.Tasks
 open Medhavi.Common
@@ -13,56 +13,57 @@ open Medhavi.Demand
 open Model
 open Policies
 
-type AggregateApi =
+type Capabilities =
     { Classify: ClassifyDemandBehaviorReq -> Task<Result<DemandBehaviorAssignment, ApplicationError>>
       Override: OverrideDemandBehaviorReq -> Task<Result<DemandBehaviorAssignment, ApplicationError>> }
 
-let private liftValidation validationResult =
-    validationResult
-    |> Validation.toResult
-    |> Result.mapError(fun errs ->
-        let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
-        ApplicationError.Validation domainErrs)
+module Capabilities =
+    let private liftValidation validationResult =
+        validationResult
+        |> Validation.toResult
+        |> Result.mapError(fun errs ->
+            let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
+            ApplicationError.Validation domainErrs)
 
-let create
-    (repo: Repository<DemandBehaviorAssignment, DemandBehaviorAssignmentId, DemandBehaviorEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (getPolicy: unit -> Task<ClassificationPolicy>)
-    (getOverridePolicy: unit -> Task<ClassificationOverridePolicy>)
-    (deps: EnvelopeStoreDependencies<DemandBehaviorEvent>)
-    : AggregateApi =
+    let create
+        (repo: Repository<DemandBehaviorAssignment, DemandBehaviorAssignmentId, DemandBehaviorEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (getPolicy: unit -> Task<ClassificationPolicy>)
+        (getOverridePolicy: unit -> Task<ClassificationOverridePolicy>)
+        (deps: EnvelopeStoreDependencies<DemandBehaviorEvent>)
+        : Capabilities =
 
-    let classify (req: ClassifyDemandBehaviorReq) : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
-        taskResult {
-            let! cmd = liftValidation(ACL.toClassifyCmd req)
-            let! policy = protect(getPolicy ())
+        let classify (req: ClassifyDemandBehaviorReq) : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
+            taskResult {
+                let! cmd = liftValidation(ACL.toClassifyCmd req)
+                let! policy = protect(getPolicy ())
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: ClassifyDemandBehaviorCmd) -> c.AssignmentId)
-                    (Behaviors.classifyDemandBehavior policy)
-                    deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: ClassifyDemandBehaviorCmd) -> c.AssignmentId)
+                        (Behaviors.classifyDemandBehavior policy)
+                        deps
 
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
 
-    let overrideClassification
-        (req: OverrideDemandBehaviorReq)
-        : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
-        taskResult {
-            let! cmd = liftValidation(ACL.toOverrideCmd req)
-            let! overridePolicy = protect(getOverridePolicy ())
+        let overrideClassification
+            (req: OverrideDemandBehaviorReq)
+            : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
+            taskResult {
+                let! cmd = liftValidation(ACL.toOverrideCmd req)
+                let! overridePolicy = protect(getOverridePolicy ())
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: OverrideDemandBehaviorCmd) -> c.AssignmentId)
-                    (Behaviors.overrideDemandBehavior overridePolicy)
-                    deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: OverrideDemandBehaviorCmd) -> c.AssignmentId)
+                        (Behaviors.overrideDemandBehavior overridePolicy)
+                        deps
 
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
 
-    { Classify = classify
-      Override = overrideClassification }
+        { Classify = classify
+          Override = overrideClassification }

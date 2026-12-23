@@ -1,49 +1,53 @@
-/// High-level Capability Composition and Notification Dispatch for Collaborate with Suppliers
-/// Traces to: Supply Intelligence Specification §4.3.2 (CA-S-005, BW-S-050, BW-S-051, BN-S-040, BN-S-041, BN-S-042)
-module Medhavi.Supply.CollaborateWithSuppliers.Capabilities
+namespace Medhavi.Supply.CollaborateWithSuppliers
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Supply
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.AclHelpers
 
 type CollaborateWithSuppliersApisDependencies =
     {
-        CommitmentAggregate: SupplierCommitment.Capabilities.SupplierCommitmentAggregateApi
-        AssessmentAggregate: SupplierCommitmentAssessment.Capabilities.SupplierCommitmentAssessmentAggregateApi
-        HealthAggregate: SupplierCollaborationHealth.Capabilities.SupplierCollaborationHealthAggregateApi
+        CommitmentAggregate: SupplierCommitment.Capabilities
+        AssessmentAggregate: SupplierCommitmentAssessment.Capabilities
+        HealthAggregate: SupplierCollaborationHealth.Capabilities
     }
 
-let create (deps: CollaborateWithSuppliersApisDependencies) : CollaborateWithSuppliersApis =
+type InternalCommitmentApi =
+    { RecordEnterpriseRequest: RecordEnterpriseRequestReq -> Task<Result<SupplierCommitmentDto, ApplicationError>>
+      RecordSupplierResponse: RecordSupplierResponseReq -> Task<Result<SupplierCommitmentDto, ApplicationError>> }
 
-    let commitmentApi: SupplierCommitmentApi =
-        {
-            RecordEnterpriseRequest =
+type InternalAssessmentApi =
+    { Update: UpdateSupplierCommitmentAssessmentReq -> Task<Result<SupplierCommitmentAssessmentDto, ApplicationError>> }
+
+type InternalHealthApi =
+    { Publish: PublishSupplierCollaborationHealthAssessmentReq -> Task<Result<SupplierCollaborationHealthAssessmentDto, ApplicationError>> }
+
+/// High-level Capability Composition and Notification Dispatch for Collaborate with Suppliers
+/// Traces to: Supply Intelligence Specification §4.3.2 (CA-S-005, BW-S-050, BW-S-051, BN-S-040, BN-S-041, BN-S-042)
+type Capabilities =
+    { Commitment: InternalCommitmentApi
+      Assessment: InternalAssessmentApi
+      Health: InternalHealthApi }
+
+module Capabilities =
+    let create (deps: CollaborateWithSuppliersApisDependencies) : Capabilities =
+        { Commitment =
+            { RecordEnterpriseRequest =
                 fun req ->
                     deps.CommitmentAggregate.RecordRequest req
-                    |> TaskResult.map SupplierCommitment.Projections.mapCommitmentToDto
-                    |> TaskResult.mapError mapAppErrorToApiError
-
-            RecordSupplierResponse =
+                    |> TaskResult.map SupplierCommitment.Projection.mapCommitmentToDto
+              RecordSupplierResponse =
                 fun req ->
                     deps.CommitmentAggregate.RecordResponse req
-                    |> TaskResult.map SupplierCommitment.Projections.mapCommitmentToDto
-                    |> TaskResult.mapError mapAppErrorToApiError
-        }
-
-    let assessmentApi: SupplierCommitmentAssessmentApi =
-        {
-            Update =
+                    |> TaskResult.map SupplierCommitment.Projection.mapCommitmentToDto }
+          Assessment =
+            { Update =
                 fun req ->
                     deps.AssessmentAggregate.Update req
-                    |> TaskResult.map SupplierCommitmentAssessment.Projections.mapAssessmentToDto
-                    |> TaskResult.mapError mapAppErrorToApiError
-        }
-
-    let healthApi: SupplierCollaborationHealthApi =
-        {
-            Publish =
+                    |> TaskResult.map SupplierCommitmentAssessment.Projection.mapAssessmentToDto }
+          Health =
+            { Publish =
                 fun req ->
                     deps.HealthAggregate.Publish req
                     |> TaskResult.map (fun health ->
@@ -61,12 +65,13 @@ let create (deps: CollaborateWithSuppliersApisDependencies) : CollaborateWithSup
                               SupplierClassifications = []
                               ResponsivenessTrends = []
                               CommitmentAccuracyTrends = []
-                              RecommendationSignals = [] })
-                    |> TaskResult.mapError mapAppErrorToApiError
-        }
+                              RecommendationSignals = [] }) } }
 
-    {
-        Commitment = commitmentApi
-        Assessment = assessmentApi
-        Health = healthApi
-    }
+    let toPublicApi (internalApis: Capabilities) : CollaborateWithSuppliersApis =
+        { Commitment =
+            { RecordEnterpriseRequest = internalApis.Commitment.RecordEnterpriseRequest >> TaskResult.mapError mapAppErrorToApiError
+              RecordSupplierResponse = internalApis.Commitment.RecordSupplierResponse >> TaskResult.mapError mapAppErrorToApiError }
+          Assessment =
+            { Update = internalApis.Assessment.Update >> TaskResult.mapError mapAppErrorToApiError }
+          Health =
+            { Publish = internalApis.Health.Publish >> TaskResult.mapError mapAppErrorToApiError } }

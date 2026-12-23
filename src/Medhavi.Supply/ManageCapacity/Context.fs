@@ -11,14 +11,12 @@ open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
 open Medhavi.Contracts.Supply
 open Medhavi.Supply
-open Medhavi.Supply.ArsIdentifiers
-open Workflows
 open Medhavi.Supply.ManageCapacity.CapacityHealth.Model
 open Medhavi.Supply.ManageCapacity.CapacityHealth.Policies
 open Medhavi.Supply.ManageCapacity.CapacityPosition.Model
 open Medhavi.Supply.ManageCapacity.CapacityPosition.Policies
 
-type ManageCapacityContext =
+type Context =
     { Commands: ManageCapacityApis
       PositionQueries: QueryService<CapacityPositionAssessmentDto, PhysicalResourceId>
       HealthQueries: QueryService<CapacityHealthAssessmentDto, CapacityHealthAssessmentId>
@@ -41,7 +39,7 @@ module Context =
         (defaultResourceId: string)
         (defaultScopeId: string)
         (defaultPeriodId: string)
-        : TaskResult<ManageCapacityContext, ApplicationError> =
+        : TaskResult<Context, ApplicationError> =
         taskResult {
 
             // 1. Projections
@@ -49,19 +47,19 @@ module Context =
                 positionRepo.GetAll ()
                 |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
-            let posInitial = CapacityPosition.Projections.seedFromAggregates posAggs
+            let posInitial = CapacityPosition.Projection.seedFromAggregates posAggs
             let posFilter = [ ArsIdentifiers.EnterpriseEvents.capacityPositionAssessmentChanged.Id ] |> EnvelopeFilter.EventTypes
             let! posQueryCtx: ProjectionContext<CapacityPositionAssessmentDto, PhysicalResourceId> =
-                positionQueryService CapacityPosition.Projections.apply posFilter posInitial "CapacityPosition"
+                positionQueryService CapacityPosition.Projection.apply posFilter posInitial "CapacityPosition"
 
             let! healthAggs: CapacityHealthAssessment list =
                 healthRepo.GetAll ()
                 |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
-            let healthInitial = CapacityHealth.Projections.seedFromAggregates healthAggs
+            let healthInitial = CapacityHealth.Projection.seedFromAggregates healthAggs
             let healthFilter = [ ArsIdentifiers.EnterpriseEvents.capacityHealthAssessmentPublished.Id ] |> EnvelopeFilter.EventTypes
             let! healthQueryCtx: ProjectionContext<CapacityHealthAssessmentDto, CapacityHealthAssessmentId> =
-                healthQueryService CapacityHealth.Projections.apply healthFilter healthInitial "CapacityHealth"
+                healthQueryService CapacityHealth.Projection.apply healthFilter healthInitial "CapacityHealth"
 
             // 2. Scope Positions Provider for Health synthesis
             let scopePositionsProvider (scopeId: PlanningScopeId) : Task<CapacityPositionFact list> =
@@ -94,13 +92,14 @@ module Context =
             let healthApi = CapacityHealth.Capabilities.create healthRepo publishKnowledge healthPolicy healthDeps ports scopePositionsProvider
 
             // 4. Parent Capability API
-            let apis = Capabilities.create posApi healthApi
+            let internalApis = Capabilities.create posApi healthApi
+            let apis = Capabilities.toPublicApi internalApis
 
             // 5. Background Workflows
             let wfDeps: ManageCapacityWorkflowDependencies =
                 { Subscribe = positionDeps.Subscribe
                   DispatchEnvelope = positionDeps.DispatchEnvelope
-                  Apis = apis
+                  Apis = internalApis
                   DefaultResourceId = defaultResourceId
                   DefaultScopeId = defaultScopeId
                   DefaultPeriodId = defaultPeriodId }

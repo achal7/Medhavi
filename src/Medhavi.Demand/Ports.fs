@@ -9,7 +9,7 @@ type IsItemExists = ItemId -> TaskResult<bool, ApplicationError>
 type IsHighPriorityItem = ItemId -> TaskResult<bool, ApplicationError>
 type IsLocationExists = LocationId -> TaskResult<bool, ApplicationError>
 type IsPlanningScopeExists = PlanningScopeId -> TaskResult<bool, ApplicationError>
-type SourceReliability = string -> Task<decimal>
+type SourceReliability = string -> TaskResult<decimal, ApplicationError>
 type GetHistoricalDemands = PlanningScopeId -> int -> TaskResult<DemandId list, ApplicationError>
 type GetPublishedDemands = PlanningScopeId -> TaskResult<int * DemandId list, ApplicationError>
 type GetTotalSeriesCount = PlanningScopeId -> TaskResult<int, ApplicationError>
@@ -23,7 +23,7 @@ type GetAnalogItem = ItemId -> TaskResult<ItemId option, ApplicationError>
 type TryGetLatestForecastAgeHours = ItemId -> LocationId -> Timestamp -> Task<int option>
 type TryEstimateRefreshWapeImprovement = ItemId -> LocationId -> Task<decimal option>
 
-type IsScenarioAdjustmentActivePort = ScenarioAdjustmentId -> Task<bool>
+type IsScenarioAdjustmentActivePort = ScenarioAdjustmentId -> TaskResult<bool, ApplicationError>
 
 /// Pure domain fact representing a demand pinned in a Published Enterprise Picture version (BR-D-400).
 /// Replaces Contracts DemandDto so pure domain Behaviors never depend on Medhavi.Contracts.

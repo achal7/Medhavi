@@ -54,19 +54,6 @@ module TaskResult =
     /// Convert TaskResult to Task<Result<'T, 'E>>
     let toTask (TaskResult: TaskResult<'T, 'E>) : Task<Result<'T, 'E>> = TaskResult
 
-    /// Convert TaskResult to Task<'T> (throws on Error)
-    /// Note: Consider using Result-based APIs instead of throwing
-    let toTaskValue (taskResult: TaskResult<'T, 'E>) : Task<'T> =
-        task {
-            let! result = taskResult
-
-            match result with
-            | Ok value -> return value
-            | Error err ->
-                // Explicitly handle error case - throw with clear message
-                return raise(InvalidOperationException($"TaskResult failed with error: %A{err}"))
-        }
-
     /// Lift a function to the TaskResult world (functor operation)
     let map (f: 'T -> 'U) (x: TaskResult<'T, 'E>) : TaskResult<'U, 'E> =
         task {
@@ -86,7 +73,7 @@ module TaskResult =
         task {
             let! fResult = fTaskResult
             let! xResult = xTaskResult
-            return Medhavi.Common.Result.apply fResult xResult
+            return Result.apply fResult xResult
         }
 
     /// Create a successful TaskResult
@@ -122,7 +109,6 @@ module TaskResult =
     /// Sequence a list of TaskResults
     let sequence (TaskResults: TaskResult<'T, 'E> list) : TaskResult<'T list, 'E> =
         let (<*>) = apply
-        let (<!>) = map
         let cons head tail = head :: tail
         let consA = return' cons
         List.foldBack (fun x acc -> consA <*> x <*> acc) TaskResults (return' [])

@@ -2,15 +2,18 @@ namespace Medhavi.Supply
 
 open System
 open System.Threading.Tasks
+open Medhavi.Common
+open Medhavi.Foundation.Contracts
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 
 type ItemExistsPort = ItemId -> Task<bool>
 type LocationExistsPort = LocationId -> Task<bool>
 type SupplierExistsPort = SupplierId -> Task<bool>
-type SourceReliabilityPort = string -> Task<decimal>
+type SourceReliabilityPort = string -> TaskResult<decimal, ApplicationError>
 type DuplicateCheckPort = string -> Timestamp -> TimeSpan -> Task<bool>
 type PlanningScopeExistsPort = PlanningScopeId -> Task<bool>
-type ForecastHorizonExistsPort = ForecastHorizonId -> Task<bool>
+type ForecastHorizonExistsPort = ForecastHorizonId -> TaskResult<bool, ApplicationError>
 
 /// Supply fact referenced by a Published Enterprise Picture version
 type SupplyFact =
@@ -57,11 +60,11 @@ type ResourceCapacityFact =
 
 type GetDemandForecastPort = PlanningScopeId -> ForecastHorizonId -> Task<DemandForecastFact list>
 type GetBomComponentsPort = ItemId -> Task<BomComponentFact list>
-type GetResourceCapacityPort = PhysicalResourceId -> int -> Task<decimal>
+type GetResourceCapacityPort = PhysicalResourceId -> int -> TaskResult<decimal, ApplicationError>
 type GetSourcingAllocationsPort = ItemId -> Task<SourcingAllocationFact list>
-type GetLeadTimeDaysPort = ItemId -> Task<int>
-type GetSafetyStockBufferPort = ItemId -> LocationId -> Task<decimal>
-type EvaluationPeriodExistsPort = EvaluationPeriodId -> Task<bool>
+type GetLeadTimeDaysPort = ItemId -> TaskResult<int, ApplicationError>
+type GetSafetyStockBufferPort = ItemId -> LocationId -> TaskResult<decimal, ApplicationError>
+type EvaluationPeriodExistsPort = EvaluationPeriodId -> TaskResult<bool, ApplicationError>
 
 // ---------- Inventory Domain Facts & Ports ----------
 
@@ -86,10 +89,10 @@ type ItemValuationFact =
       ShelfLifeDays: int option
       RemainingLifetimeDemand: decimal option }
 
-type GetItemLocationInventoryPort = ItemId -> LocationId -> Task<ItemLocationInventoryFacts>
-type GetDemandStatisticsPort = ItemId -> LocationId -> Task<DemandStatisticsFact>
-type GetLeadTimeStatisticsPort = ItemId -> LocationId -> Task<LeadTimeStatisticsFact>
-type GetItemValuationPort = ItemId -> Task<ItemValuationFact>
+type GetItemLocationInventoryPort = ItemId -> LocationId -> TaskResult<ItemLocationInventoryFacts, ApplicationError>
+type GetDemandStatisticsPort = ItemId -> LocationId -> TaskResult<DemandStatisticsFact, ApplicationError>
+type GetLeadTimeStatisticsPort = ItemId -> LocationId -> TaskResult<LeadTimeStatisticsFact, ApplicationError>
+type GetItemValuationPort = ItemId -> TaskResult<ItemValuationFact, ApplicationError>
 type GetScopeItemLocationsPort = PlanningScopeId -> Task<(ItemId * LocationId) list>
 
 // ---------- Capacity Domain Facts & Ports ----------
@@ -119,8 +122,8 @@ type ResourceLoadFact =
       ProjectedPlannedHours: decimal
       DownstreamDependentJobsCount: int }
 
-type GetResourceCapacityFactsPort = PhysicalResourceId -> Timestamp -> Timestamp -> Task<ResourceCapacityFacts>
-type GetResourceLoadFactsPort = PhysicalResourceId -> Timestamp -> Timestamp -> Task<ResourceLoadFact>
+type GetResourceCapacityFactsPort = PhysicalResourceId -> Timestamp -> Timestamp -> TaskResult<ResourceCapacityFacts, ApplicationError>
+type GetResourceLoadFactsPort = PhysicalResourceId -> Timestamp -> Timestamp -> TaskResult<ResourceLoadFact, ApplicationError>
 type GetScopeResourcesPort = PlanningScopeId -> Task<PhysicalResourceId list>
 
 // ---------- CA-S-005 Collaborate with Suppliers Ports ----------
@@ -169,7 +172,7 @@ type SupplierCandidateFact =
 type GetItemPurchasingParametersPort = ItemId -> LocationId -> Task<ItemPurchasingParametersFact option>
 type GetCandidateSuppliersPort = ItemId -> LocationId -> Task<SupplierCandidateFact list>
 type GetActiveDisruptionSignalsPort = ItemId -> LocationId -> Task<string list>
-type GetFutureNetGapsPort = ItemId -> LocationId -> Timestamp -> TimeSpan -> Task<decimal>
+type GetFutureNetGapsPort = ItemId -> LocationId -> Timestamp -> TimeSpan -> TaskResult<decimal, ApplicationError>
 
 // ---------- Scheduling Domain Facts & Ports (CA-S-007) ----------
 
@@ -213,7 +216,7 @@ type ActiveScheduleFact =
 
 type GetPlannedProductionRequirementsPort = PhysicalResourceId -> PlanningPeriodId -> Task<PlannedProductionRequirementFact list>
 type GetResourceAvailabilityFactsPort = PhysicalResourceId -> PlanningPeriodId -> Task<ResourceAvailabilityFact option>
-type GetChangeoverMatrixPort = PhysicalResourceId -> Task<ChangeoverMatrixFact>
+type GetChangeoverMatrixPort = PhysicalResourceId -> TaskResult<ChangeoverMatrixFact, ApplicationError>
 type GetActiveSchedulesForScopePort = PlanningScopeId -> PlanningPeriodId -> Task<ActiveScheduleFact list>
 type GetPriorActiveScheduleFactPort = PhysicalResourceId -> PlanningPeriodId -> ScheduleType -> Task<ActiveScheduleFact option>
 
@@ -241,12 +244,12 @@ type DockCapacityFact =
       CapacityUnits: decimal
       AllocatedUnits: decimal }
 
-type DistributionRequirementExistsPort = DistributionRequirementId -> Task<bool>
+type DistributionRequirementExistsPort = DistributionRequirementId -> TaskResult<bool, ApplicationError>
 type GetTransferRequirementPort = DistributionRequirementId -> Task<TransferRequirementFact option>
 type GetCandidateTransportationLanesPort = ItemId -> LocationId -> Task<CandidateLaneFact list>
 type GetSourceInventoryPositionsPort = ItemId -> LocationId list -> Task<Map<LocationId, decimal>>
 type GetDockCapacityPort = LocationId -> Timestamp -> Task<DockCapacityFact option>
-type IsSupplyPlanPublishedPort = PlanningScopeId -> Task<bool>
+type IsSupplyPlanPublishedPort = PlanningScopeId -> TaskResult<bool, ApplicationError>
 
 /// Decoupled read-only fact representing an active distribution recommendation for baseline composition (AB-S-071)
 type ActiveDistributionRecommendationFact =
@@ -281,7 +284,7 @@ type BaselineSupplyFact =
       BufferDays: decimal }
 
 type GetBaselineSupplyFactPort = string -> Task<BaselineSupplyFact option>
-type GetCorroboratingSignalsCountPort = string -> TimeSpan -> Task<int>
+type GetCorroboratingSignalsCountPort = string -> TimeSpan -> TaskResult<int, ApplicationError>
 
 // ---------- Evaluate Supply Quality Facts & Ports (CA-S-010) ----------
 
@@ -317,7 +320,7 @@ type ScopePrerequisitesFact =
       HasSupplierCollaborationHealthAssessment: bool
       IsEvaluationPeriodComplete: bool }
 
-type GetScopePrerequisitesPort = PlanningScopeId -> PlanningHorizon -> EvaluationPeriodId -> Task<ScopePrerequisitesFact>
+type GetScopePrerequisitesPort = PlanningScopeId -> PlanningHorizon -> EvaluationPeriodId -> TaskResult<ScopePrerequisitesFact, ApplicationError>
 type GetDimensionalOutcomesForScopePort = PlanningScopeId -> PlanningHorizon -> EvaluationPeriodId -> Task<DimensionalOutcomeFact list>
 type GetPriorPublishedQualityAssessmentPort = PlanningScopeId -> PlanningHorizon -> EvaluationPeriodId -> Task<string option>
 type GetQualityEvaluationContextPort = PlanningScopeId -> EvaluationPeriodId -> Task<QualityEvaluationContextFact option>
@@ -370,7 +373,7 @@ type ActiveExceptionFact =
       BusinessImpact: string
       Urgency: string }
 
-type GetScopeExceptionPrerequisitesPort = PlanningScopeId -> Task<bool>
+type GetScopeExceptionPrerequisitesPort = PlanningScopeId -> TaskResult<bool, ApplicationError>
 type GetSupplyChangeEvidencePort = PlanningScopeId -> Task<SupplyChangeEvidenceFact list>
 type GetQualityEvidencePort = PlanningScopeId -> Task<QualityEvidenceFact option>
 type GetOperationalEvidencePort = PlanningScopeId -> Task<OperationalPositionEvidenceFact list>
@@ -383,7 +386,7 @@ type PlanTriggerVersionsFact =
       ForecastPublicationVersion: int option
       EnterprisePictureVersion: int64 option }
 
-type GetPlanTriggerVersionsPort = PlanningScopeId -> Task<PlanTriggerVersionsFact>
+type GetPlanTriggerVersionsPort = PlanningScopeId -> TaskResult<PlanTriggerVersionsFact, ApplicationError>
 
 /// Clean Supply Domain Query Ports (Zero Notification Ports; all events dispatched via Envelope Store)
 type SupplyPorts =

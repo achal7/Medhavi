@@ -4,8 +4,8 @@ open System.Threading.Tasks
 open Medhavi.SemanticModel
 
 let resolveItemPriorityAndSegment
-    (priorityCtx: PrioritizeDemand.Context.PlanningPriorityContext)
-    (segmentCtx: SegmentDemand.Context.PlanningClassificationContext)
+    (priorityCtx: PrioritizeDemand.Context)
+    (segmentCtx: SegmentDemand.Context)
     (itemId: ItemId)
     : Task<(string * decimal * string option * string option) option> =
     task {

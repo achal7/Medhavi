@@ -1145,69 +1145,160 @@ let validatePayload (payload: DemandPolicyPayload) : Validation<unit, string * s
             @ approachChecks
         )
 
-let private verifyTrack
+type private ActiveDemandPolicies =
+    {
+        DataAcceptance: DemandDataAcceptancePolicy
+        Materiality: MaterialityPolicy
+        Cadence: CadencePolicy
+        DemandSensing: DemandSensingPolicy
+        ForecastRefreshTrigger: ForecastRefreshTriggerPolicy
+        ForecastModelGovernance: ForecastModelGovernancePolicy
+        UnforecastableSeries: UnforecastableSeriesPolicy
+        ForecastPublicationGovernance: ForecastPublicationGovernancePolicy
+        ForecastOverrideAuthorization: ForecastOverrideAuthorizationPolicy
+        ForecastModelParameters: ForecastModelParametersPolicy
+        Segmentation: SegmentationPolicy
+        SegmentationOverride: SegmentationOverridePolicy
+        Classification: ClassificationPolicy
+        ClassificationOverride: ClassificationOverridePolicy
+        Prioritization: PrioritizationPolicy
+        PrioritizationOverride: PrioritizationOverridePolicy
+        ForecastMeasurement: ForecastMeasurementPolicy
+        DemandExceptionEvidence: DemandExceptionEvidencePolicy
+        ExplanationGovernance: ExplanationGovernancePolicy
+        LearningAnalysis: LearningAnalysisPolicy
+        InterventionModelingGovernance: InterventionModelingGovernancePolicy
+    }
+
+let private resolveTrack
     (name: string)
     (track: PolicyTrack<'TDto>)
     (mapFn: 'TDto -> Result<'TPolicy, string>)
-    : Result<unit, string list> =
-    activePolicy track |> Result.bind mapFn |> Result.map(fun _ -> ()) |> Result.mapError(fun e -> [ $"{name}: {e}" ])
+    : Result<'TPolicy, string list> =
+    activePolicy track |> Result.bind mapFn |> Result.mapError(fun e -> [ $"{name}: {e}" ])
 
-let private makePolicyReader
-    (getCatalog: unit -> Task<DemandPolicyCatalogDto>)
-    (project: DemandPolicyCatalogDto -> PolicyTrack<'TDto>)
-    (mapFn: 'TDto -> Result<'TPolicy, string>)
-    : unit -> Task<'TPolicy> =
-    fun () ->
-        task {
-            let! catalog = getCatalog()
+let private errorsOf (res: Result<'T, string list>) =
+    match res with
+    | Ok _ -> []
+    | Error es -> es
 
-            match catalog |> project |> activePolicy |> Result.bind mapFn with
-            | Ok p -> return p
-            | Error msg -> return raise(InvalidOperationException($"Demand policy invariant violated: {msg}"))
-        }
+let private resolveActivePolicies (catalog: DemandPolicyCatalogDto) : Result<ActiveDemandPolicies, string list> =
+    let rDataAcceptance = resolveTrack "DataAcceptance" catalog.DataAcceptance fromDataAcceptanceDto
+    let rMateriality = resolveTrack "Materiality" catalog.Materiality fromMaterialityDto
+    let rCadence = resolveTrack "Cadence" catalog.Cadence fromCadenceDto
+    let rDemandSensing = resolveTrack "DemandSensing" catalog.DemandSensing fromDemandSensingDto
+    let rRefresh = resolveTrack "ForecastRefreshTrigger" catalog.ForecastRefreshTrigger fromForecastRefreshTriggerDto
+    let rModelGov = resolveTrack "ForecastModelGovernance" catalog.ForecastModelGovernance fromForecastModelGovernanceDto
+    let rUnforecastable = resolveTrack "UnforecastableSeries" catalog.UnforecastableSeries fromUnforecastableSeriesDto
+    let rPubGov = resolveTrack "ForecastPublicationGovernance" catalog.ForecastPublicationGovernance fromForecastPublicationGovernanceDto
+    let rOvrAuth = resolveTrack "ForecastOverrideAuthorization" catalog.ForecastOverrideAuthorization fromForecastOverrideAuthDto
+    let rModelParams = resolveTrack "ForecastModelParameters" catalog.ForecastModelParameters fromForecastModelParamsDto
+    let rSeg = resolveTrack "Segmentation" catalog.Segmentation fromSegmentationDto
+    let rSegOvr = resolveTrack "SegmentationOverride" catalog.SegmentationOverride fromSegmentationOverrideDto
+    let rCls = resolveTrack "Classification" catalog.Classification fromClassificationDto
+    let rClsOvr = resolveTrack "ClassificationOverride" catalog.ClassificationOverride fromClassificationOverrideDto
+    let rPri = resolveTrack "Prioritization" catalog.Prioritization fromPrioritizationDto
+    let rPriOvr = resolveTrack "PrioritizationOverride" catalog.PrioritizationOverride fromPrioritizationOverrideDto
+    let rMeas = resolveTrack "ForecastMeasurement" catalog.ForecastMeasurement fromForecastMeasurementDto
+    let rExc = resolveTrack "DemandExceptionEvidence" catalog.DemandExceptionEvidence fromDemandExceptionEvidenceDto
+    let rExp = resolveTrack "ExplanationGovernance" catalog.ExplanationGovernance fromExplanationGovernanceDto
+    let rLearn = resolveTrack "LearningAnalysis" catalog.LearningAnalysis fromLearningAnalysisDto
+    let rInt = resolveTrack "InterventionModelingGovernance" catalog.InterventionModelingGovernance fromInterventionModelingDto
 
-let private validateCatalog (catalog: DemandPolicyCatalogDto) : Result<unit, string list> =
-    let checks =
+    match
+        rDataAcceptance,
+        rMateriality,
+        rCadence,
+        rDemandSensing,
+        rRefresh,
+        rModelGov,
+        rUnforecastable,
+        rPubGov,
+        rOvrAuth,
+        rModelParams,
+        rSeg,
+        rSegOvr,
+        rCls,
+        rClsOvr,
+        rPri,
+        rPriOvr,
+        rMeas,
+        rExc,
+        rExp,
+        rLearn,
+        rInt
+    with
+    | Ok da,
+      Ok mat,
+      Ok cad,
+      Ok ds,
+      Ok refT,
+      Ok mg,
+      Ok unf,
+      Ok pg,
+      Ok oa,
+      Ok mp,
+      Ok seg,
+      Ok segO,
+      Ok cls,
+      Ok clsO,
+      Ok pri,
+      Ok priO,
+      Ok meas,
+      Ok exc,
+      Ok exp,
+      Ok lrn,
+      Ok intv ->
+        Ok
+            {
+                DataAcceptance = da
+                Materiality = mat
+                Cadence = cad
+                DemandSensing = ds
+                ForecastRefreshTrigger = refT
+                ForecastModelGovernance = mg
+                UnforecastableSeries = unf
+                ForecastPublicationGovernance = pg
+                ForecastOverrideAuthorization = oa
+                ForecastModelParameters = mp
+                Segmentation = seg
+                SegmentationOverride = segO
+                Classification = cls
+                ClassificationOverride = clsO
+                Prioritization = pri
+                PrioritizationOverride = priO
+                ForecastMeasurement = meas
+                DemandExceptionEvidence = exc
+                ExplanationGovernance = exp
+                LearningAnalysis = lrn
+                InterventionModelingGovernance = intv
+            }
+    | _ ->
         [
-            verifyTrack "DataAcceptance" catalog.DataAcceptance fromDataAcceptanceDto
-            verifyTrack "Materiality" catalog.Materiality fromMaterialityDto
-            verifyTrack "Cadence" catalog.Cadence fromCadenceDto
-            verifyTrack "DemandSensing" catalog.DemandSensing fromDemandSensingDto
-            verifyTrack "ForecastRefreshTrigger" catalog.ForecastRefreshTrigger fromForecastRefreshTriggerDto
-            verifyTrack "ForecastModelGovernance" catalog.ForecastModelGovernance fromForecastModelGovernanceDto
-            verifyTrack "UnforecastableSeries" catalog.UnforecastableSeries fromUnforecastableSeriesDto
-            verifyTrack
-                "ForecastPublicationGovernance"
-                catalog.ForecastPublicationGovernance
-                fromForecastPublicationGovernanceDto
-            verifyTrack
-                "ForecastOverrideAuthorization"
-                catalog.ForecastOverrideAuthorization
-                fromForecastOverrideAuthDto
-            verifyTrack "ForecastModelParameters" catalog.ForecastModelParameters fromForecastModelParamsDto
-            verifyTrack "Segmentation" catalog.Segmentation fromSegmentationDto
-            verifyTrack "SegmentationOverride" catalog.SegmentationOverride fromSegmentationOverrideDto
-            verifyTrack "Classification" catalog.Classification fromClassificationDto
-            verifyTrack "ClassificationOverride" catalog.ClassificationOverride fromClassificationOverrideDto
-            verifyTrack "Prioritization" catalog.Prioritization fromPrioritizationDto
-            verifyTrack "PrioritizationOverride" catalog.PrioritizationOverride fromPrioritizationOverrideDto
-            verifyTrack "ForecastMeasurement" catalog.ForecastMeasurement fromForecastMeasurementDto
-            verifyTrack "DemandExceptionEvidence" catalog.DemandExceptionEvidence fromDemandExceptionEvidenceDto
-            verifyTrack "ExplanationGovernance" catalog.ExplanationGovernance fromExplanationGovernanceDto
-            verifyTrack "LearningAnalysis" catalog.LearningAnalysis fromLearningAnalysisDto
-            verifyTrack
-                "InterventionModelingGovernance"
-                catalog.InterventionModelingGovernance
-                fromInterventionModelingDto
+            errorsOf rDataAcceptance
+            errorsOf rMateriality
+            errorsOf rCadence
+            errorsOf rDemandSensing
+            errorsOf rRefresh
+            errorsOf rModelGov
+            errorsOf rUnforecastable
+            errorsOf rPubGov
+            errorsOf rOvrAuth
+            errorsOf rModelParams
+            errorsOf rSeg
+            errorsOf rSegOvr
+            errorsOf rCls
+            errorsOf rClsOvr
+            errorsOf rPri
+            errorsOf rPriOvr
+            errorsOf rMeas
+            errorsOf rExc
+            errorsOf rExp
+            errorsOf rLearn
+            errorsOf rInt
         ]
-
-    let errors =
-        checks
-        |> List.collect(function
-            | Ok _ -> []
-            | Error es -> es)
-
-    if List.isEmpty errors then Ok() else Error errors
+        |> List.concat
+        |> Error
 
 let private applyUpdate
     (catalog: DemandPolicyCatalogDto)
@@ -1363,6 +1454,7 @@ let private resetPayloadFor (policyId: string) : Result<DemandPolicyPayload, str
 
 type private StoreMsg =
     | GetCatalog of AsyncReplyChannel<DemandPolicyCatalogDto>
+    | GetActivePolicies of AsyncReplyChannel<ActiveDemandPolicies>
     | SavePolicy of SaveDemandPolicyReq * AsyncReplyChannel<Result<DemandPolicyCatalogDto, ApiError>>
     | ResetPolicy of string * AsyncReplyChannel<Result<DemandPolicyCatalogDto, ApiError>>
     | Stop of AsyncReplyChannel<unit>
@@ -1381,7 +1473,7 @@ let create
             storage.ReadDocument PolicyDocumentKey ct
             |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure("Demand", pf))
 
-        let! (initialCatalog: DemandPolicyCatalogDto) =
+        let! (initialCatalog: DemandPolicyCatalogDto, initialActive: ActiveDemandPolicies) =
             match rawOpt with
             | Some(json: string) ->
                 try
@@ -1396,8 +1488,8 @@ let create
                     | parsedObj ->
                         let parsed = unbox<DemandPolicyCatalogDto> parsedObj
 
-                        match validateCatalog parsed with
-                        | Ok() -> TaskResult.return' parsed
+                        match resolveActivePolicies parsed with
+                        | Ok active -> TaskResult.return'(parsed, active)
                         | Error errs -> TaskResult.fail(StartupError.InvalidPolicy("Demand", String.concat "; " errs))
                 with ex ->
                     TaskResult.fail(
@@ -1406,13 +1498,17 @@ let create
             | None ->
                 let seeded = defaultCatalog(clock())
 
-                persistCatalog storage seeded ct
-                |> TaskResult.map(fun () -> seeded)
-                |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure("Demand", pf))
+                match resolveActivePolicies seeded with
+                | Error errs ->
+                    TaskResult.fail(StartupError.InvalidPolicy("Demand", String.concat "; " errs))
+                | Ok active ->
+                    persistCatalog storage seeded ct
+                    |> TaskResult.map(fun () -> (seeded, active))
+                    |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure("Demand", pf))
 
         let agent =
             MailboxProcessor<StoreMsg>.Start(fun inbox ->
-                let rec loop (catalog: DemandPolicyCatalogDto) =
+                let rec loop (catalog: DemandPolicyCatalogDto) (active: ActiveDemandPolicies) =
                     async {
                         match! inbox.Receive() with
                         | Stop reply ->
@@ -1420,82 +1516,87 @@ let create
                             return ()
                         | GetCatalog ch ->
                             ch.Reply catalog
-                            return! loop catalog
+                            return! loop catalog active
+                        | GetActivePolicies ch ->
+                            ch.Reply active
+                            return! loop catalog active
                         | SavePolicy(req, ch) ->
                             match validatePayload req.Payload with
                             | Invalid errs ->
                                 ch.Reply(Error(ApiError.validationFailed(Map.ofList errs)))
-                                return! loop catalog
+                                return! loop catalog active
                             | Valid() ->
                                 let updated = applyUpdate catalog req.Payload (clock()) req.ChangeNote
 
-                                match! persistCatalog storage updated CancellationToken.None |> Async.AwaitTask with
-                                | Ok() ->
-                                    ch.Reply(Ok updated)
-                                    return! loop updated
-                                | Error pf ->
-                                    ch.Reply(Error(ApiError.infrastructureError pf.Message))
-                                    return! loop catalog
+                                match resolveActivePolicies updated with
+                                | Error errs ->
+                                    ch.Reply(Error(ApiError.validation(String.concat "; " errs)))
+                                    return! loop catalog active
+                                | Ok nextActive ->
+                                    match! persistCatalog storage updated CancellationToken.None |> Async.AwaitTask with
+                                    | Ok() ->
+                                        ch.Reply(Ok updated)
+                                        return! loop updated nextActive
+                                    | Error pf ->
+                                        ch.Reply(Error(ApiError.infrastructureError pf.Message))
+                                        return! loop catalog active
                         | ResetPolicy(policyId, ch) ->
                             match resetPayloadFor policyId with
                             | Error msg ->
                                 ch.Reply(Error(ApiError.validation msg))
-                                return! loop catalog
+                                return! loop catalog active
                             | Ok payload ->
                                 let updated = applyUpdate catalog payload (clock()) (Some "Reset to governed defaults")
 
-                                match! persistCatalog storage updated CancellationToken.None |> Async.AwaitTask with
-                                | Ok() ->
-                                    ch.Reply(Ok updated)
-                                    return! loop updated
-                                | Error pf ->
-                                    ch.Reply(Error(ApiError.infrastructureError pf.Message))
-                                    return! loop catalog
+                                match resolveActivePolicies updated with
+                                | Error errs ->
+                                    ch.Reply(Error(ApiError.validation(String.concat "; " errs)))
+                                    return! loop catalog active
+                                | Ok nextActive ->
+                                    match! persistCatalog storage updated CancellationToken.None |> Async.AwaitTask with
+                                    | Ok() ->
+                                        ch.Reply(Ok updated)
+                                        return! loop updated nextActive
+                                    | Error pf ->
+                                        ch.Reply(Error(ApiError.infrastructureError pf.Message))
+                                        return! loop catalog active
                     }
 
-                loop initialCatalog)
+                loop initialCatalog initialActive)
 
         let getCatalog () = agent.PostAndAsyncReply GetCatalog |> Async.StartAsTask
+        let getActive () = agent.PostAndAsyncReply GetActivePolicies |> Async.StartAsTask
+
+        let readActive (project: ActiveDemandPolicies -> 'TPolicy) : unit -> Task<'TPolicy> =
+            fun () ->
+                task {
+                    let! active = getActive()
+                    return project active
+                }
 
         let readers: DemandPolicyReaders =
             {
-                DataAcceptance = makePolicyReader getCatalog (fun c -> c.DataAcceptance) fromDataAcceptanceDto
-                Materiality = makePolicyReader getCatalog (fun c -> c.Materiality) fromMaterialityDto
-                Cadence = makePolicyReader getCatalog (fun c -> c.Cadence) fromCadenceDto
-                DemandSensing = makePolicyReader getCatalog (fun c -> c.DemandSensing) fromDemandSensingDto
-                ForecastRefreshTrigger =
-                    makePolicyReader getCatalog (fun c -> c.ForecastRefreshTrigger) fromForecastRefreshTriggerDto
-                ForecastModelGovernance =
-                    makePolicyReader getCatalog (fun c -> c.ForecastModelGovernance) fromForecastModelGovernanceDto
-                UnforecastableSeries =
-                    makePolicyReader getCatalog (fun c -> c.UnforecastableSeries) fromUnforecastableSeriesDto
-                ForecastPublicationGovernance =
-                    makePolicyReader
-                        getCatalog
-                        (fun c -> c.ForecastPublicationGovernance)
-                        fromForecastPublicationGovernanceDto
-                ForecastOverrideAuthorization =
-                    makePolicyReader getCatalog (fun c -> c.ForecastOverrideAuthorization) fromForecastOverrideAuthDto
-                ForecastModelParameters =
-                    makePolicyReader getCatalog (fun c -> c.ForecastModelParameters) fromForecastModelParamsDto
-                Segmentation = makePolicyReader getCatalog (fun c -> c.Segmentation) fromSegmentationDto
-                SegmentationOverride =
-                    makePolicyReader getCatalog (fun c -> c.SegmentationOverride) fromSegmentationOverrideDto
-                Classification = makePolicyReader getCatalog (fun c -> c.Classification) fromClassificationDto
-                ClassificationOverride =
-                    makePolicyReader getCatalog (fun c -> c.ClassificationOverride) fromClassificationOverrideDto
-                Prioritization = makePolicyReader getCatalog (fun c -> c.Prioritization) fromPrioritizationDto
-                PrioritizationOverride =
-                    makePolicyReader getCatalog (fun c -> c.PrioritizationOverride) fromPrioritizationOverrideDto
-                ForecastMeasurement =
-                    makePolicyReader getCatalog (fun c -> c.ForecastMeasurement) fromForecastMeasurementDto
-                DemandExceptionEvidence =
-                    makePolicyReader getCatalog (fun c -> c.DemandExceptionEvidence) fromDemandExceptionEvidenceDto
-                ExplanationGovernance =
-                    makePolicyReader getCatalog (fun c -> c.ExplanationGovernance) fromExplanationGovernanceDto
-                LearningAnalysis = makePolicyReader getCatalog (fun c -> c.LearningAnalysis) fromLearningAnalysisDto
-                InterventionModelingGovernance =
-                    makePolicyReader getCatalog (fun c -> c.InterventionModelingGovernance) fromInterventionModelingDto
+                DataAcceptance = readActive(fun a -> a.DataAcceptance)
+                Materiality = readActive(fun a -> a.Materiality)
+                Cadence = readActive(fun a -> a.Cadence)
+                DemandSensing = readActive(fun a -> a.DemandSensing)
+                ForecastRefreshTrigger = readActive(fun a -> a.ForecastRefreshTrigger)
+                ForecastModelGovernance = readActive(fun a -> a.ForecastModelGovernance)
+                UnforecastableSeries = readActive(fun a -> a.UnforecastableSeries)
+                ForecastPublicationGovernance = readActive(fun a -> a.ForecastPublicationGovernance)
+                ForecastOverrideAuthorization = readActive(fun a -> a.ForecastOverrideAuthorization)
+                ForecastModelParameters = readActive(fun a -> a.ForecastModelParameters)
+                Segmentation = readActive(fun a -> a.Segmentation)
+                SegmentationOverride = readActive(fun a -> a.SegmentationOverride)
+                Classification = readActive(fun a -> a.Classification)
+                ClassificationOverride = readActive(fun a -> a.ClassificationOverride)
+                Prioritization = readActive(fun a -> a.Prioritization)
+                PrioritizationOverride = readActive(fun a -> a.PrioritizationOverride)
+                ForecastMeasurement = readActive(fun a -> a.ForecastMeasurement)
+                DemandExceptionEvidence = readActive(fun a -> a.DemandExceptionEvidence)
+                ExplanationGovernance = readActive(fun a -> a.ExplanationGovernance)
+                LearningAnalysis = readActive(fun a -> a.LearningAnalysis)
+                InterventionModelingGovernance = readActive(fun a -> a.InterventionModelingGovernance)
             }
 
         let api: DemandPolicyApi =

@@ -1,6 +1,4 @@
-/// SE-S-040 — Capacity Position Command Capabilities
-/// Traces to: FS-S-030 (Maintain Capacity Position Understanding)
-module Medhavi.Supply.ManageCapacity.CapacityPosition.Capabilities
+namespace Medhavi.Supply.ManageCapacity.CapacityPosition
 
 open System.Threading.Tasks
 open Medhavi.Common
@@ -16,40 +14,43 @@ open Medhavi.Supply.ManageCapacity.CapacityPosition
 open Model
 open Policies
 
-type CapacityPositionAggregateApi =
+/// SE-S-040 — Capacity Position Command Capabilities
+/// Traces to: FS-S-030 (Maintain Capacity Position Understanding)
+type Capabilities =
     { Update: UpdateCapacityPositionReq -> Task<Result<CapacityPositionAssessment, ApplicationError>> }
 
-let create
-    (repo: Repository<CapacityPositionAssessment, PhysicalResourceId, CapacityPositionEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (deps: AggregateStages.EnvelopeStoreDependencies<CapacityPositionEvent>)
-    (ports: SupplyPorts)
-    (policy: CapacityManagementPolicy)
-    : CapacityPositionAggregateApi =
+module Capabilities =
+    let create
+        (repo: Repository<CapacityPositionAssessment, PhysicalResourceId, CapacityPositionEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (deps: AggregateStages.EnvelopeStoreDependencies<CapacityPositionEvent>)
+        (ports: SupplyPorts)
+        (policy: CapacityManagementPolicy)
+        : Capabilities =
 
-    let update (req: UpdateCapacityPositionReq) : Task<Result<CapacityPositionAssessment, ApplicationError>> =
-        taskResult {
-            let! cmd: UpdateCapacityPositionCmd = liftValidation (ACL.toUpdateCmd req)
+        let update (req: UpdateCapacityPositionReq) : Task<Result<CapacityPositionAssessment, ApplicationError>> =
+            taskResult {
+                let! cmd: UpdateCapacityPositionCmd = liftValidation (ACL.toUpdateCmd req)
 
-            // Fetch capacity and load facts asynchronously
-            let startTime = cmd.Timestamp
-            let endTime = Timestamp.addDays 7.0 cmd.Timestamp
-            let! capFacts: ResourceCapacityFacts = protect (ports.GetResourceCapacityFacts cmd.ResourceId startTime endTime)
-            let! loadFact: ResourceLoadFact = protect (ports.GetResourceLoadFacts cmd.ResourceId startTime endTime)
+                // Fetch capacity and load facts asynchronously
+                let startTime = cmd.Timestamp
+                let endTime = Timestamp.addDays 7.0 cmd.Timestamp
+                let! capFacts: ResourceCapacityFacts = ports.GetResourceCapacityFacts cmd.ResourceId startTime endTime
+                let! loadFact: ResourceLoadFact = ports.GetResourceLoadFacts cmd.ResourceId startTime endTime
 
-            let factsProvider _ : ResourceCapacityFacts * ResourceLoadFact =
-                (capFacts, loadFact)
+                let factsProvider _ : ResourceCapacityFacts * ResourceLoadFact =
+                    (capFacts, loadFact)
 
-            let decide = Behaviors.update factsProvider policy
+                let decide = Behaviors.update factsProvider policy
 
-            let pipeline =
-                CommandPipeline.create
-                    repo
-                    (fun (c: UpdateCapacityPositionCmd) -> c.ResourceId)
-                    decide
-                    deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun (c: UpdateCapacityPositionCmd) -> c.ResourceId)
+                        decide
+                        deps
 
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
 
-    { Update = update }
+        { Update = update }

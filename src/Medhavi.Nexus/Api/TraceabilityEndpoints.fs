@@ -46,7 +46,7 @@ let mapTraceabilityEndpoints (app: IEndpointRouteBuilder) : IEndpointRouteBuilde
                     let sevRes =
                         match sevOpt with
                         | None -> Ok None
-                        | Some s -> parseSeverity s |> Result.map (fun _ -> Some s)
+                        | Some s -> parseSeverity s |> Result.map Some
 
                     let limitRes = tryParseIntParam (ctx.Request.Query["limit"].ToString()) 1 5000 "limit"
                     let skipRes = tryParseIntParam (ctx.Request.Query["skip"].ToString()) 0 0 "skip"

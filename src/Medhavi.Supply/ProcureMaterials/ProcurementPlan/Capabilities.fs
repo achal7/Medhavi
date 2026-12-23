@@ -12,7 +12,7 @@ open Medhavi.Supply
 open Model
 open Behaviors
 
-type ProcurementPlanAggregateApi =
+type Capabilities =
     { Publish: PublishProcurementPlanReq -> Task<Result<ProcurementPlan, ApplicationError>> }
 
 module Capabilities =
@@ -23,7 +23,7 @@ module Capabilities =
         (deps: AggregateStages.EnvelopeStoreDependencies<ProcurementPlanEvent>)
         (factsProvider: ProcurementPlanFactsProvider)
         (policy: PlanPublicationPolicyConfig)
-        : ProcurementPlanAggregateApi =
+        : Capabilities =
 
         let publish (req: PublishProcurementPlanReq) : Task<Result<ProcurementPlan, ApplicationError>> =
             taskResult {

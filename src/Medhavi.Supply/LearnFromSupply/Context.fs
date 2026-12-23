@@ -12,12 +12,11 @@ open Medhavi.Foundation.Observation
 open Medhavi.Contracts.Supply
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
+open Medhavi.Supply.LearnFromSupply.SupplyLearning
 open Medhavi.Supply.LearnFromSupply.SupplyLearning.Model
-open Medhavi.Supply.LearnFromSupply.SupplyLearning.Policies
-open Medhavi.Supply.LearnFromSupply.SupplyLearning.Projections
 open Medhavi.Supply.LearnFromSupply.Workflows
 
-type SupplyLearningContext =
+type Context =
     { Commands: SupplyLearningApi
       Queries: QueryService<SupplyLearningDto, SupplyLearningId>
       Dispose: unit -> unit }
@@ -29,8 +28,8 @@ module Context =
         (deps: EnvelopeStoreDependencies<SupplyLearningEvent>)
         (publishKnowledge: KnowledgeRepresentation)
         (createQueryService: CreateQueryService<SupplyLearningEvent, SupplyLearningDto, SupplyLearningId>)
-        (policy: LearningPolicy)
-        : TaskResult<SupplyLearningContext, ApplicationError> =
+        (policy: Policies.LearningPolicy)
+        : TaskResult<Context, ApplicationError> =
         taskResult {
 
             // 1. Seed projection read model from repository
@@ -39,7 +38,7 @@ module Context =
                 |> TaskResult.ofTask
                 |> TaskResult.mapError (fun repoErr -> Infrastructure(Database(sprintf "%A" repoErr)))
 
-            let state = seedFromAggregates aggregates
+            let state = Projection.seedFromAggregates aggregates
 
             let validEventTypes =
                 [ EnterpriseEvents.supplyLearningRecorded.Id
@@ -48,25 +47,25 @@ module Context =
 
             // 2. Initialize projection query service
             let! queryCtx: ProjectionContext<SupplyLearningDto, SupplyLearningId> =
-                createQueryService apply validEventTypes state "SupplyLearning"
+                createQueryService Projection.apply validEventTypes state "SupplyLearning"
 
             // 3. Instantiate child aggregate API
             let aggregateApi =
-                SupplyLearning.Capabilities.create
+                Capabilities.create
                     repo
                     publishKnowledge
                     policy
                     deps
 
             // 4. Instantiate capability public API
-            let commands =
-                Capabilities.create aggregateApi
+            let internalCommands = LearnFromSupply.Capabilities.create aggregateApi
+            let commands = Capabilities.toPublicApi internalCommands
 
             // 5. Wire automated workflow subscription
             let workflowDeps: SupplyLearningWorkflowDependencies =
                 { Subscribe = deps.Subscribe
                   DispatchEnvelope = deps.DispatchEnvelope
-                  LearningApi = commands }
+                  LearningApi = internalCommands }
 
             let! (sub1: IDisposable) = createSupplyLearningDiscoveryWorkflow workflowDeps CancellationToken.None
             let! (sub2: IDisposable) = createNotificationNodeWorkflow workflowDeps CancellationToken.None

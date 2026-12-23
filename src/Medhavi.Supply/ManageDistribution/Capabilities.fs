@@ -1,31 +1,35 @@
-/// CA-S-008 — Manage Distribution Capability Parent API
-/// Traces to: CR-S-019, CR-S-020, FS-S-080, FS-S-081, BN-S-070, BN-S-071
-module Medhavi.Supply.ManageDistribution.Capabilities
+namespace Medhavi.Supply.ManageDistribution
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Supply
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.AclHelpers
 
-let create
-    (recAggApi: DistributionRecommendation.Capabilities.DistributionRecommendationAggregateApi)
-    (planAggApi: DistributionPlan.Capabilities.DistributionPlanAggregateApi)
-    : ManageDistributionApis =
+type InternalRecommendationApi =
+    { Create: CreateDistributionRecommendationReq -> Task<Result<DistributionRecommendationDto, ApplicationError>> }
 
-    let handleCreateRec
-        (req: CreateDistributionRecommendationReq)
-        : Task<Result<DistributionRecommendationDto, ApiError>> =
-        recAggApi.Create req
-        |> TaskResult.map DistributionRecommendation.Projections.toDto
-        |> TaskResult.mapError mapAppErrorToApiError
+type InternalPlanApi =
+    { Publish: PublishDistributionPlanReq -> Task<Result<DistributionPlanDto, ApplicationError>> }
 
-    let handlePublishPlan (req: PublishDistributionPlanReq) : Task<Result<DistributionPlanDto, ApiError>> =
-        planAggApi.Publish req
-        |> TaskResult.map DistributionPlan.Projections.toDto
-        |> TaskResult.mapError mapAppErrorToApiError
+/// CA-S-008 — Manage Distribution Capability Parent API
+/// Traces to: CR-S-019, CR-S-020, FS-S-080, FS-S-081, BN-S-070, BN-S-071
+type Capabilities =
+    { Recommendation: InternalRecommendationApi
+      Plan: InternalPlanApi }
 
-    {
-        Recommendation = { Create = handleCreateRec }
-        Plan = { Publish = handlePublishPlan }
-    }
+module Capabilities =
+    let create
+        (recAggApi: DistributionRecommendation.Capabilities)
+        (planAggApi: DistributionPlan.Capabilities)
+        : Capabilities =
+        {
+            Recommendation = { Create = fun req -> recAggApi.Create req |> TaskResult.map DistributionRecommendation.Projection.toDto }
+            Plan = { Publish = fun req -> planAggApi.Publish req |> TaskResult.map DistributionPlan.Projection.toDto }
+        }
+
+    let toPublicApi (internalApis: Capabilities) : ManageDistributionApis =
+        {
+            Recommendation = { Create = internalApis.Recommendation.Create >> TaskResult.mapError mapAppErrorToApiError }
+            Plan = { Publish = internalApis.Plan.Publish >> TaskResult.mapError mapAppErrorToApiError }
+        }

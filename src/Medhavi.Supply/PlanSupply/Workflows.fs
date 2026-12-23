@@ -2,7 +2,6 @@ namespace Medhavi.Supply.PlanSupply
 
 open System
 open System.Threading
-open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Contracts.Supply
 open Medhavi.Foundation.Contracts
@@ -14,10 +13,10 @@ open Medhavi.Supply.PlanSupply.SupplyPlan.Model
 
 type PlanSupplyWorkflowDependencies =
     { PlanCodec: Codec<SupplyPlanDto>
-      Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
-      DispatchEnvelope: Envelope -> Task<unit>
-      Apis: Capabilities.PlanSupplyApis
-      GetPlanTriggerVersions: PlanningScopeId -> Task<PlanTriggerVersionsFact>
+      Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
+      DispatchEnvelope: Envelope -> TaskResult<unit, ApplicationError>
+      Apis: PlanSupply.Capabilities
+      GetPlanTriggerVersions: PlanningScopeId -> TaskResult<PlanTriggerVersionsFact, ApplicationError>
       DefaultScopeId: string
       DefaultHorizonId: string }
 
@@ -31,25 +30,29 @@ module Workflows =
         (deps: PlanSupplyWorkflowDependencies)
         (ct: CancellationToken)
         : TaskResult<IDisposable, ApplicationError> =
-        task {
-            let processEnvelope (envelope: Envelope) : Task<unit> =
-                task {
-                    let tryResolveFromNotification () =
-                        if envelope.EventType = ArsIdentifiers.BusinessNotifications.supplyUnderstandingPublished.Id then
-                            match Medhavi.Foundation.Codec.json<SupplyUnderstandingPublishedNotification>.Decode envelope.DataJson with
-                            | Ok n -> Some (n.PlanningScopeId, Some n.Version, None, Some (int64 n.EvidencePictureVersion))
-                            | Error _ -> None
-                        elif envelope.EventType = ArsIdentifiers.BusinessNotifications.forecastPublished.Id then
-                            match Medhavi.Foundation.Codec.json<ForecastPublishedNotification>.Decode envelope.DataJson with
-                            | Ok n -> Some (n.PlanningScopeId, None, Some n.VersionNumber, None)
-                            | Error _ -> None
-                        else
-                            None
+        let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+            task {
+                let triggerRes =
+                    if envelope.EventType = ArsIdentifiers.BusinessNotifications.supplyUnderstandingPublished.Id then
+                        match Medhavi.Foundation.Codec.json<SupplyUnderstandingPublishedNotification>.Decode envelope.DataJson with
+                        | Ok n -> Ok(Some (n.PlanningScopeId, Some n.Version, None, Some (int64 n.EvidencePictureVersion)))
+                        | Error err ->
+                            Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-002.BN-S-001:{envelope.EventId}: {err}"))
+                    elif envelope.EventType = ArsIdentifiers.BusinessNotifications.forecastPublished.Id then
+                        match Medhavi.Foundation.Codec.json<ForecastPublishedNotification>.Decode envelope.DataJson with
+                        | Ok n -> Ok(Some (n.PlanningScopeId, None, Some n.VersionNumber, None))
+                        | Error err ->
+                            Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-002.BN-D-011:{envelope.EventId}: {err}"))
+                    else
+                        Ok None
 
-                    match tryResolveFromNotification () with
-                    | None -> ()
-                    | Some (scopeId, notifSupplyVer, notifForecastVer, notifPicVer) ->
-                        let! portVersions = deps.GetPlanTriggerVersions scopeId
+                match triggerRes with
+                | Error pf -> return Error pf
+                | Ok None -> return Ok()
+                | Ok(Some (scopeId, notifSupplyVer, notifForecastVer, notifPicVer)) ->
+                    match! deps.GetPlanTriggerVersions scopeId with
+                    | Error err -> return Error err
+                    | Ok portVersions ->
                         let supplyVerOpt = notifSupplyVer |> Option.orElse portVersions.SupplyUnderstandingVersion
                         let forecastVerOpt = notifForecastVer |> Option.orElse portVersions.ForecastPublicationVersion
                         let picVerOpt = notifPicVer |> Option.orElse portVersions.EnterprisePictureVersion
@@ -63,143 +66,126 @@ module Workflows =
                                   ForecastPublicationVersion = forecastVer
                                   EnterprisePictureVersion = picVer }
 
-                            let! res = deps.Apis.Plan.Generate req
-                            match res with
-                            | Ok _ -> ()
-                            | Error _ -> ()
-                        | _ -> ()
-                }
+                            match! deps.Apis.Plan.Generate req with
+                            | Ok _ -> return Ok()
+                            | Error err -> return Error err
+                        | _ ->
+                            // Prerequisite versions not yet all published; wait for subsequent trigger notification.
+                            return Ok()
+            }
 
-            let filter =
-                [ ArsIdentifiers.BusinessNotifications.supplyUnderstandingPublished.Id
-                  ArsIdentifiers.BusinessNotifications.forecastPublished.Id ]
-                |> EnvelopeFilter.EventTypes
+        let filter =
+            [ ArsIdentifiers.BusinessNotifications.supplyUnderstandingPublished.Id
+              ArsIdentifiers.BusinessNotifications.forecastPublished.Id ]
+            |> EnvelopeFilter.EventTypes
 
-            try
-                let! sub = deps.Subscribe filter processEnvelope ct
-                return Ok sub
-            with ex ->
-                return Error (Infrastructure(EventStore($"Failed to subscribe plan trigger workflow: {ex.Message}")))
-        }
+        deps.Subscribe filter processEnvelope ct
 
     /// FS-S-011 / BW-S-011: Workflow evaluating Draft Supply Plan upon generation (EV-S-010 -> DE-S-011 -> EV-S-011)
     let createPlanEvaluationWorkflow
         (deps: PlanSupplyWorkflowDependencies)
         (ct: CancellationToken)
         : TaskResult<IDisposable, ApplicationError> =
-        task {
-            let processEnvelope (envelope: Envelope) : Task<unit> =
-                task {
-                    match Medhavi.Foundation.Codec.json<SupplyPlanEvent>.Decode envelope.DataJson with
-                    | Ok (SupplyPlanGenerated(plan, draftVer)) ->
-                        let req: EvaluateSupplyPlanReq =
-                            { PlanningScopeId = PlanningScopeId.value plan.PlanningScopeId
-                              ForecastHorizonId = ForecastHorizonId.value plan.ForecastHorizonId
-                              VersionNumber = draftVer }
+        let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+            task {
+                match Medhavi.Foundation.Codec.json<SupplyPlanEvent>.Decode envelope.DataJson with
+                | Ok (SupplyPlanGenerated(plan, draftVer)) ->
+                    let req: EvaluateSupplyPlanReq =
+                        { PlanningScopeId = PlanningScopeId.value plan.PlanningScopeId
+                          ForecastHorizonId = ForecastHorizonId.value plan.ForecastHorizonId
+                          VersionNumber = draftVer }
 
-                        let! res = deps.Apis.Plan.Evaluate req
-                        match res with
-                        | Ok _ -> ()
-                        | Error _ -> ()
-                    | _ -> ()
-                }
+                    match! deps.Apis.Plan.Evaluate req with
+                    | Ok _ -> return Ok()
+                    | Error err -> return Error err
+                | Ok _ -> return Ok()
+                | Error err ->
+                    return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-002.EV-S-010:{envelope.EventId}: {err}"))
+            }
 
-            let filter =
-                [ ArsIdentifiers.EnterpriseEvents.supplyPlanGenerated.Id ]
-                |> EnvelopeFilter.EventTypes
+        let filter =
+            [ ArsIdentifiers.EnterpriseEvents.supplyPlanGenerated.Id ]
+            |> EnvelopeFilter.EventTypes
 
-            try
-                let! sub = deps.Subscribe filter processEnvelope ct
-                return Ok sub
-            with ex ->
-                return Error (Infrastructure(EventStore($"Failed to subscribe plan evaluation workflow: {ex.Message}")))
-        }
+        deps.Subscribe filter processEnvelope ct
 
     /// FS-S-012 / BW-S-012: Workflow publishing accepted Supply Plan (EV-S-011 -> DE-S-012 -> EV-S-012 -> BN-S-010)
     let createPlanPublishWorkflow
         (deps: PlanSupplyWorkflowDependencies)
         (ct: CancellationToken)
         : TaskResult<IDisposable, ApplicationError> =
-        task {
-            let processEnvelope (envelope: Envelope) : Task<unit> =
-                task {
-                    match Medhavi.Foundation.Codec.json<SupplyPlanEvent>.Decode envelope.DataJson with
-                    | Ok (SupplyPlanEvaluated(plan, ver, _)) ->
-                        let req: PublishSupplyPlanReq =
-                            { PlanningScopeId = PlanningScopeId.value plan.PlanningScopeId
-                              ForecastHorizonId = ForecastHorizonId.value plan.ForecastHorizonId
-                              VersionNumber = ver
-                              IsOutCycle = false }
+        let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+            task {
+                match Medhavi.Foundation.Codec.json<SupplyPlanEvent>.Decode envelope.DataJson with
+                | Ok (SupplyPlanEvaluated(plan, ver, _)) ->
+                    let req: PublishSupplyPlanReq =
+                        { PlanningScopeId = PlanningScopeId.value plan.PlanningScopeId
+                          ForecastHorizonId = ForecastHorizonId.value plan.ForecastHorizonId
+                          VersionNumber = ver
+                          IsOutCycle = false }
 
-                        let! res = deps.Apis.Plan.Publish req
-                        match res with
-                        | Ok _ -> ()
-                        | Error _ -> ()
-                    | _ -> ()
-                }
+                    match! deps.Apis.Plan.Publish req with
+                    | Ok _ -> return Ok()
+                    | Error err -> return Error err
+                | Ok _ -> return Ok()
+                | Error err ->
+                    return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-002.EV-S-011:{envelope.EventId}: {err}"))
+            }
 
-            let filter =
-                [ ArsIdentifiers.EnterpriseEvents.supplyPlanEvaluated.Id ]
-                |> EnvelopeFilter.EventTypes
+        let filter =
+            [ ArsIdentifiers.EnterpriseEvents.supplyPlanEvaluated.Id ]
+            |> EnvelopeFilter.EventTypes
 
-            try
-                let! sub = deps.Subscribe filter processEnvelope ct
-                return Ok sub
-            with ex ->
-                return Error (Infrastructure(EventStore($"Failed to subscribe plan publish workflow: {ex.Message}")))
-        }
+        deps.Subscribe filter processEnvelope ct
 
     /// BW-S-012 Notification Node: Dispatches BN-S-010 Supply Plan Published strictly after EV-S-012 exists
     let createNotificationNodeWorkflow
         (deps: PlanSupplyWorkflowDependencies)
         (ct: CancellationToken)
         : TaskResult<IDisposable, ApplicationError> =
-        task {
-            let processEnvelope (envelope: Envelope) : Task<unit> =
-                task {
-                    if envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplyPlanPublished.Id then
-                        match Medhavi.Foundation.Codec.json<SupplyPlanEvent>.Decode envelope.DataJson with
-                        | Ok (SupplyPlanPublished(plan, pubVer, supVerOpt)) ->
-                            let scopeId = PlanningScopeId.value plan.PlanningScopeId
-                            let horizonId = ForecastHorizonId.value plan.ForecastHorizonId
-                            let verOpt = plan.Versions |> List.tryFind (fun v -> v.VersionNumber = pubVer)
+        let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+            task {
+                if envelope.EventType = ArsIdentifiers.EnterpriseEvents.supplyPlanPublished.Id then
+                    match Medhavi.Foundation.Codec.json<SupplyPlanEvent>.Decode envelope.DataJson with
+                    | Ok (SupplyPlanPublished(plan, pubVer, supVerOpt)) ->
+                        let scopeId = PlanningScopeId.value plan.PlanningScopeId
+                        let horizonId = ForecastHorizonId.value plan.ForecastHorizonId
+                        let verOpt = plan.Versions |> List.tryFind (fun v -> v.VersionNumber = pubVer)
 
-                            let notif: SupplyPlanPublishedNotification =
-                                { PlanningScopeId = scopeId
-                                  ForecastHorizonId = horizonId
-                                  PublishedVersionNumber = pubVer
-                                  SupersededVersionIdentifier =
-                                      supVerOpt |> Option.map (fun v -> $"{scopeId}#{horizonId}#v{v}")
-                                  PublicationTimestamp = envelope.CreatedUtc
-                                  PlanConfidenceScore =
-                                      verOpt |> Option.map (fun v -> v.PlanConfidenceScore) |> Option.defaultValue 1.0m
-                                  ConstraintSummary =
-                                      match verOpt with
-                                      | Some v when not (List.isEmpty v.ConstraintViolations) ->
-                                          $"{v.ConstraintViolations.Length} constraint violations recorded"
-                                      | _ -> "Operational constraints satisfied"
-                                  PlanningAssumptionsSummary = "Supply plan based on validated enterprise parameters"
-                                  MaterialPlanningChanges = "Plan baseline published" }
+                        let notif: SupplyPlanPublishedNotification =
+                            { PlanningScopeId = scopeId
+                              ForecastHorizonId = horizonId
+                              PublishedVersionNumber = pubVer
+                              SupersededVersionIdentifier =
+                                  supVerOpt |> Option.map (fun v -> $"{scopeId}#{horizonId}#v{v}")
+                              PublicationTimestamp = envelope.CreatedUtc
+                              PlanConfidenceScore =
+                                  verOpt |> Option.map (fun v -> v.PlanConfidenceScore) |> Option.defaultValue 1.0m
+                              ConstraintSummary =
+                                  match verOpt with
+                                  | Some v when not (List.isEmpty v.ConstraintViolations) ->
+                                      $"{v.ConstraintViolations.Length} constraint violations recorded"
+                                  | _ -> "Operational constraints satisfied"
+                              PlanningAssumptionsSummary = "Supply plan based on validated enterprise parameters"
+                              MaterialPlanningChanges = "Plan baseline published" }
 
-                            let! _ =
-                                dispatchNotification
-                                    deps.DispatchEnvelope
-                                    ArsIdentifiers.BusinessNotifications.supplyPlanPublished.Id
-                                    ArsIdentifiers.Capabilities.planSupply.Id
-                                    ArsIdentifiers.SemanticObjects.supplyPlan.Id
-                                    envelope.AggregateId
-                                    notif
-                            ()
-                        | _ -> ()
-                }
+                        return!
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.supplyPlanPublished.Id
+                                ArsIdentifiers.Capabilities.planSupply.Id
+                                ArsIdentifiers.SemanticObjects.supplyPlan.Id
+                                envelope.AggregateId
+                                notif
+                    | Ok _ -> return Ok()
+                    | Error err ->
+                        return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-002.EV-S-012:{envelope.EventId}: {err}"))
+                else
+                    return Ok()
+            }
 
-            let filter =
-                [ ArsIdentifiers.EnterpriseEvents.supplyPlanPublished.Id ]
-                |> EnvelopeFilter.EventTypes
+        let filter =
+            [ ArsIdentifiers.EnterpriseEvents.supplyPlanPublished.Id ]
+            |> EnvelopeFilter.EventTypes
 
-            try
-                let! sub = deps.Subscribe filter processEnvelope ct
-                return Ok sub
-            with ex ->
-                return Error (Infrastructure(EventStore($"Failed to subscribe plan notification node workflow: {ex.Message}")))
-        }
+        deps.Subscribe filter processEnvelope ct

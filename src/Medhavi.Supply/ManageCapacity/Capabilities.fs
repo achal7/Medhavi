@@ -1,29 +1,35 @@
-/// CA-S-004 Manage Capacity — Capability Parent API
-/// Traces to: CR-S-011, CR-S-012, FS-S-030, FS-S-031, BW-S-030, BW-S-031
-module Medhavi.Supply.ManageCapacity.Capabilities
+namespace Medhavi.Supply.ManageCapacity
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Supply
+open Medhavi.Foundation.Failure
 open Medhavi.Supply.AclHelpers
 
-let create
-    (positionAggApi: CapacityPosition.Capabilities.CapacityPositionAggregateApi)
-    (healthAggApi: CapacityHealth.Capabilities.CapacityHealthAggregateApi)
-    : ManageCapacityApis =
+type InternalPositionApi =
+    { Update: UpdateCapacityPositionReq -> Task<Result<CapacityPositionAssessmentDto, ApplicationError>> }
 
-    let updatePosition (req: UpdateCapacityPositionReq) : Task<Result<CapacityPositionAssessmentDto, ApiError>> =
-        positionAggApi.Update req
-        |> TaskResult.map CapacityPosition.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+type InternalHealthApi =
+    { Publish: PublishCapacityHealthReq -> Task<Result<CapacityHealthAssessmentDto, ApplicationError>> }
 
-    let publishHealth (req: PublishCapacityHealthReq) : Task<Result<CapacityHealthAssessmentDto, ApiError>> =
-        healthAggApi.Publish req
-        |> TaskResult.map CapacityHealth.Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+/// CA-S-004 Manage Capacity — Capability Parent API
+/// Traces to: CR-S-011, CR-S-012, FS-S-030, FS-S-031, BW-S-030, BW-S-031
+type Capabilities =
+    { Position: InternalPositionApi
+      Health: InternalHealthApi }
 
-    {
-        Position = { Update = updatePosition }
-        Health = { Publish = publishHealth }
-    }
+module Capabilities =
+    let create
+        (positionAggApi: CapacityPosition.Capabilities)
+        (healthAggApi: CapacityHealth.Capabilities)
+        : Capabilities =
+        {
+            Position = { Update = fun req -> positionAggApi.Update req |> TaskResult.map CapacityPosition.Projection.mapToDto }
+            Health = { Publish = fun req -> healthAggApi.Publish req |> TaskResult.map CapacityHealth.Projection.mapToDto }
+        }
+
+    let toPublicApi (internalApis: Capabilities) : ManageCapacityApis =
+        {
+            Position = { Update = internalApis.Position.Update >> TaskResult.mapError mapAppErrorToApiError }
+            Health = { Publish = internalApis.Health.Publish >> TaskResult.mapError mapAppErrorToApiError }
+        }

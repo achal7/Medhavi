@@ -1,7 +1,6 @@
 /// CA-C-021 Item Transition Management Capabilities
 module Medhavi.Core.ItemTransitionManagement.Capabilities
 
-open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Execution

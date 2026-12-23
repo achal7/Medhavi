@@ -1,20 +1,26 @@
-/// CA-D-008 — Detect Demand Exceptions Parent Capability API
-module Medhavi.Demand.DetectDemandExceptions.Capabilities
+namespace Medhavi.Demand.DetectDemandExceptions
 
 open System.Threading.Tasks
 open Medhavi.Common
-open Medhavi.Contracts
 open Medhavi.Contracts.Demand
+open Medhavi.Foundation.Failure
 open Medhavi.Demand.BoundaryHelpers
 open Medhavi.Demand.DetectDemandExceptions.DemandExceptionEvidence
 
-let create (aggregateApi: Capabilities.AggregateApi) : DemandExceptionApi =
+/// CA-D-008 — Detect Demand Exceptions Parent Capability API
+type Capabilities =
+    {
+        EvaluateException:
+            EvaluateDemandExceptionReq -> Task<Result<DemandExceptionEvidenceDto option, ApplicationError>>
+    }
 
-    let evaluateException
-        (req: EvaluateDemandExceptionReq)
-        : Task<Result<DemandExceptionEvidenceDto option, ApiError>> =
-        aggregateApi.Evaluate req
-        |> TaskResult.map Projections.mapToDto
-        |> TaskResult.mapError mapAppErrorToApiError
+module Capabilities =
+    let create (aggregateApi: DemandExceptionEvidence.Capabilities) : Capabilities =
+        {
+            EvaluateException = fun req -> aggregateApi.Evaluate req |> TaskResult.map Projection.mapToDto
+        }
 
-    { EvaluateException = evaluateException }
+    let toPublicApi (internalApi: Capabilities) : DemandExceptionApi =
+        {
+            EvaluateException = internalApi.EvaluateException >> TaskResult.mapError mapAppErrorToApiError
+        }

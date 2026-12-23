@@ -1,8 +1,7 @@
 /// SE-S-041 — Capacity Health Projections
 /// Maps pure domain models to Medhavi.Contracts.Supply DTOs and provides projection reducers
-module Medhavi.Supply.ManageCapacity.CapacityHealth.Projections
+module Medhavi.Supply.ManageCapacity.CapacityHealth.Projection
 
-open System
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel
 open Medhavi.Supply

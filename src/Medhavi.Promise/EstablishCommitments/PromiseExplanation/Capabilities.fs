@@ -1,5 +1,4 @@
-/// CA-P-006 Establish Commitments — Promise Explanation Capabilities
-module Medhavi.Promise.EstablishCommitments.PromiseExplanation.Capabilities
+namespace Medhavi.Promise.EstablishCommitments.PromiseExplanation
 
 open System.Threading.Tasks
 open Medhavi.Common
@@ -15,28 +14,30 @@ open Model
 type CommitmentEntity = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitment
 type CommitmentEvent = Medhavi.Promise.EstablishCommitments.OrderCommitment.Model.OrderCommitmentEvent
 
-type PromiseExplanationAggregateApi =
+/// CA-P-006 Establish Commitments — Promise Explanation Capabilities
+type Capabilities =
     { Generate: GeneratePromiseExplanationReq -> Task<Result<PromiseExplanation, ApplicationError>> }
 
-let create
-    (repo: Repository<PromiseExplanation, PromiseExplanationId, PromiseExplanationEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (deps: AggregateStages.EnvelopeStoreDependencies<PromiseExplanationEvent>)
-    (commitmentRepo: Repository<CommitmentEntity, OrderCommitmentId, CommitmentEvent>)
-    : PromiseExplanationAggregateApi =
+module Capabilities =
+    let create
+        (repo: Repository<PromiseExplanation, PromiseExplanationId, PromiseExplanationEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (deps: AggregateStages.EnvelopeStoreDependencies<PromiseExplanationEvent>)
+        (commitmentRepo: Repository<CommitmentEntity, OrderCommitmentId, CommitmentEvent>)
+        : Capabilities =
 
-    let generate (req: GeneratePromiseExplanationReq) : Task<Result<PromiseExplanation, ApplicationError>> =
-        taskResult {
-            let! cmd: GeneratePromiseExplanationCmd = liftValidation (ACL.toGenerateCmd req)
+        let generate (req: GeneratePromiseExplanationReq) : Task<Result<PromiseExplanation, ApplicationError>> =
+            taskResult {
+                let! cmd: GeneratePromiseExplanationCmd = liftValidation (ACL.toGenerateCmd req)
 
-            let! (commitmentOpt: CommitmentEntity option) =
-                commitmentRepo.Get cmd.CommitmentId
-                |> TaskResult.ofTask
-                |> TaskResult.mapError (fun e -> Infrastructure(Database(sprintf "%A" e)))
+                let! (commitmentOpt: CommitmentEntity option) =
+                    commitmentRepo.Get cmd.CommitmentId
+                    |> TaskResult.ofTask
+                    |> TaskResult.mapError (fun e -> Infrastructure(Database(sprintf "%A" e)))
 
-            let decideFn = Behaviors.generate commitmentOpt.IsSome
-            let pipeline = CommandPipeline.create repo (fun (c: GeneratePromiseExplanationCmd) -> c.ExplanationId) decideFn deps
-            return! runPipeline pipeline publishKnowledge id cmd
-        }
+                let decideFn = Behaviors.generate commitmentOpt.IsSome
+                let pipeline = CommandPipeline.create repo (fun (c: GeneratePromiseExplanationCmd) -> c.ExplanationId) decideFn deps
+                return! runPipeline pipeline publishKnowledge id cmd
+            }
 
-    { Generate = generate }
+        { Generate = generate }

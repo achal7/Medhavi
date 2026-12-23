@@ -1,7 +1,6 @@
 /// SE-S-032 — Inventory Health Projections
-module Medhavi.Supply.ManageInventory.InventoryHealth.Projections
+module Medhavi.Supply.ManageInventory.InventoryHealth.Projection
 
-open System
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel
 open Medhavi.Supply

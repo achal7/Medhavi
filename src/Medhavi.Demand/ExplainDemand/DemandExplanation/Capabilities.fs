@@ -1,4 +1,4 @@
-module Medhavi.Demand.ExplainDemand.DemandExplanation.Capabilities
+namespace Medhavi.Demand.ExplainDemand.DemandExplanation
 
 open System.Threading.Tasks
 open Medhavi.Common
@@ -13,69 +13,72 @@ open Medhavi.Demand
 open Model
 open Policies
 
-type AggregateApi =
-    { Establish: EstablishDemandExplanationReq -> Task<Result<DemandExplanation, ApplicationError>>
-      GetById: DemandExplanationId -> Task<Result<DemandExplanation option, ApplicationError>> }
+type Capabilities =
+    {
+        Establish: EstablishDemandExplanationReq -> Task<Result<DemandExplanation, ApplicationError>>
+        GetById: DemandExplanationId -> Task<Result<DemandExplanation option, ApplicationError>>
+    }
 
-let private liftValidation validationResult =
-    validationResult
-    |> Validation.toResult
-    |> Result.mapError(fun errs ->
-        let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
-        ApplicationError.Validation domainErrs)
+module Capabilities =
+    let private liftValidation validationResult =
+        validationResult
+        |> Validation.toResult
+        |> Result.mapError(fun errs ->
+            let domainErrs = errs |> List.map(fun e -> ("", $"{e}"))
+            ApplicationError.Validation domainErrs)
 
-let create
-    (repo: Repository<DemandExplanation, DemandExplanationId, DemandExplanationEvent>)
-    (publishKnowledge: KnowledgeRepresentation)
-    (getPolicy: unit -> Task<ExplanationGovernancePolicy>)
-    (deps: EnvelopeStoreDependencies<DemandExplanationEvent>)
-    (explainPorts: Ports.ExplainDemandPorts)
-    : AggregateApi =
+    let create
+        (repo: Repository<DemandExplanation, DemandExplanationId, DemandExplanationEvent>)
+        (publishKnowledge: KnowledgeRepresentation)
+        (getPolicy: unit -> Task<ExplanationGovernancePolicy>)
+        (deps: EnvelopeStoreDependencies<DemandExplanationEvent>)
+        (explainPorts: Ports.ExplainDemandPorts)
+        : Capabilities =
 
-    let establish (req: EstablishDemandExplanationReq) : Task<Result<DemandExplanation, ApplicationError>> =
-        taskResult {
-            let! policy = protect(getPolicy ())
-            let! directTraces =
-                protect(explainPorts.GetDecisionTraces req.ExplainedArtifactType req.ExplainedArtifactId)
+        let establish (req: EstablishDemandExplanationReq) : Task<Result<DemandExplanation, ApplicationError>> =
+            taskResult {
+                let! policy = protect(getPolicy())
+                let! directTraces = explainPorts.GetDecisionTraces req.ExplainedArtifactType req.ExplainedArtifactId
 
-            let causalIds = directTraces |> List.collect(fun t -> t.CausalDecisionIds) |> List.distinct
+                let causalIds = directTraces |> List.collect(fun t -> t.CausalDecisionIds) |> List.distinct
 
-            let! chainedTraces =
-                if causalIds.IsEmpty then
-                    TaskResult.return' []
-                else
-                    protect(explainPorts.GetCausalChain causalIds)
+                let! chainedTraces =
+                    if causalIds.IsEmpty then
+                        TaskResult.return' []
+                    else
+                        explainPorts.GetCausalChain causalIds
 
-            let! sourceRefs =
-                protect(explainPorts.GetSourceArtifactRefs req.ExplainedArtifactType req.ExplainedArtifactId)
+                let! sourceRefs = explainPorts.GetSourceArtifactRefs req.ExplainedArtifactType req.ExplainedArtifactId
 
-            let allTraces = (directTraces @ chainedTraces) |> List.distinctBy(fun t -> t.DecisionId)
+                let allTraces = (directTraces @ chainedTraces) |> List.distinctBy(fun t -> t.DecisionId)
 
-            let! cmd = liftValidation(ACL.toEstablishCmdWithEvidence policy allTraces sourceRefs req)
+                let! cmd = liftValidation(ACL.toEstablishCmdWithEvidence policy allTraces sourceRefs req)
 
-            // 1. Check idempotency: If explanation already exists for this exact artifact version, return existing
-            let! existingOpt =
-                repo.Get cmd.ExplanationId
-                |> TaskResult.ofTask
-                |> TaskResult.mapError(fun repoErr -> Infrastructure(Database(sprintf "%A" repoErr)))
+                // 1. Check idempotency: If explanation already exists for this exact artifact version, return existing
+                let! existingOpt =
+                    repo.Get cmd.ExplanationId
+                    |> TaskResult.ofTask
+                    |> TaskResult.mapError(fun repoErr -> Infrastructure(Database(sprintf "%A" repoErr)))
 
-            match existingOpt with
-            | Some existing -> return existing
-            | None ->
-                let pipeline =
-                    CommandPipeline.create
-                        repo
-                        (fun (c: EstablishExplanationCmd) -> c.ExplanationId)
-                        (Behaviors.establishExplanation policy)
-                        deps
+                match existingOpt with
+                | Some existing -> return existing
+                | None ->
+                    let pipeline =
+                        CommandPipeline.create
+                            repo
+                            (fun (c: EstablishExplanationCmd) -> c.ExplanationId)
+                            (Behaviors.establishExplanation policy)
+                            deps
 
-                return! runPipeline pipeline publishKnowledge id cmd
+                    return! runPipeline pipeline publishKnowledge id cmd
+            }
+
+        let getById (id: DemandExplanationId) : Task<Result<DemandExplanation option, ApplicationError>> =
+            repo.Get id
+            |> TaskResult.ofTask
+            |> TaskResult.mapError(fun repoErr -> Infrastructure(Database(sprintf "%A" repoErr)))
+
+        {
+            Establish = establish
+            GetById = getById
         }
-
-    let getById (id: DemandExplanationId) : Task<Result<DemandExplanation option, ApplicationError>> =
-        repo.Get id
-        |> TaskResult.ofTask
-        |> TaskResult.mapError(fun repoErr -> Infrastructure(Database(sprintf "%A" repoErr)))
-
-    { Establish = establish
-      GetById = getById }

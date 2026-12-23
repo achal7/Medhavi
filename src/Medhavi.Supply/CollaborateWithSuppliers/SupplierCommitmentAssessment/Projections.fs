@@ -1,5 +1,5 @@
 /// Projections for Supplier Commitment Assessment
-module Medhavi.Supply.CollaborateWithSuppliers.SupplierCommitmentAssessment.Projections
+module Medhavi.Supply.CollaborateWithSuppliers.SupplierCommitmentAssessment.Projection
 
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel

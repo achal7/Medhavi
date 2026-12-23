@@ -5,27 +5,24 @@ module Medhavi.Promise.ReserveInventory.Workflows
 
 open System
 open System.Threading
-open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Contracts.Promise
 open Medhavi.Promise
-open Medhavi.Promise.ArsIdentifiers
 open Medhavi.Promise.ReserveInventory.TemporaryReservation.Model
-open Capabilities
 
 type ReserveInventoryWorkflowDependencies =
     {
         ReservationCodec: Codec<TemporaryReservationDto>
-        Subscribe: EnvelopeFilter -> (Envelope -> Task<unit>) -> CancellationToken -> Task<IDisposable>
-        DispatchEnvelope: Envelope -> Task<unit>
-        Apis: ReserveInventoryApis
+        Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
+        DispatchEnvelope: Envelope -> TaskResult<unit, ApplicationError>
+        Apis: Capabilities
         DefaultScopeId: string
     }
 
 let dispatchNotification
-    (dispatch: Envelope -> Task<unit>)
+    (dispatch: Envelope -> TaskResult<unit, ApplicationError>)
     (notificationId: string)
     (capabilityId: string)
     (aggregateType: string)
@@ -35,91 +32,71 @@ let dispatchNotification
     taskResult {
         let! json =
             Medhavi.Foundation.Codec.json.Encode payload
-            |> Result.mapError(fun err -> Infrastructure(Serialization(sprintf "Notification encoding failed: %A" err)))
+            |> Result.mapError(fun err -> ApplicationError.Infrastructure(InfrastructureError.Serialization $"{notificationId}: %A{err}"))
             |> TaskResult.ofResult
 
         let env = Envelope.Create(notificationId, "P", aggregateType, aggregateId, 1L, capabilityId, json)
-
-        do!
-            dispatch env
-            |> TaskResult.ofTaskValue
-            |> TaskResult.mapError(fun ex -> Infrastructure(EventStore(sprintf "Notification dispatch failed: %A" ex)))
-    }
-
-let private requireDispatch (label: string) (res: TaskResult<unit, ApplicationError>) : Task<unit> =
-    task {
-        match! res with
-        | Ok() -> return ()
-        | Error err ->
-            return raise(InvalidOperationException($"[Promise.ReserveInventory] {label} failed: {err.Message}"))
+        return! dispatch env
     }
 
 let createReservationWorkflow
     (deps: ReserveInventoryWorkflowDependencies)
     (ct: CancellationToken)
     : TaskResult<IDisposable, ApplicationError> =
-    task {
-        let processEnvelope (envelope: Envelope) : Task<unit> =
-            task {
-                if
-                    envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldConfirmed.Id
-                    || envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldExpired.Id
-                then
-                    match Medhavi.Foundation.Codec.json<TemporaryReservationEvent>.Decode envelope.DataJson with
-                    | Ok(TemporaryHoldConfirmed(token, confirmTime, _)) ->
-                        let payload =
-                            {|
-                                ReservationToken = TemporaryReservationId.value token
-                                ConfirmedAt = confirmTime
-                            |}
+    let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
+        task {
+            if
+                envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldConfirmed.Id
+                || envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldExpired.Id
+            then
+                match Medhavi.Foundation.Codec.json<TemporaryReservationEvent>.Decode envelope.DataJson with
+                | Ok(TemporaryHoldConfirmed(token, confirmTime, _)) ->
+                    let payload =
+                        {|
+                            ReservationToken = TemporaryReservationId.value token
+                            ConfirmedAt = confirmTime
+                        |}
 
-                        do!
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.temporaryReservationConfirmed.Id
-                                ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
-                                ArsIdentifiers.SemanticObjects.temporaryReservation.Id
-                                (TemporaryReservationId.value token)
-                                payload
-                            |> requireDispatch "BN-P-008 dispatch"
-                    | Ok(TemporaryHoldExpired(token, expirationTime, _)) ->
-                        let payload =
-                            {|
-                                ReservationToken = TemporaryReservationId.value token
-                                ExpiredAt = expirationTime
-                            |}
+                    return!
+                        dispatchNotification
+                            deps.DispatchEnvelope
+                            ArsIdentifiers.BusinessNotifications.temporaryReservationConfirmed.Id
+                            ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
+                            ArsIdentifiers.SemanticObjects.temporaryReservation.Id
+                            (TemporaryReservationId.value token)
+                            payload
+                | Ok(TemporaryHoldExpired(token, expirationTime, _)) ->
+                    let payload =
+                        {|
+                            ReservationToken = TemporaryReservationId.value token
+                            ExpiredAt = expirationTime
+                        |}
 
-                        do!
-                            dispatchNotification
-                                deps.DispatchEnvelope
-                                ArsIdentifiers.BusinessNotifications.temporaryReservationExpired.Id
-                                ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
-                                ArsIdentifiers.SemanticObjects.temporaryReservation.Id
-                                (TemporaryReservationId.value token)
-                                payload
-                            |> requireDispatch "BN-P-009 dispatch"
-                    | Ok _ -> ()
-                    | Error err ->
-                        return
-                            raise(
-                                InvalidOperationException(
-                                    $"[Promise.ReserveInventory] Event decode failed for '{envelope.EventId}': {err}"
-                                )
-                            )
-            }
+                    return!
+                        dispatchNotification
+                            deps.DispatchEnvelope
+                            ArsIdentifiers.BusinessNotifications.temporaryReservationExpired.Id
+                            ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
+                            ArsIdentifiers.SemanticObjects.temporaryReservation.Id
+                            (TemporaryReservationId.value token)
+                            payload
+                | Ok _ -> return Ok()
+                | Error err ->
+                    return
+                        Error(
+                            ApplicationError.Infrastructure(InfrastructureError.Serialization $"Promise.ReserveInventory:{envelope.EventId}: {err}")
+                        )
+            else
+                return Ok()
+        }
 
-        let filter =
-            [
-                ArsIdentifiers.EnterpriseEvents.temporaryHoldCreated.Id
-                ArsIdentifiers.EnterpriseEvents.temporaryHoldConfirmed.Id
-                ArsIdentifiers.EnterpriseEvents.temporaryHoldReleased.Id
-                ArsIdentifiers.EnterpriseEvents.temporaryHoldExpired.Id
-            ]
-            |> EnvelopeFilter.EventTypes
+    let filter =
+        [
+            ArsIdentifiers.EnterpriseEvents.temporaryHoldCreated.Id
+            ArsIdentifiers.EnterpriseEvents.temporaryHoldConfirmed.Id
+            ArsIdentifiers.EnterpriseEvents.temporaryHoldReleased.Id
+            ArsIdentifiers.EnterpriseEvents.temporaryHoldExpired.Id
+        ]
+        |> EnvelopeFilter.EventTypes
 
-        try
-            let! sub = deps.Subscribe filter processEnvelope ct
-            return Ok sub
-        with ex ->
-            return Error(Infrastructure(EventStore($"Failed to subscribe reservation workflow: {ex.Message}")))
-    }
+    deps.Subscribe filter processEnvelope ct
