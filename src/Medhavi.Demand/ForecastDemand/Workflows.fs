@@ -168,22 +168,63 @@ let createForecastNotificationNodeWorkflow
                 return! dispatch ArsIdentifiers.BusinessNotifications.forecastOverrideApplied.Id pubId notif
 
             | Ok(ForecastPublicationPublished(pub, verNum, pubTime)) ->
-                let activeVersion = pub.Versions |> List.head
                 let pubId = ForecastPublicationId.value pub.PublicationId
 
-                let notif: ForecastPublishedNotification =
-                    {
-                        PublicationId = pubId
-                        PlanningScopeId = pub.PlanningScope
-                        VersionNumber = verNum
-                        HorizonStart = pub.HorizonStart
-                        HorizonEnd = pub.HorizonEnd
-                        PublicationTime = pubTime
-                        LineCount = activeVersion.Lines.Length
-                        ChampionModelId = activeVersion.ChampionModelId
-                    }
+                match pub.Versions |> List.tryFind(fun v -> v.VersionNumber = verNum) with
+                | None ->
+                    return
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Serialization
+                                    $"CA-D-002.BN-D-011: ForecastPublication '{pubId}' missing version {verNum}."
+                            )
+                        )
+                | Some activeVersion ->
+                    let snapshot: ForecastPublicationSnapshot =
+                        {
+                            PublicationId = pubId
+                            PlanningScopeId = pub.PlanningScope
+                            VersionNumber = verNum
+                            HorizonStart = pub.HorizonStart
+                            HorizonEnd = pub.HorizonEnd
+                            PublicationTime = pubTime
+                            ChampionModelId = activeVersion.ChampionModelId
+                            ConfidenceIndex = activeVersion.ConfidenceIndex
+                            CompletenessScore = activeVersion.CompletenessScore
+                            Lines =
+                                activeVersion.Lines
+                                |> List.map(fun l ->
+                                    {
+                                        Item = l.Item
+                                        Location = l.Location
+                                        BucketStart = l.Bucket.Start
+                                        BucketEnd = l.Bucket.End
+                                        Mean = l.Mean
+                                        OriginalMean = l.OriginalMean
+                                        ConfidenceScore = l.ConfidenceScore
+                                        UnforecastableFlag = l.UnforecastableFlag
+                                        FallbackMethod = l.FallbackMethod
+                                    })
+                        }
 
-                return! dispatch ArsIdentifiers.BusinessNotifications.forecastPublished.Id pubId notif
+                    // Publish full snapshot strictly before header-only BN-D-011 so consumers never observe a version ahead of its lines.
+                    match! dispatch ForecastPublicationSnapshotContract.eventType pubId snapshot with
+                    | Error err -> return Error err
+                    | Ok() ->
+                        let notif: ForecastPublishedNotification =
+                            {
+                                PublicationId = pubId
+                                PlanningScopeId = pub.PlanningScope
+                                VersionNumber = verNum
+                                HorizonStart = pub.HorizonStart
+                                HorizonEnd = pub.HorizonEnd
+                                PublicationTime = pubTime
+                                LineCount = activeVersion.Lines.Length
+                                ChampionModelId = activeVersion.ChampionModelId
+                                ConfidenceIndex = activeVersion.ConfidenceIndex
+                            }
+
+                        return! dispatch ArsIdentifiers.BusinessNotifications.forecastPublished.Id pubId notif
 
             | Ok(ForecastPublicationSuppressed(pub, reason)) ->
                 let pubId = ForecastPublicationId.value pub.PublicationId

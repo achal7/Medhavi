@@ -3,6 +3,7 @@
 /// Zero internal Contexts, Policies, Models, or SemanticModel ID parsers leak to Medhavi.Nexus.
 module Medhavi.Demand.Module
 
+open System
 open System.Threading
 open System.Threading.Tasks
 open Medhavi.Common
@@ -19,10 +20,103 @@ open Medhavi.Demand
 
 type DemandConfig =
     {
+        EntityBusinessAttributesDocumentKey: string
         DefaultPlanningScopeId: string
         DefaultLocationId: string
         DefaultItemId: string
     }
+
+type private RawEntityBusinessAttributeRecord =
+    {
+        EntityType: string
+        EntityId: string
+        RevenueContribution: decimal
+        StrategicImportance: decimal
+        RiskExposure: decimal
+        ContractualObligation: decimal
+    }
+
+type private RawEntityBusinessAttributesDocument =
+    {
+        SourceSystem: string
+        AsOfUtc: DateTimeOffset
+        Records: RawEntityBusinessAttributeRecord list
+    }
+
+type private ValidatedEntityBusinessAttributes =
+    {
+        SourceSystem: string
+        AsOfUtc: DateTimeOffset
+        RecordsByKey: Map<string * string, RawEntityBusinessAttributeRecord>
+    }
+
+let private validateEntityBusinessAttributes
+    (doc: RawEntityBusinessAttributesDocument)
+    : Result<ValidatedEntityBusinessAttributes, string list> =
+    let blankErr =
+        if String.IsNullOrWhiteSpace doc.SourceSystem then
+            [ "SourceSystem cannot be empty." ]
+        else
+            []
+
+    let dateErr =
+        if doc.AsOfUtc = DateTimeOffset.MinValue then
+            [ "AsOfUtc is missing or invalid." ]
+        else
+            []
+
+    let recordsNullErr =
+        if isNull(box doc.Records) then
+            [ "Records section is missing or null." ]
+        else
+            []
+
+    if not(List.isEmpty recordsNullErr) then
+        Error(blankErr @ dateErr @ recordsNullErr)
+    else
+        let dupErrors =
+            doc.Records
+            |> List.countBy(fun r -> (r.EntityType, r.EntityId))
+            |> List.choose(fun ((et, eid), count) ->
+                if count > 1 then
+                    Some $"Duplicate EntityBusinessAttributes key '({et}, {eid})' ({count} occurrences)."
+                else
+                    None)
+
+        let rowErrors =
+            doc.Records
+            |> List.collect(fun r ->
+                let p = $"EntityBusinessAttributes ({r.EntityType}, {r.EntityId})"
+
+                [
+                    if r.EntityType <> "Item" && r.EntityType <> "Customer" then
+                        yield $"{p}: EntityType must be 'Item' or 'Customer'."
+                    if String.IsNullOrWhiteSpace r.EntityId then
+                        yield $"{p}: EntityId cannot be empty."
+                    if r.RevenueContribution < 0m then
+                        yield $"{p}: RevenueContribution must be >= 0, got {r.RevenueContribution}."
+                    if r.StrategicImportance < 0m || r.StrategicImportance > 10m then
+                        yield $"{p}: StrategicImportance must be in [0, 10], got {r.StrategicImportance}."
+                    if r.RiskExposure < 0m || r.RiskExposure > 10m then
+                        yield $"{p}: RiskExposure must be in [0, 10], got {r.RiskExposure}."
+                    if r.ContractualObligation < 0m || r.ContractualObligation > 10m then
+                        yield $"{p}: ContractualObligation must be in [0, 10], got {r.ContractualObligation}."
+                ])
+
+        let allErrors = blankErr @ dateErr @ dupErrors @ rowErrors
+
+        if not(List.isEmpty allErrors) then
+            Error allErrors
+        else
+            Ok
+                {
+                    SourceSystem = doc.SourceSystem.Trim()
+                    AsOfUtc = doc.AsOfUtc
+                    RecordsByKey =
+                        doc.Records
+                        |> List.map(fun r -> ((r.EntityType, r.EntityId), r))
+                        |> Map.ofList
+                }
 
 type private MdSnapshotMsg =
     | MdSet of MasterDataCatalogPublishedNotification
@@ -177,6 +271,47 @@ let bootstrap
     taskResult {
         let moduleName = "Demand"
 
+        if String.IsNullOrWhiteSpace config.EntityBusinessAttributesDocumentKey then
+            return!
+                TaskResult.fail(
+                    StartupError.InvalidConfiguration(
+                        moduleName,
+                        "EntityBusinessAttributesDocumentKey cannot be empty."
+                    )
+                )
+
+        let attrDocKey = config.EntityBusinessAttributesDocumentKey.Trim()
+
+        let! (attrRawOpt: string option) =
+            platform.ReadOnlyDocs.ReadDocument attrDocKey CancellationToken.None
+            |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure(moduleName, pf))
+
+        let! (attrRawJson: string) =
+            match attrRawOpt with
+            | Some json -> TaskResult.return' json
+            | None ->
+                TaskResult.fail(
+                    StartupError.InvalidReferenceData(
+                        moduleName,
+                        [ $"Required entity business attributes document '{attrDocKey}' was not found." ]
+                    )
+                )
+
+        let! (bizAttrs: ValidatedEntityBusinessAttributes) =
+            match Medhavi.Foundation.Codec.json<RawEntityBusinessAttributesDocument>.Decode attrRawJson with
+            | Error decErr ->
+                TaskResult.fail(
+                    StartupError.InvalidReferenceData(moduleName, [ $"Invalid JSON in '{attrDocKey}': {decErr}" ])
+                )
+            | Ok parsed when isNull(box parsed) ->
+                TaskResult.fail(
+                    StartupError.InvalidReferenceData(moduleName, [ $"Document '{attrDocKey}' deserialized to null." ])
+                )
+            | Ok parsed ->
+                match validateEntityBusinessAttributes parsed with
+                | Ok validated -> TaskResult.return' validated
+                | Error errs -> TaskResult.fail(StartupError.InvalidReferenceData(moduleName, errs))
+
         let! (_: PlanningScopeId) =
             PlanningScopeId.create config.DefaultPlanningScopeId
             |> Result.mapError(fun e ->
@@ -234,7 +369,39 @@ let bootstrap
                         )
             }
 
-        // Demand owns its own aggregate repos; hoist dmRepo, segRepo, and priRepo above basePorts for local read models (Batch 4).
+        // Demand owns its own aggregate repos; hoist obsRepo, dmRepo, ivRepo, fcRepo, eqRepo, segRepo, and priRepo above basePorts for local read models (no circular deps).
+        let obsRepo =
+            ModuleRuntime.createRepo<
+                UnderstandDemand.DemandObservation.Model.DemandObservation,
+                DemandObservationId,
+                UnderstandDemand.DemandObservation.Model.ObservationEvent
+             >
+                runtime
+
+        let ivRepo =
+            ModuleRuntime.createRepo<
+                ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpact,
+                DemandInterventionImpactId,
+                ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpactEvent
+             >
+                runtime
+
+        let fcRepo =
+            ModuleRuntime.createRepo<
+                ForecastDemand.ForecastPublication.Model.ForecastPublication,
+                ForecastPublicationId,
+                ForecastDemand.ForecastPublication.Model.ForecastPublicationEvent
+             >
+                runtime
+
+        let eqRepo =
+            ModuleRuntime.createRepo<
+                EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityAssessment,
+                ForecastQualityAssessmentId,
+                EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityEvent
+             >
+                runtime
+
         let dmRepo =
             ModuleRuntime.createRepo<Medhavi.SemanticModel.Demand, DemandId, DemandManagement.Model.DemandEvent> runtime
 
@@ -254,7 +421,37 @@ let bootstrap
              >
                 runtime
 
-        // Cross-BC ports backed by autonomous local BN-M-001 & BN-C-001 replicated read models.
+        let lookupBusinessAttribute
+            (selector: RawEntityBusinessAttributeRecord -> decimal)
+            (entityType: string)
+            (entityId: string)
+            : TaskResult<decimal option, ApplicationError> =
+            taskResult {
+                if entityType <> "Item" && entityType <> "Customer" then
+                    return!
+                        TaskResult.fail(
+                            ApplicationError.Domain(
+                                DomainError.validation
+                                    $"Unsupported EntityType '{entityType}' for business attributes (expected 'Item' or 'Customer')."
+                            )
+                        )
+                else
+                    let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+
+                    let exists =
+                        match entityType with
+                        | "Item" -> snap.Items |> List.exists(fun i -> i.ItemId = entityId)
+                        | _ -> snap.Customers |> List.exists(fun c -> c.CustomerId = entityId)
+
+                    if not exists then
+                        return! TaskResult.fail(ApplicationError.Domain(DomainError.notFound(entityType, entityId)))
+                    else
+                        return
+                            Map.tryFind (entityType, entityId) bizAttrs.RecordsByKey
+                            |> Option.map selector
+            }
+
+        // Cross-BC ports backed by autonomous local BN-M-001 & BN-C-001 replicated read models + Demand Tier 3 business attributes.
         let basePorts: DemandPorts =
             {
                 IsItemExists =
@@ -269,14 +466,14 @@ let bootstrap
                         taskResult {
                             let! snap = requireMd()
                             let key = LocationId.value id
-                            return snap.Locations |> List.contains key
+                            return snap.Locations |> List.exists(fun l -> l.LocationId = key)
                         }
                 IsPlanningScopeExists =
                     fun id ->
                         taskResult {
                             let! snap = requireMd()
                             let key = PlanningScopeId.value id
-                            return snap.PlanningScopes |> List.contains key
+                            return snap.PlanningScopes |> List.exists(fun s -> s.PlanningScopeId = key)
                         }
                 SourceReliability =
                     fun src ->
@@ -304,8 +501,53 @@ let bootstrap
                                         )
                                     )
                         }
-                GetHistoricalDemands =
-                    fun _ _ -> unratifiedPort "GetHistoricalDemands" "Demand historical demand read model"
+                GetHistoricalObservations =
+                    fun scopeId lookbackWindow asOf ->
+                        // Note: SE-D-001 DemandObservation is enterprise-wide (has no PlanningScopeId);
+                        // validate scope exists in BN-M-001 v2 and filter strictly to Accepted observations within [asOf - lookbackWindow, asOf].
+                        taskResult {
+                            if lookbackWindow <= TimeSpan.Zero then
+                                return!
+                                    TaskResult.fail(
+                                        ApplicationError.Validation [ ("LookbackWindow", "Lookback window must be strictly positive.") ]
+                                    )
+                            else
+                                let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                                let scopeKey = PlanningScopeId.value scopeId
+
+                                if not(snap.PlanningScopes |> List.exists(fun s -> s.PlanningScopeId = scopeKey)) then
+                                    return!
+                                        TaskResult.fail(
+                                            ApplicationError.Domain(DomainError.notFound("PlanningScope", scopeKey))
+                                        )
+                                else
+                                    let! (cutoff: Timestamp) =
+                                        (Timestamp.value asOf).Subtract lookbackWindow
+                                        |> Timestamp.create
+                                        |> Result.mapError(fun e ->
+                                            ApplicationError.Validation [ ("LookbackWindow", $"{e}") ])
+                                        |> TaskResult.ofResult
+
+                                    let! (allObs: UnderstandDemand.DemandObservation.Model.DemandObservation list) =
+                                        obsRepo.GetAll()
+                                        |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                                    return
+                                        allObs
+                                        |> List.filter(fun o ->
+                                            o.LifecycleState = UnderstandDemand.DemandObservation.Model.ObservationLifecycleState.Accepted
+                                            && o.BusinessTime >= cutoff
+                                            && o.BusinessTime <= asOf)
+                                        |> List.sortBy(fun o -> o.BusinessTime)
+                                        |> List.map(fun o ->
+                                            {
+                                                ObservationId = o.ObservationId
+                                                Item = o.Item
+                                                Location = o.Location
+                                                Quantity = o.Quantity
+                                                BusinessTime = o.BusinessTime
+                                            })
+                        }
                 GetPublishedDemands =
                     fun scopeId ->
                         task {
@@ -319,14 +561,10 @@ let bootstrap
                                         )
                                     )
                         }
-                GetRevenueContribution =
-                    fun _ _ -> unratifiedPort "GetRevenueContribution" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
-                GetStrategicImportance =
-                    fun _ _ -> unratifiedPort "GetStrategicImportance" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
-                GetRiskExposure =
-                    fun _ _ -> unratifiedPort "GetRiskExposure" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
-                GetContractualObligation =
-                    fun _ _ -> unratifiedPort "GetContractualObligation" "External ERP/CRM analytics feed (4_MasterData_Specification §1.3)"
+                GetRevenueContribution = lookupBusinessAttribute (fun r -> r.RevenueContribution)
+                GetStrategicImportance = lookupBusinessAttribute (fun r -> r.StrategicImportance)
+                GetRiskExposure = lookupBusinessAttribute (fun r -> r.RiskExposure)
+                GetContractualObligation = lookupBusinessAttribute (fun r -> r.ContractualObligation)
                 GetExpectedDataCount =
                     fun _ fromTime toTime ->
                         task {
@@ -390,7 +628,7 @@ let bootstrap
                                     }
                         }
                 GetBaseline =
-                    fun _ _ -> unratifiedPort "GetBaseline" "Demand baseline assessment read model"
+                    fun _ _ -> TaskResult.return' None
                 IsHighPriority =
                     fun itemId ->
                         taskResult {
@@ -465,22 +703,82 @@ let bootstrap
                 IsScenarioAdjustmentActive =
                     fun _ -> unratifiedPort "IsScenarioAdjustmentActive" "O3 Scenario ratification"
                 TryGetLatestForecastAgeHours =
-                    fun _ _ _ -> unratifiedPort "TryGetLatestForecastAgeHours" "Demand forecast age read model"
+                    fun itemId locId asOf ->
+                        taskResult {
+                            let! (pubs: ForecastDemand.ForecastPublication.Model.ForecastPublication list) =
+                                fcRepo.GetAll()
+                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                            let matchingTimes =
+                                pubs
+                                |> List.choose(fun p ->
+                                    if
+                                        p.CurrentState
+                                        <> ForecastDemand.ForecastPublication.Model.ForecastPublicationState.Published
+                                    then
+                                        None
+                                    else
+                                        p.Versions
+                                        |> List.tryFind(fun v ->
+                                            v.GenerationStatus = ForecastDemand.ForecastPublication.Model.ForecastPublicationState.Published
+                                            && (v.Lines |> List.exists(fun l -> l.Item = itemId && l.Location = locId)))
+                                        |> Option.bind(fun v -> v.PublicationTime))
+
+                            match matchingTimes with
+                            | [] -> return None
+                            | times ->
+                                let latest = List.max times
+                                let ageHours = int(((Timestamp.value asOf) - (Timestamp.value latest)).TotalHours)
+                                return Some(max 0 ageHours)
+                        }
                 TryEstimateRefreshWapeImprovement =
-                    fun _ _ -> unratifiedPort "TryEstimateRefreshWapeImprovement" "Demand refresh WAPE estimator read model"
+                    fun _itemId _locId ->
+                        taskResult {
+                            let! (assessments: EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityAssessment list) =
+                                eqRepo.GetAll()
+                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                            let publishedVersions =
+                                assessments
+                                |> List.collect(fun a -> a.Versions)
+                                |> List.filter(fun v ->
+                                    v.LifecycleState = EvaluateDemandQuality.ForecastQualityAssessment.Model.VersionState.Published)
+                                |> List.sortByDescending(fun v -> v.VersionNumber)
+
+                            match publishedVersions with
+                            | latest :: prev :: _ when prev.Metrics.Wape > latest.Metrics.Wape ->
+                                return Some(prev.Metrics.Wape - latest.Metrics.Wape)
+                            | _ -> return None
+                        }
                 GetPublishedInterventions =
-                    fun _ _ _ _ -> unratifiedPort "GetPublishedInterventions" "Demand published interventions read model"
+                    fun itemId locId horizonStart horizonEnd ->
+                        taskResult {
+                            let! (allInterventions: ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpact list) =
+                                ivRepo.GetAll()
+                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+
+                            return
+                                allInterventions
+                                |> List.filter(fun iv ->
+                                    iv.LifecycleState = ModelDemandInterventions.DemandInterventionImpact.Model.InterventionLifecycleState.Published
+                                    && iv.Item = itemId
+                                    && iv.Location = locId
+                                    && iv.TemporalValidity.Start <= horizonEnd
+                                    && iv.TemporalValidity.End >= horizonStart)
+                                |> List.map(fun iv ->
+                                    {
+                                        ImpactId = iv.ImpactId
+                                        Item = iv.Item
+                                        Location = iv.Location
+                                        AssessedDemandLift = iv.AssessedDemandLift
+                                        LiftConfidence = iv.LiftConfidence
+                                        TemporalValidityStart = iv.TemporalValidity.Start
+                                        TemporalValidityEnd = iv.TemporalValidity.End
+                                    })
+                        }
             }
 
-        // 1. Understand Demand (CA-D-001)
-        let obsRepo =
-            ModuleRuntime.createRepo<
-                UnderstandDemand.DemandObservation.Model.DemandObservation,
-                DemandObservationId,
-                UnderstandDemand.DemandObservation.Model.ObservationEvent
-             >
-                runtime
-
+        // 1. Understand Demand (CA-D-001; obsRepo hoisted above basePorts for GetHistoricalObservations local read model)
         let obsCodec = Medhavi.Foundation.Codec.json<UnderstandDemand.DemandObservation.Model.ObservationEvent>
 
         let obsDeps =
@@ -558,7 +856,7 @@ let bootstrap
                 else
                     match DemandStatistics.compute acceptedQuantities with
                     | Some stats -> return Ok(Some(stats.AverageDemand, stats.DemandStdDev))
-                    | None -> return! basePorts.GetBaseline itemId locId
+                    | None -> return Ok None
             }
 
         let enrichedPorts =
@@ -591,15 +889,7 @@ let bootstrap
 
         runtime.RegisterStop(fun _ -> task { dmCtx.Dispose() })
 
-        // 3. Model Demand Interventions (CA-D-011)
-        let ivRepo =
-            ModuleRuntime.createRepo<
-                ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpact,
-                DemandInterventionImpactId,
-                ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpactEvent
-             >
-                runtime
-
+        // 3. Model Demand Interventions (CA-D-011; ivRepo hoisted above basePorts for GetPublishedInterventions local read model)
         let ivCodec =
             Medhavi.Foundation.Codec.json<
                 ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpactEvent
@@ -629,64 +919,7 @@ let bootstrap
 
         runtime.RegisterStop(fun _ -> task { interventionCtx.Dispose() })
 
-        let getPublishedInterventions
-            (itemId: ItemId)
-            (locId: LocationId)
-            (horizonStart: Timestamp)
-            (horizonEnd: Timestamp)
-            : TaskResult<PublishedInterventionFact list, ApplicationError> =
-            task {
-                let! allInterventions = interventionCtx.Queries.GetAll()
-                let itemStr = ItemId.value itemId
-                let locStr = LocationId.value locId
-                let hStart = Timestamp.value horizonStart
-                let hEnd = Timestamp.value horizonEnd
-
-                let facts =
-                    allInterventions
-                    |> List.filter(fun iv ->
-                        iv.LifecycleState = "Published"
-                        && iv.Item = itemStr
-                        && iv.Location = locStr
-                        && iv.TemporalValidityStart <= hEnd
-                        && iv.TemporalValidityEnd >= hStart)
-                    |> List.choose(fun iv ->
-                        match
-                            DemandInterventionImpactId.create iv.ImpactId,
-                            Quantity.create iv.AssessedDemandLift,
-                            Timestamp.create iv.TemporalValidityStart,
-                            Timestamp.create iv.TemporalValidityEnd
-                        with
-                        | Ok impactId, Ok liftQty, Ok vStart, Ok vEnd ->
-                            Some
-                                {
-                                    ImpactId = impactId
-                                    Item = itemId
-                                    Location = locId
-                                    AssessedDemandLift = liftQty
-                                    LiftConfidence = iv.LiftConfidence
-                                    TemporalValidityStart = vStart
-                                    TemporalValidityEnd = vEnd
-                                }
-                        | _ -> None)
-
-                return Ok facts
-            }
-
-        let forecastPorts =
-            { enrichedPorts with
-                GetPublishedInterventions = getPublishedInterventions
-            }
-
-        // 4. Forecast Demand (CA-D-002)
-        let fcRepo =
-            ModuleRuntime.createRepo<
-                ForecastDemand.ForecastPublication.Model.ForecastPublication,
-                ForecastPublicationId,
-                ForecastDemand.ForecastPublication.Model.ForecastPublicationEvent
-             >
-                runtime
-
+        // 4. Forecast Demand (CA-D-002; fcRepo hoisted above basePorts for TryGetLatestForecastAgeHours local read model)
         let fcCodec = Medhavi.Foundation.Codec.json<ForecastDemand.ForecastPublication.Model.ForecastPublicationEvent>
 
         let fcDeps =
@@ -711,21 +944,13 @@ let bootstrap
                 readers.ForecastOverrideAuthorization
                 readers.ForecastModelParameters
                 dmCtx.Queries
-                forecastPorts
+                enrichedPorts
                 config.DefaultPlanningScopeId
             |> TaskResult.mapError(mapAppStartup "ForecastDemand")
 
         runtime.RegisterStop(fun _ -> task { forecastCtx.Dispose() })
 
-        // 5. Evaluate Demand Quality (CA-D-007) — created before SenseDemand so WAPE trend uses read model (no store.ReadAll).
-        let eqRepo =
-            ModuleRuntime.createRepo<
-                EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityAssessment,
-                ForecastQualityAssessmentId,
-                EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityEvent
-             >
-                runtime
-
+        // 5. Evaluate Demand Quality (CA-D-007; eqRepo hoisted above basePorts for TryEstimateRefreshWapeImprovement local read model)
         let eqCodec =
             Medhavi.Foundation.Codec.json<EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityEvent>
 
@@ -752,62 +977,6 @@ let bootstrap
             |> TaskResult.mapError(mapAppStartup "EvaluateDemandQuality")
 
         runtime.RegisterStop(fun _ -> task { evaluateCtx.Dispose() })
-
-        let tryGetLatestForecastAgeHours
-            (itemId: ItemId)
-            (locId: LocationId)
-            (asOf: Timestamp)
-            : TaskResult<int option, ApplicationError> =
-            task {
-                let! pubs = forecastCtx.Queries.GetAll()
-                let itemStr = ItemId.value itemId
-                let locStr = LocationId.value locId
-
-                let matchingTimes =
-                    pubs
-                    |> List.choose(fun p ->
-                        match p.PublicationTime with
-                        | Some pubTime when
-                            p.LifecycleState = "Published"
-                            && (p.Lines |> List.exists(fun l -> l.ItemId = itemStr && l.LocationId = locStr))
-                            ->
-                            Some pubTime
-                        | _ -> None)
-
-                match matchingTimes with
-                | [] -> return Ok None
-                | times ->
-                    let latest = List.max times
-                    let ageHours = int((Timestamp.value asOf - latest).TotalHours)
-                    return Ok(Some(max 0 ageHours))
-            }
-
-        // Fixed WAPE trend: reads Demand's own EvaluateDemandQuality read model (zero store.ReadAll)
-        // and reports positive improvement only when latest WAPE improved (prevWape - latestWape > 0).
-        let tryEstimateRefreshWapeImprovement
-            (_itemId: ItemId)
-            (_locId: LocationId)
-            : TaskResult<decimal option, ApplicationError> =
-            task {
-                let! assessments = evaluateCtx.Queries.GetAll()
-
-                let publishedVersions =
-                    assessments
-                    |> List.collect(fun (a: ForecastQualityAssessmentDto) -> a.Versions)
-                    |> List.filter(fun (v: ForecastQualityAssessmentVersionDto) -> v.LifecycleState = "Published")
-                    |> List.sortByDescending(fun (v: ForecastQualityAssessmentVersionDto) -> v.VersionNumber)
-
-                match publishedVersions with
-                | latest :: prev :: _ when prev.Metrics.Wape > latest.Metrics.Wape ->
-                    return Ok(Some(prev.Metrics.Wape - latest.Metrics.Wape))
-                | _ -> return Ok None
-            }
-
-        let sensePorts =
-            { enrichedPorts with
-                TryGetLatestForecastAgeHours = tryGetLatestForecastAgeHours
-                TryEstimateRefreshWapeImprovement = tryEstimateRefreshWapeImprovement
-            }
 
         // 6. Sense Demand (CA-D-003)
         let senseRepo =
@@ -838,7 +1007,7 @@ let bootstrap
                 senseProj
                 readers.DemandSensing
                 readers.ForecastRefreshTrigger
-                sensePorts
+                enrichedPorts
             |> TaskResult.mapError(mapAppStartup "SenseDemand")
 
         runtime.RegisterStop(fun _ -> task { senseCtx.Dispose() })

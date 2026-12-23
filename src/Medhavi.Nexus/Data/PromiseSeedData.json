@@ -44,6 +44,36 @@
       "MaxPenaltyCapPct": 0.05,
       "EffectiveFrom": "2026-11-01T00:00:00Z",
       "EffectiveTo": null
+    },
+    {
+      "CustomerId": "ApexData",
+      "CustomerTier": "Tier2_Enterprise",
+      "CreditLimit": 3500000.0,
+      "CreditHoldActive": false,
+      "DefaultSlaDays": 4,
+      "AllowSplitShipments": true,
+      "MaxSplitShipmentPackages": 3,
+      "AllowProductSubstitution": true,
+      "SubstitutionMarginFloorPct": 0.93,
+      "DailyPenaltyRatePct": 0.002,
+      "MaxPenaltyCapPct": 0.10,
+      "EffectiveFrom": "2026-11-01T00:00:00Z",
+      "EffectiveTo": null
+    },
+    {
+      "CustomerId": "CUST-ACME-CORP",
+      "CustomerTier": "Tier2_Enterprise",
+      "CreditLimit": 2500000.0,
+      "CreditHoldActive": false,
+      "DefaultSlaDays": 5,
+      "AllowSplitShipments": true,
+      "MaxSplitShipmentPackages": 2,
+      "AllowProductSubstitution": true,
+      "SubstitutionMarginFloorPct": 0.92,
+      "DailyPenaltyRatePct": 0.002,
+      "MaxPenaltyCapPct": 0.10,
+      "EffectiveFrom": "2026-11-01T00:00:00Z",
+      "EffectiveTo": null
     }
   ],
   "AllocationPools": [

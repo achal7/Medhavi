@@ -66,7 +66,7 @@ let createDemandLearningWorkflow
                             PeriodEnd = q.EvaluationPeriodEnd
                             Wape = v.Metrics.Wape
                             ForecastBias = v.Metrics.ForecastBias
-                            TrackingSignal = v.Metrics.TrackingSignal |> Option.defaultValue 0.0m
+                            TrackingSignal = v.Metrics.TrackingSignal
                             ForecastAccuracy = v.Metrics.ForecastAccuracy
                             CompletenessScore = v.Metrics.CompletenessScore
                         }))

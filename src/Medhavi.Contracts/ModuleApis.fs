@@ -19,10 +19,13 @@ type CoreModuleApi =
         EnterprisePicture: ApiPair<EnterprisePictureApi, EnterprisePictureQueries>
     }
 
-/// Read-only flat reference catalog summary exposed by Medhavi.MasterData.Module.bootstrap.
+/// Read-only flat reference catalog summary exposed by Medhavi.MasterData.Module.bootstrap (BN-M-001 v2).
 type MasterDataItemRefDto =
     {
         ItemId: string
+        ItemName: string
+        UnitOfMeasureId: string
+        LifecycleState: string
         StandardCogs: decimal
         ListPrice: decimal
         ShelfLifeDays: int
@@ -30,31 +33,36 @@ type MasterDataItemRefDto =
 
 type MasterDataBomEdgeDto =
     {
+        BomVersionId: string
+        LineId: string
         ParentItem: string
         ComponentItem: string
-        UsageQuantity: decimal
-        ScrapFactor: decimal
+        QuantityPerParent: decimal
     }
 
 type MasterDataLaneRefDto =
     {
         LaneId: string
+        LaneName: string option
         Origin: string
         Destination: string
-        TransitLeadTimeDays: int
-        TransitTimeHours: decimal
+        LifecycleState: string
     }
 
 type MasterDataCatalogSummaryDto =
     {
         CatalogVersion: int
         ContentFingerprint: string
+        UnitOfMeasureCount: int
         ItemCount: int
         BomEdgeCount: int
         LocationCount: int
+        CustomerCount: int
         ResourceCount: int
         SupplierCount: int
         LaneCount: int
+        NetworkCount: int
+        PlanningScopeCount: int
         DataSourceCount: int
         PublishedAt: System.DateTimeOffset
     }

@@ -32,7 +32,7 @@ type ForecastQualityAssessmentSummaryDto =
       PeriodEnd: DateTimeOffset
       Wape: decimal
       ForecastBias: decimal
-      TrackingSignal: decimal
+      TrackingSignal: decimal option
       ForecastAccuracy: decimal
       CompletenessScore: decimal }
 

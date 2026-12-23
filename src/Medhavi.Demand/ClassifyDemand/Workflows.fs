@@ -45,22 +45,25 @@ let createDemandBehaviorClassificationWorkflow
                 match! deps.Ports.GetPictureDemandFacts notif.PlanningScopeId with
                 | Error err -> return Error err
                 | Ok pictureFacts ->
-                    let! resHistoryDemandIds =
-                        deps.Ports.GetHistoricalDemands notif.PlanningScopeId 24 |> TaskResult.map(List.map DemandId.value)
+                    let! resHistory =
+                        deps.Ports.GetHistoricalObservations
+                            notif.PlanningScopeId
+                            (TimeSpan.FromDays 730.0)
+                            notif.PublicationTime
 
-                    match resHistoryDemandIds with
-                    | Error err -> return Error(err)
-                    | Ok historyDemandIds ->
-                        let! history: list<Medhavi.Contracts.SemanticModel.DemandDto> =
-                            deps.DemandQueries.BaseQueries.Filter(fun d -> List.exists (fun i -> i = d.Id) historyDemandIds)
-
+                    match resHistory with
+                    | Error err -> return Error err
+                    | Ok history ->
                         let seriesByKey =
                             history
-                            |> List.groupBy(fun dp -> dp.Item, dp.Location)
-                            |> List.map(fun ((itemStr, locStr), pts) ->
-                                let values = pts |> List.sortBy(fun p -> p.BusinessTime()) |> List.map(fun p -> p.Quantity)
+                            |> List.groupBy(fun obs -> (ItemId.value obs.Item, LocationId.value obs.Location))
+                            |> List.map(fun (key, pts) ->
+                                let values =
+                                    pts
+                                    |> List.sortBy(fun p -> p.BusinessTime)
+                                    |> List.map(fun p -> Quantity.value p.Quantity)
 
-                                ((itemStr, locStr), values))
+                                (key, values))
                             |> Map.ofList
 
                         let pictureKeys =

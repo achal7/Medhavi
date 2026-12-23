@@ -243,18 +243,21 @@ module HostConfig =
             <!> requiredString config "Modules:Core:DefaultPlanningScopeId"
 
         let demandV =
-            (fun scope loc item ->
-                ({ DefaultPlanningScopeId = scope
+            (fun attrKey scope loc item ->
+                ({ EntityBusinessAttributesDocumentKey = attrKey
+                   DefaultPlanningScopeId = scope
                    DefaultLocationId = loc
                    DefaultItemId = item }
                 : Medhavi.Demand.Module.DemandConfig))
-            <!> requiredString config "Modules:Demand:DefaultPlanningScopeId"
+            <!> requiredString config "Modules:Demand:EntityBusinessAttributesDocumentKey"
+            <*> requiredString config "Modules:Demand:DefaultPlanningScopeId"
             <*> requiredString config "Modules:Demand:DefaultLocationId"
             <*> requiredString config "Modules:Demand:DefaultItemId"
 
         let supplyV =
-            (fun scope horizon period loc res sup item reqId planId cycleId auth ->
-                ({ DefaultPlanningScopeId = scope
+            (fun opKey scope horizon period loc res sup item reqId planId cycleId auth ->
+                ({ OperationalParametersDocumentKey = opKey
+                   DefaultPlanningScopeId = scope
                    DefaultHorizonId = horizon
                    DefaultPeriodId = period
                    DefaultLocationId = loc
@@ -266,7 +269,8 @@ module HostConfig =
                    DefaultCycleId = cycleId
                    DefaultPublicationAuthority = auth }
                 : Medhavi.Supply.Module.SupplyConfig))
-            <!> requiredString config "Modules:Supply:DefaultPlanningScopeId"
+            <!> requiredString config "Modules:Supply:OperationalParametersDocumentKey"
+            <*> requiredString config "Modules:Supply:DefaultPlanningScopeId"
             <*> requiredString config "Modules:Supply:DefaultHorizonId"
             <*> requiredString config "Modules:Supply:DefaultPeriodId"
             <*> requiredString config "Modules:Supply:DefaultLocationId"
@@ -279,9 +283,12 @@ module HostConfig =
             <*> requiredString config "Modules:Supply:DefaultPublicationAuthority"
 
         let promiseV =
-            (fun scope ->
-                ({ DefaultPlanningScopeId = scope } : Medhavi.Promise.Module.PromiseConfig))
-            <!> requiredString config "Modules:Promise:DefaultPlanningScopeId"
+            (fun opKey scope ->
+                ({ OperationalParametersDocumentKey = opKey
+                   DefaultPlanningScopeId = scope }
+                : Medhavi.Promise.Module.PromiseConfig))
+            <!> requiredString config "Modules:Promise:OperationalParametersDocumentKey"
+            <*> requiredString config "Modules:Promise:DefaultPlanningScopeId"
 
         (fun md c d s p ->
             { MasterData = md

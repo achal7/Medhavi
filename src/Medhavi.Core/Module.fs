@@ -1,5 +1,3 @@
-/// Opaque Bounded-Context Hosting Boundary for Medhavi.Core (ADR-003).
-/// Exposes flat Medhavi.Contracts.CoreModuleApi via HostedModule; zero internal Contexts leak to Medhavi.Nexus.
 /// Subscribes to MasterData BN-M-001 into an autonomous local read model for ItemTransitionManagement (O2 ratified).
 module Medhavi.Core.Module
 
@@ -188,16 +186,40 @@ let bootstrap
 
                     match snap.Items |> List.tryFind(fun i -> i.ItemId = target) with
                     | None -> return Ok None
-                    | Some _ ->
-                        return
-                            Error(
-                                ApplicationError.Infrastructure(
-                                    InfrastructureError.UnratifiedDependency(
-                                        "MasterData.Item.UnitOfMeasureId",
-                                        $"Item '{target}' requires per-item UnitOfMeasureId in BN-M-001 (SE-C-001); refusing fabricated 'EA' default."
+                    | Some itemSnap ->
+                        match
+                            UnitOfMeasureId.create itemSnap.UnitOfMeasureId,
+                            ReferenceLifecycle.fromString itemSnap.LifecycleState
+                        with
+                        | Ok uomId, Ok state ->
+                            let item: Item =
+                                { ItemIdentifier = itemId
+                                  EnterpriseBusinessIdentifier = None
+                                  ItemName = itemSnap.ItemName
+                                  ItemType = None
+                                  ItemRoles = []
+                                  UnitOfMeasure = uomId
+                                  LifecycleState = state }
+
+                            match Item.validate item with
+                            | Ok() -> return Ok(Some item)
+                            | Error err ->
+                                return
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.Serialization
+                                                $"BN-M-001 invalid Item '{target}': {err}"
+                                        )
+                                    )
+                        | Error err, _
+                        | _, Error err ->
+                            return
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization
+                                            $"BN-M-001 invalid Item '{target}' metadata: {err}"
                                     )
                                 )
-                            )
             }
 
         let! (transCtx: ItemTransitionManagement.Context.ItemTransitionManagementContext) =

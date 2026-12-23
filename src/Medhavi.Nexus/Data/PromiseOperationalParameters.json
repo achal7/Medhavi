@@ -1,0 +1,20 @@
+{
+  "BomEdges": [
+    { "ParentItem": "Battery-Pro", "ComponentItem": "PowerSupply-850W", "ScrapFactor": 0.01, "PromiseLeadTimeDays": 3 },
+    { "ParentItem": "Battery-Pro", "ComponentItem": "LithiumCell-48V", "ScrapFactor": 0.02, "PromiseLeadTimeDays": 3 },
+    { "ParentItem": "Drive-1TB", "ComponentItem": "StorageController", "ScrapFactor": 0.01, "PromiseLeadTimeDays": 2 },
+    { "ParentItem": "Drive-1TB", "ComponentItem": "MemoryModule-512G", "ScrapFactor": 0.01, "PromiseLeadTimeDays": 2 },
+    { "ParentItem": "Drive-1TB", "ComponentItem": "SteelChassis", "ScrapFactor": 0.0, "PromiseLeadTimeDays": 1 },
+    { "ParentItem": "Drive-500GB", "ComponentItem": "StorageController", "ScrapFactor": 0.01, "PromiseLeadTimeDays": 2 },
+    { "ParentItem": "Drive-500GB", "ComponentItem": "SteelChassis", "ScrapFactor": 0.0, "PromiseLeadTimeDays": 1 },
+    { "ParentItem": "SKU-AI-STORAGE-2TB", "ComponentItem": "SKU-NVME-CONTROLLER", "ScrapFactor": 0.01, "PromiseLeadTimeDays": 5 },
+    { "ParentItem": "SKU-AI-STORAGE-2TB", "ComponentItem": "SKU-DRIVE-1TB", "ScrapFactor": 0.0, "PromiseLeadTimeDays": 2 },
+    { "ParentItem": "SKU-DRIVE-1TB", "ComponentItem": "Drive-1TB", "ScrapFactor": 0.0, "PromiseLeadTimeDays": 1 }
+  ],
+  "Lanes": [
+    { "LaneId": "Lane-Frankfurt-Vienna", "FulfillmentMode": "WarehouseGroundFreight", "TransitLeadTimeDays": 2, "FreightCostPerUnit": 15.0, "CarbonEmissionsKgPerUnit": 2.5 },
+    { "LaneId": "Lane-Munich-Frankfurt", "FulfillmentMode": "WarehouseGroundFreight", "TransitLeadTimeDays": 1, "FreightCostPerUnit": 20.0, "CarbonEmissionsKgPerUnit": 3.8 },
+    { "LaneId": "Lane-Munich-Vienna", "FulfillmentMode": "WarehouseAirExpress", "TransitLeadTimeDays": 1, "FreightCostPerUnit": 65.0, "CarbonEmissionsKgPerUnit": 12.0 },
+    { "LaneId": "Lane-Vienna-Frankfurt", "FulfillmentMode": "WarehouseGroundFreight", "TransitLeadTimeDays": 2, "FreightCostPerUnit": 16.0, "CarbonEmissionsKgPerUnit": 2.6 }
+  ]
+}

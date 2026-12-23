@@ -44,20 +44,23 @@ let createPlanningClassificationWorkflow
                 match! deps.Ports.GetPictureDemandFacts notif.PlanningScopeId with
                 | Error err -> return Error err
                 | Ok pictureFacts ->
-                    let! historyRes = deps.Ports.GetHistoricalDemands notif.PlanningScopeId 24
+                    let! historyRes =
+                        deps.Ports.GetHistoricalObservations
+                            notif.PlanningScopeId
+                            (TimeSpan.FromDays 730.0)
+                            notif.PublicationTime
 
                     match historyRes with
-                    | Error err -> return Error(err)
+                    | Error err -> return Error err
                     | Ok history ->
-                        let! historyDemands =
-                            demandQueries.BaseQueries.Filter(fun d ->
-                                List.exists (fun i -> DemandId.value i = d.Id) history)
-
                         let seriesByItem =
-                            historyDemands
-                            |> List.groupBy(fun dp -> dp.Item)
+                            history
+                            |> List.groupBy(fun obs -> ItemId.value obs.Item)
                             |> List.map(fun (itemStr, pts) ->
-                                let values = pts |> List.sortBy(fun p -> p.BusinessTime()) |> List.map(fun p -> p.Quantity)
+                                let values =
+                                    pts
+                                    |> List.sortBy(fun p -> p.BusinessTime)
+                                    |> List.map(fun p -> Quantity.value p.Quantity)
 
                                 (itemStr, values))
                             |> Map.ofList

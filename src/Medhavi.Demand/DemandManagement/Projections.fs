@@ -14,7 +14,6 @@ type DemandQueries =
     {
         BaseQueries: QueryService<DemandDto, DemandId>
         GetAll: string list -> TaskResult<DemandDto list, ApplicationError>
-        BaseLine: GetBaseline
         TotalSeriesCount: GetTotalSeriesCount
     }
 
@@ -74,33 +73,6 @@ module Projection =
             return matchingDemands |> List.map(fun d -> d.Item, d.Location) |> List.distinct |> List.length
         }
 
-    let getBaseline
-        (queries: QueryService<DemandDto, DemandId>)
-        (pubDemands: GetPublishedDemands)
-        (scopeId: PlanningScopeId option)
-        (itemId: ItemId)
-        (locId: LocationId)
-        : TaskResult<(decimal * decimal) option, ApplicationError> =
-        taskResult {
-            let scope = scopeId |> Option.defaultValue PlanningScopeId.defaultScopeId
-            let! _, pubDemandIds = pubDemands scope
-            let demandIds = pubDemandIds |> List.map DemandId.value |> Set.ofList
-
-            let! demands: list<DemandDto> =
-                queries.Filter(fun d -> d.Item = ItemId.value itemId && d.Location = LocationId.value locId)
-
-            let matchingDemands: DemandDto list = demands |> List.filter(fun d -> Set.contains d.Id demandIds)
-
-            if List.isEmpty matchingDemands then
-                return None
-            else
-                return
-                    matchingDemands
-                    |> List.map(fun d -> d.Quantity)
-                    |> DemandStatistics.compute
-                    |> Option.map(fun stats -> stats.AverageDemand, stats.DemandStdDev)
-        }
-
     let createProjection
         (createQueryService: CreateQueryService<DemandEvent, DemandDto, DemandId>)
         (ports: DemandPorts)
@@ -130,7 +102,6 @@ module Projection =
             return
                 {
                     BaseQueries = queryCtx.QueryService
-                    BaseLine = getBaseline queries ports.GetPublishedDemands None
                     TotalSeriesCount = getTotalSeriesCount queries ports.GetPublishedDemands
                     GetAll = getAll
                 },

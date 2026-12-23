@@ -1,6 +1,7 @@
 /// Forecast Demand Anti-Corruption Layer (ACL)
 module Medhavi.Demand.ForecastDemand.ForecastPublication.ACL
 
+open System
 open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Common.Validation
@@ -11,8 +12,6 @@ open Medhavi.SemanticModel
 open Medhavi.Demand
 open Medhavi.Demand.Helpers
 open Model
-
-let private defaultUom = UnitOfMeasureId.create "EA" |> Result.defaultWith(fun _ -> failwith "Invalid default UOM")
 
 /// Helper to generate daily buckets across horizon
 let private generateBuckets (startTs: Timestamp) (endTs: Timestamp) : ForecastBucket list =
@@ -57,38 +56,30 @@ let toInitiateCycleCmd (req: InitiateForecastCycleReq) : Validation<InitiateFore
     <*> validateHorizon
     <*> required "InitiationReason" req.InitiationReason
 
-let private groupHistoricalData
-    (rawData: Medhavi.Contracts.Demand.DemandDataPoint list)
+let private groupHistoricalObservations
+    (observations: HistoricalObservationFact list)
     : Map<string, HistoricalDemandDataPoint list> =
-    rawData
-    |> List.groupBy(fun dp -> sprintf "%s-%s" dp.ItemId dp.LocationId)
-    |> List.choose(fun (key, dps) ->
-        let parsedPoints =
-            dps
-            |> List.choose(fun dp ->
-                match
-                    ItemId.create dp.ItemId,
-                    LocationId.create dp.LocationId,
-                    Quantity.create dp.Quantity,
-                    Timestamp.create dp.BusinessTime
-                with
-                | Ok item, Ok loc, Ok qty, Ok bt ->
-                    Some
-                        {
-                            Item = item
-                            Location = loc
-                            Quantity = qty
-                            BusinessTime = bt
-                        }
-                | _ -> None)
+    observations
+    |> List.groupBy(fun obs -> sprintf "%s-%s" (ItemId.value obs.Item) (LocationId.value obs.Location))
+    |> List.map(fun (key, obsList) ->
+        let points =
+            obsList
+            |> List.sortBy(fun o -> o.BusinessTime)
+            |> List.map(fun o ->
+                {
+                    Item = o.Item
+                    Location = o.Location
+                    Quantity = o.Quantity
+                    BusinessTime = o.BusinessTime
+                })
 
-        if parsedPoints.IsEmpty then None else Some(key, parsedPoints))
+        (key, points))
     |> Map.ofList
 
 /// Translates SelectChampionModelReq into SelectChampionModelCmd with optional holdout history.
 let toSelectChampionCmd
     (ports: DemandPorts)
-    (demandQueries: DemandManagement.DemandQueries)
+    (_demandQueries: DemandManagement.DemandQueries)
     (pub: ForecastPublication)
     (req: SelectChampionModelReq)
     : TaskResult<SelectChampionModelCmd, ApplicationError> =
@@ -105,27 +96,13 @@ let toSelectChampionCmd
                 Error(ApplicationError.fromDomainError(DomainError.validation msg))
             | Ok values -> Ok values
 
-        let! rawData: list<DemandId> =
+        let! (observations: HistoricalObservationFact list) =
             match req.WapeImprovementPercentage, req.EvaluationPeriodsCount with
             | Some _, Some _ -> TaskResult.ofTaskValue(Task.FromResult [])
-            | _ -> ports.GetHistoricalDemands pub.PlanningScope 24
-
-        let! rawDemands: list<Medhavi.Contracts.SemanticModel.DemandDto> =
-            rawData |> List.map DemandId.value |> demandQueries.GetAll
-
-        let demandPoints =
-            rawDemands
-            |> List.map(fun d ->
-                {
-                    ItemId = d.Item
-                    LocationId = d.Location
-                    Quantity = d.Quantity
-                    BusinessTime = d.BusinessTime()
-                }
-                : DemandDataPoint)
+            | _ -> ports.GetHistoricalObservations pub.PlanningScope (TimeSpan.FromDays 730.0) pub.HorizonStart
 
         let series =
-            groupHistoricalData demandPoints
+            groupHistoricalObservations observations
             |> Map.toList
             |> List.map(fun (_, pts) -> pts |> List.map(fun p -> Quantity.value p.Quantity))
 
@@ -139,31 +116,18 @@ let toSelectChampionCmd
             }
     }
 
-/// Translates ProduceForecastProjectionReq into ProduceForecastProjectionCmd with historical data & intervention fetching.
+/// Translates ProduceForecastProjectionReq into ProduceForecastProjectionCmd with historical observation & intervention fetching.
 let toProduceProjectionCmd
     (ports: DemandPorts)
-    (demandQueries: DemandManagement.DemandQueries)
+    (_demandQueries: DemandManagement.DemandQueries)
     (pub: ForecastPublication)
     (_req: ProduceForecastProjectionReq)
     : Task<Result<ProduceForecastProjectionCmd, ApplicationError>> =
     taskResult {
-        let! rawData = ports.GetHistoricalDemands pub.PlanningScope 24
+        let! (observations: HistoricalObservationFact list) =
+            ports.GetHistoricalObservations pub.PlanningScope (TimeSpan.FromDays 730.0) pub.HorizonStart
 
-        let! rawDemands: list<Medhavi.Contracts.SemanticModel.DemandDto> =
-            rawData |> List.map DemandId.value |> demandQueries.GetAll
-
-        let demandPoints =
-            rawDemands
-            |> List.map(fun d ->
-                {
-                    ItemId = d.Item
-                    LocationId = d.Location
-                    Quantity = d.Quantity
-                    BusinessTime = d.BusinessTime()
-                }
-                : DemandDataPoint)
-
-        let groupedData = groupHistoricalData demandPoints
+        let groupedData = groupHistoricalObservations observations
         let buckets = generateBuckets pub.HorizonStart pub.HorizonEnd
         let activeVersion = pub.Versions |> List.head
 

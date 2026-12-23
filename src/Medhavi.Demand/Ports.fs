@@ -1,5 +1,6 @@
 namespace Medhavi.Demand
 
+open System
 open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Failure
@@ -10,7 +11,18 @@ type IsHighPriorityItem = ItemId -> TaskResult<bool, ApplicationError>
 type IsLocationExists = LocationId -> TaskResult<bool, ApplicationError>
 type IsPlanningScopeExists = PlanningScopeId -> TaskResult<bool, ApplicationError>
 type SourceReliability = string -> TaskResult<decimal, ApplicationError>
-type GetHistoricalDemands = PlanningScopeId -> int -> TaskResult<DemandId list, ApplicationError>
+/// Accepted historical demand observation fact (SE-D-001) replacing SE-C-013 open orders for history consumers.
+type HistoricalObservationFact =
+    {
+        ObservationId: DemandObservationId
+        Item: ItemId
+        Location: LocationId
+        Quantity: Quantity
+        BusinessTime: Timestamp
+    }
+
+type GetHistoricalObservations =
+    PlanningScopeId -> TimeSpan -> Timestamp -> TaskResult<HistoricalObservationFact list, ApplicationError>
 type GetPublishedDemands = PlanningScopeId -> TaskResult<int * DemandId list, ApplicationError>
 type GetTotalSeriesCount = PlanningScopeId -> TaskResult<int, ApplicationError>
 type GetRevenueContribution = string -> string -> TaskResult<decimal option, ApplicationError>
@@ -69,7 +81,7 @@ type DemandPorts =
         IsLocationExists: IsLocationExists
         IsPlanningScopeExists: IsPlanningScopeExists
         SourceReliability: SourceReliability
-        GetHistoricalDemands: GetHistoricalDemands
+        GetHistoricalObservations: GetHistoricalObservations
         GetPublishedDemands: GetPublishedDemands
         GetRevenueContribution: GetRevenueContribution
         GetStrategicImportance: GetStrategicImportance

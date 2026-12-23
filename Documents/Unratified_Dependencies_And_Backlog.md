@@ -1,19 +1,63 @@
 # Unratified Dependencies & Hardening Backlog (Batches 5–7)
 
-> **Status:** Active persistent register updated at the conclusion of **Batch 5 (Partial — Contract-Ready Ports)** (Gates A–E).
+> **Status:** Active persistent register updated at the conclusion of **MasterData + Demand Closure Cleanup** (Gates A–E).
 > **Rule:** Every entry below fails honestly with `InfrastructureError.UnratifiedDependency` (`isRetryable = false`, `ErrorCodes.OtherInfra`), or is explicitly detached from live event subscriptions, so zero fabricated defaults, silent empty collections, or DLQ-polluting no-op handlers execute in production.
 
 ---
 
-## Summary Counts (Post Batch 5)
+## Summary Counts (Post MasterData + Demand Closure Cleanup)
 
 | Bounded Context | `UnratifiedDependency` Definitions | Overridden Locally | Active Fail-Honest Ports | Detached Workflow Subscriptions |
 | :--- | ---: | ---: | ---: | ---: |
-| **Core** | 1 | 0 | 1 | 0 (`BN-I-022` retained pending Inventory BC — Q6a) |
-| **Demand** | 10 | 3 (`+1` partial fallback) | 6 (+ `GetBaseline` fallback) | 0 |
-| **Promise** | 6 *(was 7)* | 0 | 6 | 9 (Q6b) |
-| **Supply** | 36 | 0 | 36 | 5 *(was 4: 2 no-op Q6b + 3 `Default*`/fabricating)* |
-| **Total** | **53** | **3 (+1 partial)** | **49 (+1 partial)** | **14 *(was 13)*** |
+| **Core** | 0 | 0 | 0 | 0 (`BN-I-022` retained pending Inventory BC — Q6a) |
+| **Demand** | 1 *(was 4)* | 0 *(was 3)* | 1 (`D10` Scenario `O3`) | 0 |
+| **Promise** | 4 | 0 | 4 | 9 (Q6b) |
+| **Supply** | 22 | 0 | 22 | 5 (2 no-op Q6b + 3 `Default*`/fabricating) |
+| **Total** | **27** *(was 30)* | **0** *(was 3)* | **27** | **14** |
+
+---
+
+## Completed in MasterData + Demand Closure Cleanup
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **Demand** | `D11`, `D12`, `D13` (`basePorts` cleanup) | Hoisted `ivRepo`, `fcRepo`, and `eqRepo` above `basePorts` in [Demand/Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Demand/Module.fs) and wired all 3 directly against typed aggregate repositories (zero redundant `unratifiedPort` stubs or `forecastPorts`/`sensePorts` wrappers). `Demand` now holds strictly **1** `UnratifiedDependency` (`D10` Scenario `O3`). |
+| **MasterData** | `Lookups.fs` dead stubs | Deleted unused `getRevenueContribution`, `getStrategicImportance`, `getRiskExposure`, `getContractualObligation` (`Task.FromResult None`), and `getExpectedDataCount` from [Lookups.fs](file:///e:/achal/Medhavi/src/Medhavi.MasterData/Lookups.fs) (retained `trySourceReliability`). |
+| **Demand** | Dead `defaultUom` & `BaseLine` | Removed unused `"EA"` + `failwith` `defaultUom` from [ForecastPublication/ACL.fs](file:///e:/achal/Medhavi/src/Medhavi.Demand/ForecastDemand/ForecastPublication/ACL.fs) and unused `BaseLine` / `getBaseline` (`PlanningScopeId.defaultScopeId`) from [DemandManagement/Projections.fs](file:///e:/achal/Medhavi/src/Medhavi.Demand/DemandManagement/Projections.fs). |
+| **Contracts / Demand** | `TrackingSignal` flattening (backlog #8) | Widened `TrackingSignal` from `decimal` to `decimal option` in [DemandLearning.fs](file:///e:/achal/Medhavi/src/Medhavi.Contracts/Demand/DemandLearning.fs), [DemandLearning/Model.fs](file:///e:/achal/Medhavi/src/Medhavi.Demand/LearnFromDemand/DemandLearning/Model.fs), [LearnFromDemand/Workflows.fs](file:///e:/achal/Medhavi/src/Medhavi.Demand/LearnFromDemand/Workflows.fs), and [DemandLearning/Algorithms.fs](file:///e:/achal/Medhavi/src/Medhavi.Demand/LearnFromDemand/DemandLearning/Algorithms.fs) (omits `"TrackingSignal"` key from `SummaryStatistics` when `None`). |
+
+---
+
+## Completed in ForecastPublicationSnapshot + Demand Feeds Wave (8 Ports Resolved + `BN-D-011` v2)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **SharedKernel / Demand** | `BN-D-011` v2 (`ConfidenceIndex`) & `ForecastPublicationSnapshot` | Added `ConfidenceIndex: decimal` to `ForecastPublishedNotification` (`SchemaVersion = 2`, aligned with `4_Demand_Intelligence_Specification.md` §5.2). Added `ForecastSnapshotLine`, `ForecastPublicationSnapshot`, and `ForecastPublicationSnapshotContract` (`category-ForecastPublicationSnapshot`). [ForecastDemand/Workflows.fs](file:///e:/achal/Medhavi/src/Medhavi.Demand/ForecastDemand/Workflows.fs) now resolves the exact `verNum` version (failing `Serialization` if absent) and publishes `ForecastPublicationSnapshot` strictly before `BN-D-011`. |
+| **Supply** | `S25` `GetDemandForecast`, `S27` `GetDemandStatistics` | Added autonomous `createLocalForecastSnapshotReader` (`MailboxProcessor` over `category-ForecastPublicationSnapshot`, cold-start `ReadStream` hydration, out-of-order guard on `(PublicationTime, VersionNumber)`). Wired `S25` (1-based ordinal `PeriodBucket`, `NeedDate = BucketStart`, scope-latest pending `S29` `ForecastHorizonId`) and `S27` (strict 1-day bucket check, daily mean & population std dev, `DomainError.conflict` across ambiguous scopes). Updated `S28` blocker to `S36 GetItemLocationInventory`. |
+| **Demand** | `D1` `GetHistoricalObservations` | Replaced semantic-buggy `GetHistoricalDemands` (`SE-C-013` open future orders) with `GetHistoricalObservations: PlanningScopeId -> TimeSpan -> Timestamp -> TaskResult<HistoricalObservationFact list, ApplicationError>` over hoisted `obsRepo` (`SE-D-001` `Accepted` observations within `[asOf - lookbackWindow, asOf]`). Migrated all 4 callers (`ForecastPublication/ACL.fs`, `ClassifyDemand/Workflows.fs`, `SegmentDemand/Workflows.fs`, `EvaluateDemandQuality/Workflows.fs`). |
+| **Demand** | `D3`–`D6` Commercial Priority Attributes | Extracted `EntityBusinessAttributes` verbatim from `DemandSeedData.json` (10 rows: 6 `Item`s, 4 `Customer`s) into Demand-owned Tier 3 [DemandEntityBusinessAttributes.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/DemandEntityBusinessAttributes.json) with `SourceSystem` + `AsOfUtc` metadata (configured via `Modules:Demand:EntityBusinessAttributesDocumentKey`). Validated strictly at `bootstrap`; lazily checks `BN-M-001` v2 existence on read; returns `Ok None` for unlisted entities (`BR-D-310` → `Unclassified`). |
+| **Demand** | `D7` `GetBaseline` | `getObservationOrDemandBaseline` and `basePorts.GetBaseline` now return `Ok None` when 0 accepted observations exist (honest absence; `SenseDemand` already returns `DomainError.notFound("Baseline", ...)`). Unused `DemandManagement/Projections.fs:77` `getBaseline` was subsequently removed in the closure cleanup. |
+
+---
+
+## Completed in MasterData Steps M1 + M2 (15 Ports Resolved + SemanticModel Alignment)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **SharedKernel / Contracts / MasterData** | `BN-M-001` v2 & `ReferenceCatalog.json` | Aligned `BN-M-001` (`SchemaVersion = 2`), `Medhavi.Contracts/ModuleApis.fs` DTOs, `Medhavi.MasterData/Module.fs`, and [ReferenceCatalog.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/ReferenceCatalog.json) strictly to `Medhavi.SemanticModel` Tier 1 (`SE-C-031..037`) + Tier 2 (`SE-C-001..010`, `018`) + `CA-M-004`. Validated all entities via `Medhavi.SemanticModel.*.validate` (`BR-M-001..008`, `BA-M-001` SHA-256 fingerprint, `BA-M-002` active BOM acyclicity). Deleted stale unused `SemanticModelSeedData.json`. |
+| **Core** | `C1` `MasterData.Item.UnitOfMeasureId` | Resolved from `BN-M-001` v2 (`ReferenceCatalog.json` now declares ratified `EA` UoM across all 14 items). Core now has **0** `UnratifiedDependency` items. |
+| **Demand** | `IsLocationExists`, `IsPlanningScopeExists` | Updated to `BN-M-001` v2 typed snapshot records (`LocationId`, `PlanningScopeId`). |
+| **Promise** | `P4` `GetBomComponentFacts`, `P5` `GetTransportationLaneFact` | Extracted Tier 3 Promise fields verbatim into [PromiseOperationalParameters.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/PromiseOperationalParameters.json) (configured via `Modules:Promise:OperationalParametersDocumentKey`); validated at `bootstrap` (exact `FulfillmentMode` match, non-negative values, duplicates rejected); joined lazily against `BN-M-001` v2 active BOMs and active lanes. Synced missing `ApexData` and `CUST-ACME-CORP` into [PromiseSeedData.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/PromiseSeedData.json). |
+| **Supply** | `S31`–`S35`, `S37`, `S39`–`S41`, `S43`, `S45`, `S46`, `GetItemValuation.RemainingLifetimeDemand` | Extracted Tier 3 Supply fields verbatim into [SupplyOperationalParameters.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/SupplyOperationalParameters.json) (configured via `Modules:Supply:OperationalParametersDocumentKey`); validated at `bootstrap` (non-negative values, unit intervals, duplicates rejected); joined lazily against `BN-M-001` v2 entities (explicit `DomainError.notFound` / `DomainError.conflict`, zero fabricated fallbacks). |
+
+### Key MasterData Step M1 + M2 Disclosures & Notes
+
+- **Option A Pure SemanticModel:** `SE-C-008` (`TransportationLane.fs`), `SE-C-018` (`BillOfMaterials.fs`), and `SE-C-034` (`PlanningPeriod.fs`) remain strictly pure — `ScrapFactor`, `TransitLeadTimeDays`/`TransitTimeHours`, and future `EvaluationPeriod` boundaries live in BC-owned Tier 3 operational parameter files (not inside `BN-M-001`).
+- **Assigned Capacity Derivation:** `TestingCell-1` (`28 × 8 = 224.0 EA / 480 mins`) and `PLANT-MACH-01` (`30 × 8 = 240.0 EA / 480 mins`) were derived directly from their `NominalRunRateUnitsPerHour` over an 8-hour shift (`ResourceGroupId` and `StandardResourceId` left `null`/`None`).
+- **V1 Operational Granularity:** `Moq`, `SafetyStockQty`, `LeadTimeDays`, and `PurchasingLeadTimeDays` in `SupplyOperationalParameters.json` are item-level (not per-location); `AvailableCapacity` and `DefaultAllocationRatio` are supplier-level (not per-item-supplier).
+- **`S37` `GetLeadTimeStatistics`:** `IsSingleSource = (approvedSuppliersForItem.Length = 1)` and `SupplierReliability = avg HistoricalOTIF` across approved suppliers for the item (returns `DomainError.notFound` if no approved supplier covers the item).
+- **`S43` `GetChangeoverMatrix`:** Returns `Matrix = Map.empty` and `DefaultChangeoverHours = res.DefaultChangeoverHours` until item-pair changeover matrices are ratified.
+- **Pre-existing `appsettings.json` Mismatch (not silently changed):** `Modules:Supply:DefaultResourceId` is `"WC-ASSEMBLY-LINE-01"` and `Modules:Supply:DefaultSupplierId` is `"SUP-ACME-COMPONENTS"`, which do not match `ReferenceCatalog.json` (`AssemblyLine-1`, `AcmeComponents`). Requires explicit governance decision to align.
 
 ---
 
@@ -69,11 +113,9 @@
 
 ---
 
-## 1. Core Bounded Context (`src/Medhavi.Core/Module.fs`)
+## 1. Core Bounded Context (`src/Medhavi.Core/Module.fs`) — 0 Remaining
 
-| # | Dependency Identifier | Location | Blocker | Target Batch |
-| :--- | :--- | :--- | :--- | :--- |
-| C1 | `MasterData.Item.UnitOfMeasureId` | [Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Core/Module.fs#L195) | Q7 Option B: `UnitOfMeasure` is absent from `src/Medhavi.Nexus/Data/ReferenceCatalog.json` for all 14 items. Authoritative human governance confirmation required before wiring (refusing fabricated `"EA"`). | **Batch 6** |
+> **Resolved:** `C1` `MasterData.Item.UnitOfMeasureId` (MasterData Step M1 — `BN-M-001` v2 & `ReferenceCatalog.json`).
 
 ### Retained Pending External Subscription (Q6a)
 
@@ -81,49 +123,40 @@
 
 ---
 
-## 2. Demand Bounded Context (`src/Medhavi.Demand/Module.fs`) — 10 Remaining
+## 2. Demand Bounded Context (`src/Medhavi.Demand/Module.fs`) — 1 Remaining
+
+> **Resolved:** `D2`, `D8`, `D9` (Batch 4); `D1`, `D3`–`D7` (`ForecastPublicationSnapshot` + Demand Feeds Wave); `D11`–`D13` (hoisted directly onto `basePorts` in MasterData + Demand Closure Cleanup).
 
 | # | Port Name | Blocker / Why Deferred | Target Batch | Note |
 | :--- | :--- | :--- | :--- | :--- |
-| D1 | `GetHistoricalDemands` | `SemanticModel.Demand` holds open orders with future `NeedWindow`, not historical observations or `PlanningScopeId`. Needs time-series historical index. | **Batch 6** | Deferred from Batch 4 (4B) |
-| D3 | `GetRevenueContribution` | External ERP/CRM analytics feed (`4_MasterData_Specification §1.3`) | **Batch 6** | External feed |
-| D4 | `GetStrategicImportance` | External ERP/CRM analytics feed (`4_MasterData_Specification §1.3`) | **Batch 6** | External feed |
-| D5 | `GetRiskExposure` | External ERP/CRM analytics feed (`4_MasterData_Specification §1.3`) | **Batch 6** | External feed |
-| D6 | `GetContractualObligation` | External ERP/CRM analytics feed (`4_MasterData_Specification §1.3`) | **Batch 6** | External feed |
-| D7 | `GetBaseline` | `DemandManagement.Projection.getBaseline` defaults to `PlanningScopeId.defaultScopeId`; keep `basePorts.GetBaseline` fail-honest until scoped baseline read model exists. | **Batch 6** | Overridden on `enrichedPorts`; hits `basePorts` only when `< 2` accepted obs exist. |
 | D10 | `IsScenarioAdjustmentActive` | `O3` Scenario Intelligence ratification (not yet started; existing spec outdated) | **Batch 7** | Out of current scope |
-| D11 | `TryGetLatestForecastAgeHours` | Demand forecast age read model | **Batch 5/6** | Overridden on `sensePorts` via `forecastCtx.Queries.GetAll()`. |
-| D12 | `TryEstimateRefreshWapeImprovement` | Demand refresh WAPE estimator read model | **Batch 5/6** | Overridden on `sensePorts` via `evaluateCtx.Queries.GetAll()`. |
-| D13 | `GetPublishedInterventions` | Demand published interventions read model | **Batch 5/6** | Overridden on `forecastPorts` via `interventionCtx.Queries.GetAll()`. |
 
 ---
 
-## 3. Promise Bounded Context (`src/Medhavi.Promise/Module.fs`) — 6 Remaining
+## 3. Promise Bounded Context (`src/Medhavi.Promise/Module.fs`) — 4 Remaining
 
-> **Resolved:** `GetCustomerProfileFact` & `GetCommitmentSummary` (Batch 3); `GetItemPlanningPriority` (`P7`, Batch 5).
+> **Resolved:** `GetCustomerProfileFact` & `GetCommitmentSummary` (Batch 3); `GetItemPlanningPriority` (`P7`, Batch 5); `GetBomComponentFacts` (`P4`) & `GetTransportationLaneFact` (`P5`) (MasterData Steps M1 + M2).
 
 | # | Port Name | Owner / Blocker | Target Batch |
 | :--- | :--- | :--- | :--- |
 | P1 | `GetNetworkInventoryFacts` | `BN-S-020` carries status enums only (zero quantities); `BN-I-010` (Inventory BC) has 0 publishers. Needs dedicated snapshot contract or Inventory BC. | **Batch 5/6** |
 | P2 | `GetInboundReplenishmentFacts` | `BN-S-040` lacks `DestinationLocation`/`SupplyId`; `BN-S-050` lacks `ItemId`/`LocationId`/`SupplyId`. Needs line-level replenishment contract. | **Batch 5/6** |
 | P3 | `GetCapacitySlotFacts` | `BN-S-030` carries status enums only (zero `ShiftDate` / capacity hours). Needs bucket-level capacity contract. | **Batch 5/6** |
-| P4 | `GetBomComponentFacts` | Q2 Option A: `MasterDataBomEdgeSnapshot` lacks `LeadTimeDays` (stopped hardcoding `0`). Needs authoritative Supply/MasterData owner. | **Batch 6** |
-| P5 | `GetTransportationLaneFact` | Q2 Option A: `MasterDataLaneSnapshot` lacks `FulfillmentMode`, `FreightCostPerUnit`, `CarbonEmissionsKgPerUnit`. | **Batch 6** |
-| P6 | `GetActiveDisruptionSignals` | `BN-S-080` is not in `SharedKernel`, emits hardcoded strings in `SenseSupplyChanges/Workflows.fs:86-98`, and lacks `PlanningScopeId`, `EstimatedDelayDays`, `AffectedItem`, `AffectedLocation`, `DisruptionType`. | **Batch 5/7** |
+| P6 | `GetActiveDisruptionSignals` | `BN-S-080` is not in `SharedKernel` and lacks `PlanningScopeId`, `EstimatedDelayDays`, `AffectedItem`, `AffectedLocation`, `DisruptionType`. | **Batch 5/7** |
 
 ---
 
-## 4. Supply Bounded Context (`src/Medhavi.Supply/Module.fs`) — 36 Remaining
+## 4. Supply Bounded Context (`src/Medhavi.Supply/Module.fs`) — 22 Remaining
 
-### Batch 5 — Cross-BC `BN-*` Replicated Read Models (3 remaining; `S26` resolved)
+### Batch 5 — Cross-BC `BN-*` Replicated Read Models (1 remaining; `S25`, `S26`, `S27` resolved)
 
 | # | Port Name | Upstream BC / Blocker |
 | :--- | :--- | :--- |
-| S25 | `GetDemandForecast` | `BN-D-011` is header-only (`LineCount: int`, zero forecast lines). Needs `ForecastPublicationSnapshot` stream contract (and ratified `PeriodBucket`/`NeedDate` mapping). |
-| S27 | `GetDemandStatistics` | Zero `BN-D-*` notifications publish `AverageDemand`/`DemandStdDev`/`ObservationCount` (rejected computing naive stats from `BN-D-006`). Blocked on `S25` or Demand-owned stats contract. |
-| S28 | `GetFutureNetGaps` | Blocked on both `S25` (forecast lines) and `S36` (on-hand / scheduled receipts) + `PlanningNetting` read model. |
+| S28 | `GetFutureNetGaps` | Blocked on `S36` (`GetItemLocationInventory` on-hand / in-transit / allocated). |
 
-### Batch 6 — Schema Extensions & `O2` MasterData / ERP Operational Feeds (33 ports)
+*Note on `S25`: `SE-D-003` (`ForecastPublication`) does not yet carry `ForecastHorizonId` (pending `S29`), so `GetDemandForecast` currently reads the latest published `ForecastPublicationSnapshot` for `PlanningScopeId`.*
+
+### Batch 6 — Schema Extensions & Remaining `O2` Calendars / External Feeds (21 ports; 12 wired in Steps M1 + M2)
 
 #### Reclassified from Batch 4 (15 ports — missing `PlanningScopeId` or required attributes)
 
@@ -145,28 +178,16 @@
 | S21 | `GetQualityEvidence` | Missing `ConsecutiveBreachCount` / `LowestServiceLevel` cross-period contract definition. |
 | S22 | `GetOperationalEvidence` | Missing `PlanningScopeId`, `ConsecutiveUnderperformanceMonths`, `IsCriticalEntity` (`SafetyStock` lives on `InventoryPolicyAssignment`). |
 
-#### `O2` MasterData / ERP Operational Feeds (18 ports)
+#### Remaining `O2` MasterData / Inventory / Calendar Feeds (6 ports)
 
 | # | Port Name | Blocker |
 | :--- | :--- | :--- |
-| S29 | `ForecastHorizonExists` | `O2` MasterData ratification |
-| S30 | `EvaluationPeriodExists` | `O2` MasterData ratification |
-| S31 | `GetBomComponents` | Q2 Option A: `MasterDataBomEdgeSnapshot` lacks `ProductionLeadTimeDays` |
-| S32 | `GetResourceCapacity` | `O2` MasterData ratification |
-| S33 | `GetSourcingAllocations` | Sourcing allocation / vendor split read model |
-| S34 | `GetLeadTimeDays` | `O2` MasterData ratification |
-| S35 | `GetSafetyStockBuffer` | `O2` MasterData / InventoryPolicy read model |
+| S29 | `ForecastHorizonExists` | `O2` MasterData calendar / horizon ratification (refusing invented horizon list) |
+| S30 | `EvaluationPeriodExists` | `O2` MasterData `PlanningPeriod` / `EvaluationPeriod` boundaries (refusing invented dates) |
 | S36 | `GetItemLocationInventory` | `O2` MasterData / Inventory fact store |
-| S37 | `GetLeadTimeStatistics` | `O2` MasterData / Supplier telemetry |
-| S38 | `GetResourceCapacityFacts` | `O2` MasterData ratification |
-| S39 | `GetSupplierTelemetry` | Supplier telemetry / ERP performance feed |
-| S40 | `GetItemPurchasingParameters` | `O2` MasterData / ERP item purchasing parameters |
-| S41 | `GetCandidateSuppliers` | `O2` MasterData / approved vendor list read model |
-| S42 | `GetResourceAvailabilityFacts` | `O2` MasterData / maintenance window read model |
-| S43 | `GetChangeoverMatrix` | `O2` MasterData ratification |
+| S38 | `GetResourceCapacityFacts` | `O2` MasterData shift calendar / outage feed (refusing invented shift hours) |
+| S42 | `GetResourceAvailabilityFacts` | `O2` MasterData shift calendar / maintenance window feed (refusing invented shift hours) |
 | S44 | `DistributionRequirementExists` | `O2` / `PlanSupply` transfer requirement read model |
-| S45 | `GetCandidateTransportationLanes` | `O2` MasterData lane capacity/transit read model |
-| S46 | `GetDockCapacity` | `O2` MasterData / WMS dock capacity read model |
 
 ---
 
@@ -213,5 +234,4 @@
    - Still defined in `Medhavi.Contracts.Supply` instead of `Medhavi.SharedKernel.BusinessNotifications` (only `BN-S-020` and `BN-S-001` have been unified so far). Migrate one contract at a time only when a cross-BC consumer and spec shape are ratified.
 7. **Pre-existing `AllocationPool/Capabilities.fs:74-85` Fallbacks:**
    - Retains `Option.defaultValue "Tier 3"`, `Option.defaultValue 0.0m`, and string-tier criticality defaults when `CustomerProfile` / `ItemCost` / `PriorityScore` are absent. Queue for Promise policy governance review.
-8. **Pre-existing `LearnFromDemand/Workflows.fs:69` `TrackingSignal` Flattening:**
-   - Flattens `TrackingSignal: decimal option` with `Option.defaultValue 0.0m` (making "uncomputed" appear as zero bias). Queue for DTO widening (`decimal option`) review.
+8. **Pre-existing `LearnFromDemand/Workflows.fs:69` `TrackingSignal` Flattening:** *Resolved in MasterData + Demand Closure Cleanup* (`TrackingSignal: decimal option`; omitted from `SummaryStatistics` when `None`).

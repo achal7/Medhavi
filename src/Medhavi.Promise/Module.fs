@@ -1,6 +1,7 @@
 /// Opaque Bounded-Context Hosting Boundary for Medhavi.Promise and exposes flat Medhavi.Contracts.PromiseModuleApi via HostedModule.
 module Medhavi.Promise.Module
 
+open System
 open System.Threading
 open System.Threading.Tasks
 open Medhavi.Common
@@ -15,7 +16,147 @@ open Medhavi.SemanticModel
 open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Promise
 
-type PromiseConfig = { DefaultPlanningScopeId: string }
+type PromiseConfig =
+    {
+        OperationalParametersDocumentKey: string
+        DefaultPlanningScopeId: string
+    }
+
+type private RawPromiseBomEdgeOpParams =
+    {
+        ParentItem: string
+        ComponentItem: string
+        ScrapFactor: decimal
+        PromiseLeadTimeDays: int
+    }
+
+type private RawPromiseLaneOpParams =
+    {
+        LaneId: string
+        FulfillmentMode: string
+        TransitLeadTimeDays: int
+        FreightCostPerUnit: decimal
+        CarbonEmissionsKgPerUnit: decimal
+    }
+
+type private RawPromiseOperationalParameters =
+    {
+        BomEdges: RawPromiseBomEdgeOpParams list
+        Lanes: RawPromiseLaneOpParams list
+    }
+
+type private ValidatedPromiseLaneOpParams =
+    {
+        LaneId: string
+        FulfillmentMode: FulfillmentMode
+        TransitLeadTimeDays: int
+        FreightCostPerUnit: decimal
+        CarbonEmissionsKgPerUnit: decimal
+    }
+
+type private ValidatedPromiseOperationalParameters =
+    {
+        BomEdges: Map<string * string, RawPromiseBomEdgeOpParams>
+        Lanes: Map<string, ValidatedPromiseLaneOpParams>
+    }
+
+let private parseExactFulfillmentMode (laneId: string) (raw: string) : Result<FulfillmentMode, string> =
+    match (if isNull raw then "" else raw.Trim()) with
+    | "WarehouseGroundFreight" -> Ok FulfillmentMode.WarehouseGroundFreight
+    | "WarehouseAirExpress" -> Ok FulfillmentMode.WarehouseAirExpress
+    | "FactoryDirectDispatch" -> Ok FulfillmentMode.FactoryDirectDispatch
+    | "SupplierDropShipment" -> Ok FulfillmentMode.SupplierDropShipment
+    | other -> Error $"Lane '{laneId}': unrecognized FulfillmentMode '{other}'."
+
+let private validatePromiseOperationalParameters
+    (doc: RawPromiseOperationalParameters)
+    : Result<ValidatedPromiseOperationalParameters, string list> =
+    let checkListNonNull label (xs: 'a list) =
+        if isNull(box xs) then [ $"{label} section is missing or null." ] else []
+
+    let nullErrors =
+        checkListNonNull "BomEdges" doc.BomEdges
+        @ checkListNonNull "Lanes" doc.Lanes
+
+    if not(List.isEmpty nullErrors) then
+        Error nullErrors
+    else
+        let dupErrors label (keys: string list) =
+            keys
+            |> List.countBy id
+            |> List.choose(fun (k, count) ->
+                if count > 1 then
+                    Some $"Duplicate {label} key '{k}' ({count} occurrences)."
+                else
+                    None)
+
+        let nonBlank label value =
+            if String.IsNullOrWhiteSpace value then [ $"{label} cannot be empty." ] else []
+
+        let nonNegDec label value =
+            if value < 0m then [ $"{label} must be >= 0, got {value}." ] else []
+
+        let nonNegInt label value =
+            if value < 0 then [ $"{label} must be >= 0, got {value}." ] else []
+
+        let bomErrors =
+            dupErrors "BomEdges" (doc.BomEdges |> List.map(fun b -> $"{b.ParentItem}->{b.ComponentItem}"))
+            @ (doc.BomEdges
+               |> List.collect(fun b ->
+                   let p = $"BomEdge '{b.ParentItem}->{b.ComponentItem}'"
+                   nonBlank "BomEdge.ParentItem" b.ParentItem
+                   @ nonBlank "BomEdge.ComponentItem" b.ComponentItem
+                   @ nonNegDec $"{p}.ScrapFactor" b.ScrapFactor
+                   @ nonNegInt $"{p}.PromiseLeadTimeDays" b.PromiseLeadTimeDays))
+
+        let lanePairResults =
+            doc.Lanes
+            |> List.map(fun ln ->
+                let p = $"Lane '{ln.LaneId}'"
+                let fieldErrs =
+                    nonBlank "Lane.LaneId" ln.LaneId
+                    @ nonNegInt $"{p}.TransitLeadTimeDays" ln.TransitLeadTimeDays
+                    @ nonNegDec $"{p}.FreightCostPerUnit" ln.FreightCostPerUnit
+                    @ nonNegDec $"{p}.CarbonEmissionsKgPerUnit" ln.CarbonEmissionsKgPerUnit
+
+                match parseExactFulfillmentMode ln.LaneId ln.FulfillmentMode, fieldErrs with
+                | Ok mode, [] ->
+                    Ok
+                        (ln.LaneId,
+                         {
+                             LaneId = ln.LaneId
+                             FulfillmentMode = mode
+                             TransitLeadTimeDays = ln.TransitLeadTimeDays
+                             FreightCostPerUnit = ln.FreightCostPerUnit
+                             CarbonEmissionsKgPerUnit = ln.CarbonEmissionsKgPerUnit
+                         })
+                | Ok _, errs -> Error errs
+                | Error modeErr, errs -> Error(modeErr :: errs))
+
+        let laneErrors =
+            dupErrors "Lanes" (doc.Lanes |> List.map(fun l -> l.LaneId))
+            @ (lanePairResults
+               |> List.collect(function
+                   | Error errs -> errs
+                   | Ok _ -> []))
+
+        let allErrors = bomErrors @ laneErrors
+
+        if not(List.isEmpty allErrors) then
+            Error allErrors
+        else
+            let validLanes =
+                lanePairResults
+                |> List.choose(function
+                    | Ok pair -> Some pair
+                    | Error _ -> None)
+                |> Map.ofList
+
+            Ok
+                {
+                    BomEdges = doc.BomEdges |> List.map(fun b -> ((b.ParentItem, b.ComponentItem), b)) |> Map.ofList
+                    Lanes = validLanes
+                }
 
 type private PromiseMdMsg =
     | PrMdSet of MasterDataCatalogPublishedNotification
@@ -252,6 +393,44 @@ let bootstrap
     (platform: PlatformDeps)
     : TaskResult<HostedModule<PromiseModuleApi>, StartupError> =
     taskResult {
+        if String.IsNullOrWhiteSpace config.OperationalParametersDocumentKey then
+            return!
+                TaskResult.fail(
+                    StartupError.InvalidConfiguration("Promise", "OperationalParametersDocumentKey cannot be empty.")
+                )
+
+        let opDocKey = config.OperationalParametersDocumentKey.Trim()
+
+        let! (opRawOpt: string option) =
+            platform.ReadOnlyDocs.ReadDocument opDocKey CancellationToken.None
+            |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure("Promise", pf))
+
+        let! (opRawJson: string) =
+            match opRawOpt with
+            | Some json -> TaskResult.return' json
+            | None ->
+                TaskResult.fail(
+                    StartupError.InvalidReferenceData(
+                        "Promise",
+                        [ $"Required operational parameters document '{opDocKey}' was not found." ]
+                    )
+                )
+
+        let! (opParams: ValidatedPromiseOperationalParameters) =
+            match Medhavi.Foundation.Codec.json<RawPromiseOperationalParameters>.Decode opRawJson with
+            | Error decErr ->
+                TaskResult.fail(
+                    StartupError.InvalidReferenceData("Promise", [ $"Invalid JSON in '{opDocKey}': {decErr}" ])
+                )
+            | Ok parsed when isNull(box parsed) ->
+                TaskResult.fail(
+                    StartupError.InvalidReferenceData("Promise", [ $"Document '{opDocKey}' deserialized to null." ])
+                )
+            | Ok parsed ->
+                match validatePromiseOperationalParameters parsed with
+                | Ok validated -> TaskResult.return' validated
+                | Error errs -> TaskResult.fail(StartupError.InvalidReferenceData("Promise", errs))
+
         let! (scopeId: PlanningScopeId) =
             PlanningScopeId.create config.DefaultPlanningScopeId
             |> Result.mapError(fun e ->
@@ -332,38 +511,50 @@ let bootstrap
 
         let commProj = ModuleRuntime.createProjectionFactory runtime commCodec
 
-        // Cross-BC ports backed by autonomous local BN-M-001 replicated read model + Promise's own repos.
+        let ensureItemInMd (snap: MasterDataCatalogPublishedNotification) (itemKey: string) =
+            if snap.Items |> List.exists(fun i -> i.ItemId = itemKey) then
+                Ok()
+            else
+                Error(ApplicationError.Domain(DomainError.notFound("Item", itemKey)))
+
+        let ensureLocationInMd (snap: MasterDataCatalogPublishedNotification) (locKey: string) =
+            if snap.Locations |> List.exists(fun l -> l.LocationId = locKey) then
+                Ok()
+            else
+                Error(ApplicationError.Domain(DomainError.notFound("Location", locKey)))
+
+        // Cross-BC ports backed by autonomous local BN-M-001 replicated read model + Promise Tier 3 operational parameters + Promise's own repos.
         let ports: PromisePorts =
             {
                 ItemExists =
                     fun id ->
                         taskResult {
-                            let! snap = requireMd()
+                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             return snap.Items |> List.exists(fun i -> i.ItemId = ItemId.value id)
                         }
                 LocationExists =
                     fun id ->
                         taskResult {
-                            let! snap = requireMd()
-                            return snap.Locations |> List.contains(LocationId.value id)
+                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            return snap.Locations |> List.exists(fun l -> l.LocationId = LocationId.value id)
                         }
                 CustomerExists =
                     fun id ->
                         taskResult {
-                            let! snap = requireMd()
-                            return snap.Customers |> List.contains(CustomerId.value id)
+                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            return snap.Customers |> List.exists(fun c -> c.CustomerId = CustomerId.value id)
                         }
                 PlanningScopeExists =
                     fun id ->
                         taskResult {
-                            let! snap = requireMd()
-                            return snap.PlanningScopes |> List.contains(PlanningScopeId.value id)
+                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            return snap.PlanningScopes |> List.exists(fun s -> s.PlanningScopeId = PlanningScopeId.value id)
                         }
                 PhysicalResourceExists =
                     fun id ->
                         taskResult {
-                            let! snap = requireMd()
-                            return snap.Resources |> List.contains(PhysicalResourceId.value id)
+                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            return snap.Resources |> List.exists(fun r -> r.ResourceId = PhysicalResourceId.value id)
                         }
                 SourceReliability =
                     fun src ->
@@ -418,15 +609,118 @@ let bootstrap
                 GetCapacitySlotFacts =
                     fun _ _ _ -> unratifiedPort "GetCapacitySlotFacts" "Supply ManageCapacity BN-* read model"
                 GetBomComponentFacts =
-                    fun _ ->
-                        unratifiedPort
-                            "GetBomComponentFacts"
-                            "Q2 Option A: MasterDataBomEdgeSnapshot lacks LeadTimeDays; awaiting authoritative Supply/MasterData owner"
+                    fun itemId ->
+                        taskResult {
+                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            let parentKey = ItemId.value itemId
+                            do! ensureItemInMd snap parentKey |> TaskResult.ofResult
+
+                            let activeBoms =
+                                snap.Boms
+                                |> List.filter(fun b -> b.ParentItem = parentKey && b.LifecycleState = "Active")
+
+                            match activeBoms with
+                            | [] -> return []
+                            | _ :: _ :: _ ->
+                                return!
+                                    TaskResult.fail(
+                                        ApplicationError.Domain(
+                                            DomainError.conflict
+                                                $"Multiple Active BOM versions found for parent item '{parentKey}'."
+                                        )
+                                    )
+                            | [ bom ] ->
+                                let! (facts: BomComponentFact list) =
+                                    bom.Lines
+                                    |> List.fold
+                                        (fun accRes line ->
+                                            match accRes with
+                                            | Error e -> Error e
+                                            | Ok acc ->
+                                                match ensureItemInMd snap line.ComponentItem with
+                                                | Error e -> Error e
+                                                | Ok () ->
+                                                    match ItemId.create line.ComponentItem with
+                                                    | Error e ->
+                                                        Error(
+                                                            ApplicationError.Infrastructure(
+                                                                InfrastructureError.Serialization
+                                                                    $"BN-M-001 BOM '{bom.BomVersionId}' invalid ComponentItem '{line.ComponentItem}': {e}"
+                                                            )
+                                                        )
+                                                    | Ok compId ->
+                                                        match Map.tryFind (parentKey, line.ComponentItem) opParams.BomEdges with
+                                                        | None ->
+                                                            Error(
+                                                                ApplicationError.Domain(
+                                                                    DomainError.notFound(
+                                                                        "PromiseOperationalParameters.BomEdge",
+                                                                        $"{parentKey}->{line.ComponentItem}"
+                                                                    )
+                                                                )
+                                                            )
+                                                        | Some edge ->
+                                                            Ok(
+                                                                {
+                                                                    ParentItem = itemId
+                                                                    ComponentItem = compId
+                                                                    UsageQuantity = line.QuantityPerParent
+                                                                    ScrapFactor = edge.ScrapFactor
+                                                                    LeadTimeDays = edge.PromiseLeadTimeDays
+                                                                }
+                                                                :: acc
+                                                            ))
+                                        (Ok [])
+                                    |> Result.map List.rev
+                                    |> TaskResult.ofResult
+
+                                return facts
+                        }
                 GetTransportationLaneFact =
-                    fun _ _ ->
-                        unratifiedPort
-                            "GetTransportationLaneFact"
-                            "Q2 Option A: MasterDataLaneSnapshot lacks FulfillmentMode/FreightCostPerUnit/CarbonEmissionsKgPerUnit"
+                    fun origin destination ->
+                        taskResult {
+                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            let originKey = LocationId.value origin
+                            let destKey = LocationId.value destination
+                            do! ensureLocationInMd snap originKey |> TaskResult.ofResult
+                            do! ensureLocationInMd snap destKey |> TaskResult.ofResult
+
+                            let matching =
+                                snap.Lanes
+                                |> List.filter(fun l ->
+                                    l.LifecycleState = "Active" && l.Origin = originKey && l.Destination = destKey)
+
+                            match matching with
+                            | [] -> return None
+                            | _ :: _ :: _ ->
+                                return!
+                                    TaskResult.fail(
+                                        ApplicationError.Domain(
+                                            DomainError.conflict
+                                                $"Multiple Active transportation lanes found from '{originKey}' to '{destKey}'."
+                                        )
+                                    )
+                            | [ lane ] ->
+                                match Map.tryFind lane.LaneId opParams.Lanes with
+                                | None ->
+                                    return!
+                                        TaskResult.fail(
+                                            ApplicationError.Domain(
+                                                DomainError.notFound("PromiseOperationalParameters.Lane", lane.LaneId)
+                                            )
+                                        )
+                                | Some opLane ->
+                                    return
+                                        Some
+                                            {
+                                                Origin = origin
+                                                Destination = destination
+                                                FulfillmentMode = opLane.FulfillmentMode
+                                                TransitLeadTimeDays = opLane.TransitLeadTimeDays
+                                                FreightCostPerUnit = opLane.FreightCostPerUnit
+                                                CarbonEmissionsKgPerUnit = opLane.CarbonEmissionsKgPerUnit
+                                            }
+                        }
                 GetItemCostFact =
                     fun itemId ->
                         taskResult {

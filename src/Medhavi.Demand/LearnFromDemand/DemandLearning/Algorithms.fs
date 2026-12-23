@@ -250,7 +250,9 @@ let analyseBiasPatterns
                       SummaryStatistics =
                         [ "Wape", a.Wape
                           "ForecastBias", a.ForecastBias
-                          "TrackingSignal", a.TrackingSignal ]
+                          match a.TrackingSignal with
+                          | Some ts -> yield "TrackingSignal", ts
+                          | None -> () ]
                         |> Map.ofList })
 
             [ { Id = learningId

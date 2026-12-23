@@ -46,7 +46,7 @@ type ForecastCycleEstablishedNotification =
       HorizonStart: Timestamp
       HorizonEnd: Timestamp }
 
-/// BN-D-011: Forecast Published Notification (CA-D-002, FS-D-008).
+/// BN-D-011 v2: Forecast Published Notification (CA-D-002, FS-D-008, spec §5.2).
 type ForecastPublishedNotification =
     { PublicationId: string
       PlanningScopeId: PlanningScopeId
@@ -55,7 +55,39 @@ type ForecastPublishedNotification =
       HorizonEnd: Timestamp
       PublicationTime: Timestamp
       LineCount: int
-      ChampionModelId: string }
+      ChampionModelId: string
+      ConfidenceIndex: decimal }
+
+/// Line item carried on the dedicated ForecastPublicationSnapshot stream (SE-D-015).
+type ForecastSnapshotLine =
+    { Item: ItemId
+      Location: LocationId
+      BucketStart: Timestamp
+      BucketEnd: Timestamp
+      Mean: Quantity
+      OriginalMean: Quantity option
+      ConfidenceScore: decimal
+      UnforecastableFlag: bool
+      FallbackMethod: string option }
+
+/// Full published forecast snapshot carried on category-ForecastPublicationSnapshot (strictly precedes BN-D-011).
+type ForecastPublicationSnapshot =
+    { PublicationId: string
+      PlanningScopeId: PlanningScopeId
+      VersionNumber: int
+      HorizonStart: Timestamp
+      HorizonEnd: Timestamp
+      PublicationTime: Timestamp
+      ChampionModelId: string
+      ConfidenceIndex: decimal
+      CompletenessScore: decimal
+      Lines: ForecastSnapshotLine list }
+
+/// Stream contract constants for ForecastPublicationSnapshot (not a BN-D-* notification ID).
+module ForecastPublicationSnapshotContract =
+    let eventType = "ForecastPublicationSnapshot"
+    let streamName = "category-ForecastPublicationSnapshot"
+    let schemaVersion = 1
 
 /// BN-D-012: Forecast Override Applied Notification (CA-D-002, FS-D-007).
 type ForecastOverrideAppliedNotification =
@@ -272,7 +304,7 @@ module DemandNotificationContracts =
         { NotificationId = "BN-D-011"
           ReferencedEventIds = [ "EV-D-013" ]
           OwnerCapabilityId = "CA-D-002"
-          SchemaVersion = 1
+          SchemaVersion = 2
           Delivery = AtLeastOnce
           Ordering = PerScope
           Timeliness = NearRealTime }

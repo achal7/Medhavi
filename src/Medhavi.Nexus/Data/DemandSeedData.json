@@ -1112,68 +1112,7 @@
     "MES-BATTERY": 0.97,
     "EDI-UNVERIFIED-FEED": 0.72
   },
-  "EntityBusinessAttributes": {
-    "Drive-1TB": {
-      "RevenueContribution": 16000000.0,
-      "StrategicImportance": 8.5,
-      "RiskExposure": 5.5,
-      "ContractualObligation": 8.8
-    },
-    "Battery-Pro": {
-      "RevenueContribution": 11000000.0,
-      "StrategicImportance": 7.5,
-      "RiskExposure": 6.5,
-      "ContractualObligation": 7.0
-    },
-    "PowerSupply-850W": {
-      "RevenueContribution": 7000000.0,
-      "StrategicImportance": 6.0,
-      "RiskExposure": 4.5,
-      "ContractualObligation": 5.5
-    },
-    "StorageController": {
-      "RevenueContribution": 18500000.0,
-      "StrategicImportance": 9.2,
-      "RiskExposure": 6.5,
-      "ContractualObligation": 9.0
-    },
-    "LithiumCell-48V": {
-      "RevenueContribution": 14000000.0,
-      "StrategicImportance": 8.2,
-      "RiskExposure": 8.0,
-      "ContractualObligation": 7.5
-    },
-    "Drive-2TB": {
-      "RevenueContribution": 3000000.0,
-      "StrategicImportance": 4.0,
-      "RiskExposure": 2.5,
-      "ContractualObligation": 3.5
-    },
-    "TitanCloud": {
-      "RevenueContribution": 17500000.0,
-      "StrategicImportance": 9.0,
-      "RiskExposure": 4.5,
-      "ContractualObligation": 9.5
-    },
-    "GlobalLogistics": {
-      "RevenueContribution": 14500000.0,
-      "StrategicImportance": 8.0,
-      "RiskExposure": 5.0,
-      "ContractualObligation": 9.0
-    },
-    "NordicMfg": {
-      "RevenueContribution": 9000000.0,
-      "StrategicImportance": 7.5,
-      "RiskExposure": 3.5,
-      "ContractualObligation": 6.5
-    },
-    "ApexData": {
-      "RevenueContribution": 4500000.0,
-      "StrategicImportance": 5.0,
-      "RiskExposure": 3.0,
-      "ContractualObligation": 4.5
-    }
-  },
+  "EntityBusinessAttributesRemovedNote": "Moved verbatim to DemandEntityBusinessAttributes.json (CN-003 single source of truth).",
   "ScenarioAdjustments": [
     {
       "AdjustmentId": "ADJ-PROMO-Q4-DRIVE1TB",

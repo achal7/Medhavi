@@ -49,21 +49,27 @@ let createForecastQualityWorkflow
 
                     match pubOpt with
                     | Some pub when not pub.Lines.IsEmpty ->
-                        let! resHistoryDemandIds =
-                            deps.Ports.GetHistoricalDemands notif.PlanningScopeId 90
-                            |> TaskResult.map(List.map DemandId.value)
+                        let horizonSpan = (Timestamp.value notif.HorizonEnd) - (Timestamp.value notif.HorizonStart)
 
-                        match resHistoryDemandIds with
-                        | Error err -> return Error(err)
-                        | Ok historyDemandIds ->
-                            let! history: list<Medhavi.Contracts.SemanticModel.DemandDto> =
-                                deps.DemandQueries.BaseQueries.Filter(fun d ->
-                                    List.exists (fun i -> i = d.Id) historyDemandIds)
+                        let lookback =
+                            if horizonSpan > TimeSpan.FromDays 90.0 then
+                                horizonSpan
+                            else
+                                TimeSpan.FromDays 90.0
 
+                        let! resHistory =
+                            deps.Ports.GetHistoricalObservations notif.PlanningScopeId lookback notif.HorizonEnd
+
+                        match resHistory with
+                        | Error err -> return Error err
+                        | Ok history ->
                             let actualByKey =
                                 history
-                                |> List.groupBy(fun dp -> (dp.Item, dp.Location, dp.BusinessTime().Date))
-                                |> List.map(fun (k, dps) -> k, dps |> List.sumBy(fun d -> d.Quantity))
+                                |> List.groupBy(fun obs ->
+                                    (ItemId.value obs.Item,
+                                     LocationId.value obs.Location,
+                                     (Timestamp.value obs.BusinessTime).Date))
+                                |> List.map(fun (k, obsList) -> k, obsList |> List.sumBy(fun o -> Quantity.value o.Quantity))
                                 |> Map.ofList
 
                             let matchedPairs: ObservationPairDto list =

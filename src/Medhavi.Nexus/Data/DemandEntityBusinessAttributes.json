@@ -1,0 +1,86 @@
+{
+  "SourceSystem": "DemandSeedData.EntityBusinessAttributes",
+  "AsOfUtc": "2026-11-01T00:00:00Z",
+  "Records": [
+    {
+      "EntityType": "Item",
+      "EntityId": "Drive-1TB",
+      "RevenueContribution": 16000000.0,
+      "StrategicImportance": 8.5,
+      "RiskExposure": 5.5,
+      "ContractualObligation": 8.8
+    },
+    {
+      "EntityType": "Item",
+      "EntityId": "Battery-Pro",
+      "RevenueContribution": 11000000.0,
+      "StrategicImportance": 7.5,
+      "RiskExposure": 6.5,
+      "ContractualObligation": 7.0
+    },
+    {
+      "EntityType": "Item",
+      "EntityId": "PowerSupply-850W",
+      "RevenueContribution": 7000000.0,
+      "StrategicImportance": 6.0,
+      "RiskExposure": 4.5,
+      "ContractualObligation": 5.5
+    },
+    {
+      "EntityType": "Item",
+      "EntityId": "StorageController",
+      "RevenueContribution": 18500000.0,
+      "StrategicImportance": 9.2,
+      "RiskExposure": 6.5,
+      "ContractualObligation": 9.0
+    },
+    {
+      "EntityType": "Item",
+      "EntityId": "LithiumCell-48V",
+      "RevenueContribution": 14000000.0,
+      "StrategicImportance": 8.2,
+      "RiskExposure": 8.0,
+      "ContractualObligation": 7.5
+    },
+    {
+      "EntityType": "Item",
+      "EntityId": "Drive-2TB",
+      "RevenueContribution": 3000000.0,
+      "StrategicImportance": 4.0,
+      "RiskExposure": 2.5,
+      "ContractualObligation": 3.5
+    },
+    {
+      "EntityType": "Customer",
+      "EntityId": "TitanCloud",
+      "RevenueContribution": 17500000.0,
+      "StrategicImportance": 9.0,
+      "RiskExposure": 4.5,
+      "ContractualObligation": 9.5
+    },
+    {
+      "EntityType": "Customer",
+      "EntityId": "GlobalLogistics",
+      "RevenueContribution": 14500000.0,
+      "StrategicImportance": 8.0,
+      "RiskExposure": 5.0,
+      "ContractualObligation": 9.0
+    },
+    {
+      "EntityType": "Customer",
+      "EntityId": "NordicMfg",
+      "RevenueContribution": 9000000.0,
+      "StrategicImportance": 7.5,
+      "RiskExposure": 3.5,
+      "ContractualObligation": 6.5
+    },
+    {
+      "EntityType": "Customer",
+      "EntityId": "ApexData",
+      "RevenueContribution": 4500000.0,
+      "StrategicImportance": 5.0,
+      "RiskExposure": 3.0,
+      "ContractualObligation": 4.5
+    }
+  ]
+}
