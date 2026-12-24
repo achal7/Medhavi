@@ -9,14 +9,18 @@ open Model
 open Policies
 
 type ConfigureProfileInput =
-    { Cmd: ConfigureCustomerPromiseProfileCmd
-      CustomerExists: bool
-      Policy: CustomerProfilePolicy }
+    {
+        Cmd: ConfigureCustomerPromiseProfileCmd
+        CustomerExists: bool
+        Policy: CustomerProfilePolicy
+    }
 
 type UpdateTermsInput =
-    { Cmd: UpdateCustomerServiceTermsCmd
-      CurrentProfile: CustomerPromiseProfile option
-      Policy: CustomerProfilePolicy }
+    {
+        Cmd: UpdateCustomerServiceTermsCmd
+        CurrentProfile: CustomerPromiseProfile option
+        Policy: CustomerProfilePolicy
+    }
 
 /// BR-P-007: Profile must reference valid enterprise customer
 let customerExistencePrerequisite: Rule<ConfigureProfileInput> =
@@ -24,7 +28,7 @@ let customerExistencePrerequisite: Rule<ConfigureProfileInput> =
         Rules.customerPromiseProfileIdentity.Id
         Rules.customerPromiseProfileIdentity.Explanation
         (fun input -> input.CustomerExists)
-        (fun input -> $"CustomerId: %s{CustomerId.value input.Cmd.CustomerId}, Exists: %b{input.CustomerExists}")
+        (fun input -> $"CustomerId: %%s{CustomerId.value input.Cmd.CustomerId}, Exists: %%b{input.CustomerExists}")
 
 /// BR-P-052: Default SLA must be within allowable business window
 let slaWindowValidity: Rule<ConfigureProfileInput> =
@@ -34,7 +38,8 @@ let slaWindowValidity: Rule<ConfigureProfileInput> =
         (fun input ->
             input.Cmd.DefaultSlaDays >= input.Policy.MinDefaultSlaDays
             && input.Cmd.DefaultSlaDays <= input.Policy.MaxDefaultSlaDays)
-        (fun input -> $"SlaDays: %d{input.Cmd.DefaultSlaDays}, Min: %d{input.Policy.MinDefaultSlaDays}, Max: %d{input.Policy.MaxDefaultSlaDays}")
+        (fun input ->
+            $"SlaDays: %d{input.Cmd.DefaultSlaDays}, Min: %d{input.Policy.MinDefaultSlaDays}, Max: %d{input.Policy.MaxDefaultSlaDays}")
 
 /// BR-P-051: Daily penalty rate must not exceed policy ceiling
 let penaltyRateConstraint: Rule<ConfigureProfileInput> =
@@ -42,9 +47,9 @@ let penaltyRateConstraint: Rule<ConfigureProfileInput> =
         Rules.penaltyCapUpperBound.Id
         Rules.penaltyCapUpperBound.Explanation
         (fun input ->
-            input.Cmd.DailyPenaltyRatePct >= 0m
-            && input.Cmd.DailyPenaltyRatePct <= input.Policy.MaxDailyPenaltyRatePct)
-        (fun input -> $"DailyPenaltyRate: %M{input.Cmd.DailyPenaltyRatePct}, Max: %M{input.Policy.MaxDailyPenaltyRatePct}")
+            input.Cmd.DailyPenaltyRatePct >= 0m && input.Cmd.DailyPenaltyRatePct <= input.Policy.MaxDailyPenaltyRatePct)
+        (fun input ->
+            $"DailyPenaltyRate: %M{input.Cmd.DailyPenaltyRatePct}, Max: %M{input.Policy.MaxDailyPenaltyRatePct}")
 
 let configureRules: Rule<ConfigureProfileInput> list =
     [ customerExistencePrerequisite; slaWindowValidity; penaltyRateConstraint ]
@@ -57,5 +62,4 @@ let profileExistencePrerequisite: Rule<UpdateTermsInput> =
         (fun input -> input.CurrentProfile.IsSome)
         (fun input -> $"CustomerId: %s{CustomerId.value input.Cmd.CustomerId}")
 
-let updateRules: Rule<UpdateTermsInput> list =
-    [ profileExistencePrerequisite ]
+let updateRules: Rule<UpdateTermsInput> list = [ profileExistencePrerequisite ]

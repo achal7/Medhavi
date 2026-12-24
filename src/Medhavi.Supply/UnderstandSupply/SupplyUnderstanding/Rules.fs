@@ -9,10 +9,12 @@ open Algorithms
 
 /// DE-S-002 — input context for publication eligibility rules
 type PublicationInput =
-    { Assessment: MaterialityAssessment
-      PeriodicRefreshDue: bool
-      Interpretation: Interpretation
-      CompletenessThreshold: decimal }
+    {
+        Assessment: MaterialityAssessment
+        PeriodicRefreshDue: bool
+        Interpretation: Interpretation
+        CompletenessThreshold: decimal
+    }
 
 /// BR-S-014 — Publication requires material change in at least one interpretation dimension,
 /// or a Periodic Refresh due per PO-S-012.
@@ -22,7 +24,7 @@ let materialChangeRequired: Rule<PublicationInput> =
         Rules.materialChangeRequiredForPublication.Explanation
         (fun input -> input.Assessment.HasMaterialChange || input.PeriodicRefreshDue)
         (fun input ->
-            $"HasMaterialChange: %b{input.Assessment.HasMaterialChange}; PeriodicRefreshDue: %b{input.PeriodicRefreshDue}")
+            $"HasMaterialChange: %%b{input.Assessment.HasMaterialChange}; PeriodicRefreshDue: %b{input.PeriodicRefreshDue}")
 
 /// BR-S-015 — Interpretation completeness must meet the threshold defined in PO-S-011.
 let interpretationComplete: Rule<PublicationInput> =
@@ -31,7 +33,7 @@ let interpretationComplete: Rule<PublicationInput> =
         Rules.dataCompletenessThreshold.Explanation
         (fun input -> Interpretation.completenessRatio input.Interpretation >= input.CompletenessThreshold)
         (fun input ->
-            $"Completeness: %.2f{Interpretation.completenessRatio input.Interpretation}; Threshold: %.2f{input.CompletenessThreshold}")
+            $"Completeness: %%.2f{Interpretation.completenessRatio input.Interpretation}; Threshold: %.2f{input.CompletenessThreshold}")
 
 /// DE-S-002 — publication eligibility rule set
 let publicationRules: Rule<PublicationInput> list = [ materialChangeRequired; interpretationComplete ]

@@ -11,24 +11,32 @@ open Model
 open Policies
 
 type CreateHoldInput =
-    { Cmd: CreateTemporaryHoldCmd
-      CustomerExists: bool
-      ItemExists: bool
-      LocationExists: bool
-      CreditHoldActive: bool
-      Policy: TemporaryReservationPolicy }
+    {
+        Cmd: CreateTemporaryHoldCmd
+        CustomerExists: bool
+        ItemExists: bool
+        LocationExists: bool
+        CreditHoldActive: bool
+        Policy: TemporaryReservationPolicy
+    }
 
 type ConfirmHoldInput =
-    { Cmd: ConfirmHoldToCommitmentCmd
-      CurrentReservation: TemporaryReservation option }
+    {
+        Cmd: ConfirmHoldToCommitmentCmd
+        CurrentReservation: TemporaryReservation option
+    }
 
 type ReleaseHoldInput =
-    { Cmd: ReleaseTemporaryHoldCmd
-      CurrentReservation: TemporaryReservation option }
+    {
+        Cmd: ReleaseTemporaryHoldCmd
+        CurrentReservation: TemporaryReservation option
+    }
 
 type ExpireHoldInput =
-    { Cmd: ExpireTemporaryHoldCmd
-      CurrentReservation: TemporaryReservation option }
+    {
+        Cmd: ExpireTemporaryHoldCmd
+        CurrentReservation: TemporaryReservation option
+    }
 
 /// BR-P-006: Temporary reservation prerequisites
 let reservationPrerequisitesRule: Rule<CreateHoldInput> =
@@ -36,7 +44,8 @@ let reservationPrerequisitesRule: Rule<CreateHoldInput> =
         Rules.temporaryReservationLeaseIdentity.Id
         Rules.temporaryReservationLeaseIdentity.Explanation
         (fun input -> input.CustomerExists && input.ItemExists && input.LocationExists && not input.CreditHoldActive)
-        (fun input -> $"CustExists: %b{input.CustomerExists}, ItemExists: %b{input.ItemExists}, LocExists: %b{input.LocationExists}, CreditHold: %b{input.CreditHoldActive}")
+        (fun input ->
+            $"CustExists: %%b{input.CustomerExists}, ItemExists: %%b{input.ItemExists}, LocExists: %%b{input.LocationExists}, CreditHold: %b{input.CreditHoldActive}")
 
 /// BR-P-047: Lease duration bound
 let leaseDurationBoundRule: Rule<CreateHoldInput> =
@@ -46,10 +55,10 @@ let leaseDurationBoundRule: Rule<CreateHoldInput> =
         (fun input ->
             input.Cmd.LeaseDurationMinutes > 0
             && input.Cmd.LeaseDurationMinutes <= input.Policy.MaxLeaseDurationMinutes)
-        (fun input -> $"DurationMinutes: %d{input.Cmd.LeaseDurationMinutes}, Max: %d{input.Policy.MaxLeaseDurationMinutes}")
+        (fun input ->
+            $"DurationMinutes: %d{input.Cmd.LeaseDurationMinutes}, Max: %d{input.Policy.MaxLeaseDurationMinutes}")
 
-let createHoldRules: Rule<CreateHoldInput> list =
-    [ reservationPrerequisitesRule; leaseDurationBoundRule ]
+let createHoldRules: Rule<CreateHoldInput> list = [ reservationPrerequisitesRule; leaseDurationBoundRule ]
 
 /// BR-P-046: Active state requirement for confirmation
 let confirmStateRule: Rule<ConfirmHoldInput> =
@@ -65,8 +74,7 @@ let confirmStateRule: Rule<ConfirmHoldInput> =
             | Some r -> $"LifecycleState: %A{r.LifecycleState}"
             | None -> "ReservationNotFound")
 
-let confirmHoldRules: Rule<ConfirmHoldInput> list =
-    [ confirmStateRule ]
+let confirmHoldRules: Rule<ConfirmHoldInput> list = [ confirmStateRule ]
 
 /// BR-P-006: Active state requirement for release
 let releaseStateRule: Rule<ReleaseHoldInput> =
@@ -82,8 +90,7 @@ let releaseStateRule: Rule<ReleaseHoldInput> =
             | Some r -> $"LifecycleState: %A{r.LifecycleState}"
             | None -> "ReservationNotFound")
 
-let releaseHoldRules: Rule<ReleaseHoldInput> list =
-    [ releaseStateRule ]
+let releaseHoldRules: Rule<ReleaseHoldInput> list = [ releaseStateRule ]
 
 /// BR-P-047: Heartbeat expiration requirement
 let heartbeatExpirationRule: Rule<ExpireHoldInput> =
@@ -98,8 +105,11 @@ let heartbeatExpirationRule: Rule<ExpireHoldInput> =
             | None -> false)
         (fun input ->
             match input.CurrentReservation with
-            | Some r -> sprintf "Heartbeat: %s, Expiration: %s" ((Timestamp.value input.Cmd.HeartbeatTime).ToString("o")) ((Timestamp.value r.LeaseExpirationTime).ToString("o"))
+            | Some r ->
+                sprintf
+                    "Heartbeat: %s, Expiration: %s"
+                    ((Timestamp.value input.Cmd.HeartbeatTime).ToString("o"))
+                    ((Timestamp.value r.LeaseExpirationTime).ToString("o"))
             | None -> "ReservationNotFound")
 
-let expireHoldRules: Rule<ExpireHoldInput> list =
-    [ heartbeatExpirationRule ]
+let expireHoldRules: Rule<ExpireHoldInput> list = [ heartbeatExpirationRule ]

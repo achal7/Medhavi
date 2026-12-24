@@ -9,11 +9,13 @@ open Model
 open Policies
 
 type EvaluateInput =
-    { Cmd: EvaluateRecordCmd
-      CurrentState: SupplyDataRecord option
-      Policy: SupplyDataAcceptancePolicy
-      SourceReliability: decimal
-      HasDuplicateInWindow: bool }
+    {
+        Cmd: EvaluateRecordCmd
+        CurrentState: SupplyDataRecord option
+        Policy: SupplyDataAcceptancePolicy
+        SourceReliability: decimal
+        HasDuplicateInWindow: bool
+    }
 
 /// Precondition: Record must exist
 let recordExistencePrerequisite: Rule<EvaluateInput> =
@@ -33,6 +35,7 @@ let receivedStatePrerequisite: Rule<EvaluateInput> =
         (fun input ->
             let state =
                 input.CurrentState |> Option.map(fun r -> $"%A{r.LifecycleState}") |> Option.defaultValue "None"
+
             $"CurrentState: %s{state}")
 
 /// BR-S-010: Supply data timestamp must be within maximum allowed latency
@@ -51,7 +54,8 @@ let supplyDataTimeliness: Rule<EvaluateInput> =
                 input.CurrentState
                 |> Option.map(fun r -> (Timestamp.value r.ObservationTime) - (Timestamp.value r.BusinessTime))
                 |> Option.defaultValue TimeSpan.Zero
-            $"Latency: %f{latency.TotalMinutes} mins, Max: %f{input.Policy.MaximumDataLatency.TotalMinutes} mins")
+
+            $"Latency: %f{latency.TotalMinutes} mins, Max: %%f{input.Policy.MaximumDataLatency.TotalMinutes} mins")
 
 /// BR-S-011: Supply quantities must be positive and within valid range
 let supplyQuantityRangeValidity: Rule<EvaluateInput> =
@@ -85,9 +89,11 @@ let duplicateDataDetection: Rule<EvaluateInput> =
         (fun input -> $"HasDuplicate: %b{input.HasDuplicateInWindow}")
 
 let evaluationRules: Rule<EvaluateInput> list =
-    [ recordExistencePrerequisite
-      receivedStatePrerequisite
-      supplyDataTimeliness
-      supplyQuantityRangeValidity
-      sourceReliabilityThreshold
-      duplicateDataDetection ]
+    [
+        recordExistencePrerequisite
+        receivedStatePrerequisite
+        supplyDataTimeliness
+        supplyQuantityRangeValidity
+        sourceReliabilityThreshold
+        duplicateDataDetection
+    ]

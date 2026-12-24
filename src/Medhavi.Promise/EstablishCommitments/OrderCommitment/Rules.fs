@@ -11,21 +11,27 @@ open Model
 open Policies
 
 type EstablishCommitmentInput =
-    { Cmd: EstablishCommitmentCmd
-      CustomerExists: bool
-      ItemExists: bool
-      DestinationExists: bool
-      Policy: CommitmentGovernancePolicy }
+    {
+        Cmd: EstablishCommitmentCmd
+        CustomerExists: bool
+        ItemExists: bool
+        DestinationExists: bool
+        Policy: CommitmentGovernancePolicy
+    }
 
 type ReviseCommitmentInput =
-    { Cmd: ReviseCommitmentCmd
-      CurrentCommitment: OrderCommitment option
-      Policy: CommitmentGovernancePolicy }
+    {
+        Cmd: ReviseCommitmentCmd
+        CurrentCommitment: OrderCommitment option
+        Policy: CommitmentGovernancePolicy
+    }
 
 type CancelCommitmentInput =
-    { Cmd: CancelCommitmentCmd
-      CurrentCommitment: OrderCommitment option
-      Policy: CommitmentGovernancePolicy }
+    {
+        Cmd: CancelCommitmentCmd
+        CurrentCommitment: OrderCommitment option
+        Policy: CommitmentGovernancePolicy
+    }
 
 /// BR-P-004: Commitment prerequisites
 let commitmentPrerequisitesRule: Rule<EstablishCommitmentInput> =
@@ -33,7 +39,8 @@ let commitmentPrerequisitesRule: Rule<EstablishCommitmentInput> =
         Rules.orderCommitmentIdentity.Id
         Rules.orderCommitmentIdentity.Explanation
         (fun input -> input.CustomerExists && input.ItemExists && input.DestinationExists)
-        (fun input -> $"CustExists: %b{input.CustomerExists}, ItemExists: %b{input.ItemExists}, DestExists: %b{input.DestinationExists}")
+        (fun input ->
+            $"CustExists: %%b{input.CustomerExists}, ItemExists: %%b{input.ItemExists}, DestExists: %%b{input.DestinationExists}")
 
 /// BR-P-042: Sourcing leg quantity conservation
 let sourcingLegConservationRule: Rule<EstablishCommitmentInput> =
@@ -41,14 +48,13 @@ let sourcingLegConservationRule: Rule<EstablishCommitmentInput> =
         Rules.sourcingLegConservationInvariant.Id
         Rules.sourcingLegConservationInvariant.Explanation
         (fun input ->
-            let totalLegQty = input.Cmd.SourcingLegs |> List.sumBy (fun l -> Quantity.value l.SourcedQuantity)
+            let totalLegQty = input.Cmd.SourcingLegs |> List.sumBy(fun l -> Quantity.value l.SourcedQuantity)
             totalLegQty = Quantity.value input.Cmd.PromisedQuantity)
         (fun input ->
-            let totalLegQty = input.Cmd.SourcingLegs |> List.sumBy (fun l -> Quantity.value l.SourcedQuantity)
+            let totalLegQty = input.Cmd.SourcingLegs |> List.sumBy(fun l -> Quantity.value l.SourcedQuantity)
             $"TotalLegQty: %M{totalLegQty}, PromisedQty: %M{Quantity.value input.Cmd.PromisedQuantity}")
 
-let establishRules: Rule<EstablishCommitmentInput> list =
-    [ commitmentPrerequisitesRule; sourcingLegConservationRule ]
+let establishRules: Rule<EstablishCommitmentInput> list = [ commitmentPrerequisitesRule; sourcingLegConservationRule ]
 
 /// BR-P-048: First Promise Permanence & revision limit check
 let revisionPermissibilityRule: Rule<ReviseCommitmentInput> =
@@ -63,11 +69,11 @@ let revisionPermissibilityRule: Rule<ReviseCommitmentInput> =
             | None -> false)
         (fun input ->
             match input.CurrentCommitment with
-            | Some c -> $"State: %A{c.LifecycleState}, CurrentRevIndex: %d{c.CurrentRevisionIndex}, MaxRevs: %d{input.Policy.MaxAllowedRevisions}"
+            | Some c ->
+                $"State: %%A{c.LifecycleState}, CurrentRevIndex: %d{c.CurrentRevisionIndex}, MaxRevs: %d{input.Policy.MaxAllowedRevisions}"
             | None -> "CommitmentNotFound")
 
-let reviseRules: Rule<ReviseCommitmentInput> list =
-    [ revisionPermissibilityRule ]
+let reviseRules: Rule<ReviseCommitmentInput> list = [ revisionPermissibilityRule ]
 
 /// BR-P-022: Cancellation time fence eligibility
 let cancellationTimeFenceRule: Rule<CancelCommitmentInput> =
@@ -78,17 +84,21 @@ let cancellationTimeFenceRule: Rule<CancelCommitmentInput> =
             match input.CurrentCommitment with
             | Some c ->
                 let latestDelivery = c.LatestRevision.CommittedDeliveryDate
-                let hoursToDelivery = ((Timestamp.value latestDelivery) - (Timestamp.value input.Cmd.CancellationTime)).TotalHours
+
+                let hoursToDelivery =
+                    ((Timestamp.value latestDelivery) - (Timestamp.value input.Cmd.CancellationTime)).TotalHours
+
                 hoursToDelivery >= float input.Policy.FreezeWindowHours
             | None -> false)
         (fun input ->
             match input.CurrentCommitment with
             | Some c ->
                 let latestDelivery = c.LatestRevision.CommittedDeliveryDate
-                let hours = ((Timestamp.value latestDelivery) - (Timestamp.value input.Cmd.CancellationTime)).TotalHours
-                $"HoursToDelivery: %f{hours}, FreezeWindow: %d{input.Policy.FreezeWindowHours}"
+
+                let hours =
+                    ((Timestamp.value latestDelivery) - (Timestamp.value input.Cmd.CancellationTime)).TotalHours
+
+                $"HoursToDelivery: %%f{hours}, FreezeWindow: %d{input.Policy.FreezeWindowHours}"
             | None -> "CommitmentNotFound")
 
-let cancelRules: Rule<CancelCommitmentInput> list =
-    [ cancellationTimeFenceRule ]
-
+let cancelRules: Rule<CancelCommitmentInput> list = [ cancellationTimeFenceRule ]

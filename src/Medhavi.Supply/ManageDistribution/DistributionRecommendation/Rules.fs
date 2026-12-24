@@ -10,10 +10,12 @@ open Model
 open Algorithms
 
 type SourcingInput =
-    { Construction: ConstructionInput
-      Result: ConstructionResult
-      IsSupplyPlanPublished: bool
-      IsPolicyCurrent: bool }
+    {
+        Construction: ConstructionInput
+        Result: ConstructionResult
+        IsSupplyPlanPublished: bool
+        IsPolicyCurrent: bool
+    }
 
 /// BR-S-230 — Distribution recommendation creation requires published supply plan and current policy
 let creationEligibility: Rule<SourcingInput> =
@@ -25,7 +27,7 @@ let creationEligibility: Rule<SourcingInput> =
             && input.IsPolicyCurrent
             && Quantity.value input.Construction.Requirement.RequiredQuantity > 0.0m)
         (fun input ->
-            $"SupplyPlanPublished: %b{input.IsSupplyPlanPublished}; PolicyCurrent: %b{input.IsPolicyCurrent}; Quantity: %M{Quantity.value input.Construction.Requirement.RequiredQuantity}")
+            $"SupplyPlanPublished: %%b{input.IsSupplyPlanPublished}; PolicyCurrent: %%b{input.IsPolicyCurrent}; Quantity: %%M{Quantity.value input.Construction.Requirement.RequiredQuantity}")
 
 /// BR-S-240 — Anti-circular routing invariant
 let networkCoherence: Rule<SourcingInput> =
@@ -34,11 +36,13 @@ let networkCoherence: Rule<SourcingInput> =
         Rules.networkCoherenceGovernance.Explanation
         (fun input ->
             let dest = input.Construction.Requirement.DestinationLocation
-            input.Result.SourceLocations
-            |> List.forall (fun s -> s.Location <> dest))
+            input.Result.SourceLocations |> List.forall(fun s -> s.Location <> dest))
         (fun input ->
             let dest = LocationId.value input.Construction.Requirement.DestinationLocation
-            let sources = input.Result.SourceLocations |> List.map (fun s -> LocationId.value s.Location) |> String.concat ", "
+
+            let sources =
+                input.Result.SourceLocations |> List.map(fun s -> LocationId.value s.Location) |> String.concat ", "
+
             $"Destination: {dest}; Sources: [{sources}]")
 
 /// BR-S-140 — Source inventory availability confirmed
@@ -97,14 +101,16 @@ let constrainedSupplyAllocation: Rule<SourcingInput> =
                 input.Result.AllocationPolicyUsed.IsSome && input.Result.AllocationOutcome.IsSome
             | DistributionFeasibility.FullyFeasible -> true)
         (fun input ->
-            $"Feasibility: %A{input.Result.Feasibility.Overall}; PolicyUsed: %b{input.Result.AllocationPolicyUsed.IsSome}; OutcomeRecorded: %b{input.Result.AllocationOutcome.IsSome}")
+            $"Feasibility: %%A{input.Result.Feasibility.Overall}; PolicyUsed: %%b{input.Result.AllocationPolicyUsed.IsSome}; OutcomeRecorded: %%b{input.Result.AllocationOutcome.IsSome}")
 
 /// Governance rule set for DE-S-071
 let sourcingRules: Rule<SourcingInput> list =
-    [ creationEligibility
-      networkCoherence
-      sourceInventoryAvailability
-      laneCapacity
-      transitTimeFeasibility
-      destinationReceivingCapacity
-      constrainedSupplyAllocation ]
+    [
+        creationEligibility
+        networkCoherence
+        sourceInventoryAvailability
+        laneCapacity
+        transitTimeFeasibility
+        destinationReceivingCapacity
+        constrainedSupplyAllocation
+    ]

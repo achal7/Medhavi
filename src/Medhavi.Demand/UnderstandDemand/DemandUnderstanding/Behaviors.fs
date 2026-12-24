@@ -134,9 +134,9 @@ let private interpret (policy: MaterialityPolicy) (facts: PictureDemandFact list
             elif r2 < 0.5 then
                 Stable, []
             elif slope > 0.0 then
-                Increasing, [ $"Positive trend (slope %.2f{slope}, R2 %.2f{r2})" ]
+                Increasing, [ $"Positive trend (slope %%.2f{slope}, R2 %.2f{r2})" ]
             elif slope < 0.0 then
-                Declining, [ $"Negative trend (slope %.2f{slope}, R2 %.2f{r2})" ]
+                Declining, [ $"Negative trend (slope %%.2f{slope}, R2 %.2f{r2})" ]
             else
                 Stable, []
 

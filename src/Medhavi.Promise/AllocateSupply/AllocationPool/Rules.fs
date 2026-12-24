@@ -11,28 +11,36 @@ open Model
 open Policies
 
 type InitializePoolInput =
-    { Cmd: InitializeAllocationPoolCmd
-      ScopeExists: bool
-      ItemExists: bool
-      LocationExists: bool
-      Policy: AllocationGovernancePolicy }
+    {
+        Cmd: InitializeAllocationPoolCmd
+        ScopeExists: bool
+        ItemExists: bool
+        LocationExists: bool
+        Policy: AllocationGovernancePolicy
+    }
 
 type DrawQuotaInput =
-    { Cmd: DrawAllocationQuotaCmd
-      CurrentPool: AllocationPool option
-      Policy: AllocationGovernancePolicy }
+    {
+        Cmd: DrawAllocationQuotaCmd
+        CurrentPool: AllocationPool option
+        Policy: AllocationGovernancePolicy
+    }
 
 type RebalanceInput =
-    { Cmd: RebalanceAllocationBucketsCmd
-      CurrentPool: AllocationPool option
-      GovPolicy: AllocationGovernancePolicy
-      OverdrawPolicy: ChannelOverdrawPolicy }
+    {
+        Cmd: RebalanceAllocationBucketsCmd
+        CurrentPool: AllocationPool option
+        GovPolicy: AllocationGovernancePolicy
+        OverdrawPolicy: ChannelOverdrawPolicy
+    }
 
 type CalculatePriorityInput =
-    { Cmd: CalculateDynamicPriorityCmd
-      CustomerExists: bool
-      ItemExists: bool
-      Policy: DynamicOrderPriorityPolicy }
+    {
+        Cmd: CalculateDynamicPriorityCmd
+        CustomerExists: bool
+        ItemExists: bool
+        Policy: DynamicOrderPriorityPolicy
+    }
 
 /// BR-P-005: Allocation pool prerequisites
 let poolPrerequisitesRule: Rule<InitializePoolInput> =
@@ -40,7 +48,8 @@ let poolPrerequisitesRule: Rule<InitializePoolInput> =
         Rules.allocationPoolIdentity.Id
         Rules.allocationPoolIdentity.Explanation
         (fun input -> input.ScopeExists && input.ItemExists && input.LocationExists)
-        (fun input -> $"ScopeExists: %b{input.ScopeExists}, ItemExists: %b{input.ItemExists}, LocationExists: %b{input.LocationExists}")
+        (fun input ->
+            $"ScopeExists: %%b{input.ScopeExists}, ItemExists: %%b{input.ItemExists}, LocationExists: %%b{input.LocationExists}")
 
 /// BR-P-024: Sum of bucket allocations must not exceed planned supply
 let supplyConservationRule: Rule<InitializePoolInput> =
@@ -48,14 +57,13 @@ let supplyConservationRule: Rule<InitializePoolInput> =
         Rules.allocationConservationInvariant.Id
         Rules.allocationConservationInvariant.Explanation
         (fun input ->
-            let totalAllocated = input.Cmd.Buckets |> List.sumBy (fun b -> Quantity.value b.AllocatedQuantity)
+            let totalAllocated = input.Cmd.Buckets |> List.sumBy(fun b -> Quantity.value b.AllocatedQuantity)
             totalAllocated <= Quantity.value input.Cmd.TotalPlannedSupply)
         (fun input ->
-            let totalAllocated = input.Cmd.Buckets |> List.sumBy (fun b -> Quantity.value b.AllocatedQuantity)
+            let totalAllocated = input.Cmd.Buckets |> List.sumBy(fun b -> Quantity.value b.AllocatedQuantity)
             $"TotalAllocated: %M{totalAllocated}, PlannedSupply: %M{Quantity.value input.Cmd.TotalPlannedSupply}")
 
-let initPoolRules: Rule<InitializePoolInput> list =
-    [ poolPrerequisitesRule; supplyConservationRule ]
+let initPoolRules: Rule<InitializePoolInput> list = [ poolPrerequisitesRule; supplyConservationRule ]
 
 /// BR-P-025: Quota drawdown availability
 let quotaAvailabilityRule: Rule<DrawQuotaInput> =
@@ -65,7 +73,7 @@ let quotaAvailabilityRule: Rule<DrawQuotaInput> =
         (fun input ->
             match input.CurrentPool with
             | Some pool ->
-                match pool.Buckets |> List.tryFind (fun b -> b.BucketId = input.Cmd.BucketId) with
+                match pool.Buckets |> List.tryFind(fun b -> b.BucketId = input.Cmd.BucketId) with
                 | Some bucket ->
                     let available, _ = Algorithms.checkQuotaAvailability input.Policy bucket input.Cmd.Quantity
                     available
@@ -74,13 +82,13 @@ let quotaAvailabilityRule: Rule<DrawQuotaInput> =
         (fun input ->
             match input.CurrentPool with
             | Some pool ->
-                match pool.Buckets |> List.tryFind (fun b -> b.BucketId = input.Cmd.BucketId) with
-                | Some b -> $"BucketId: %s{AllocationBucketId.value b.BucketId}, Remaining: %M{Quantity.value b.RemainingQuantity}, Requested: %M{Quantity.value input.Cmd.Quantity}"
+                match pool.Buckets |> List.tryFind(fun b -> b.BucketId = input.Cmd.BucketId) with
+                | Some b ->
+                    $"BucketId: %s{AllocationBucketId.value b.BucketId}, Remaining: %M{Quantity.value b.RemainingQuantity}, Requested: %M{Quantity.value input.Cmd.Quantity}"
                 | None -> "BucketNotFound"
             | None -> "PoolNotFound")
 
-let drawQuotaRules: Rule<DrawQuotaInput> list =
-    [ quotaAvailabilityRule ]
+let drawQuotaRules: Rule<DrawQuotaInput> list = [ quotaAvailabilityRule ]
 
 /// BR-P-053: Hard ring fence protection against transfer
 let hardRingFenceRule: Rule<RebalanceInput> =
@@ -90,7 +98,7 @@ let hardRingFenceRule: Rule<RebalanceInput> =
         (fun input ->
             match input.CurrentPool with
             | Some pool ->
-                match pool.Buckets |> List.tryFind (fun b -> b.BucketId = input.Cmd.SourceBucketId) with
+                match pool.Buckets |> List.tryFind(fun b -> b.BucketId = input.Cmd.SourceBucketId) with
                 | Some bucket -> not bucket.HardRingFence
                 | None -> false
             | None -> false)
@@ -104,7 +112,7 @@ let surplusReserveRule: Rule<RebalanceInput> =
         (fun input ->
             match input.CurrentPool with
             | Some pool ->
-                match pool.Buckets |> List.tryFind (fun b -> b.BucketId = input.Cmd.SourceBucketId) with
+                match pool.Buckets |> List.tryFind(fun b -> b.BucketId = input.Cmd.SourceBucketId) with
                 | Some bucket ->
                     let allocVal = Quantity.value bucket.AllocatedQuantity
                     let remVal = Quantity.value bucket.RemainingQuantity
@@ -115,8 +123,7 @@ let surplusReserveRule: Rule<RebalanceInput> =
             | None -> false)
         (fun input -> $"TransferQty: %M{Quantity.value input.Cmd.TransferQuantity}")
 
-let rebalanceRules: Rule<RebalanceInput> list =
-    [ hardRingFenceRule; surplusReserveRule ]
+let rebalanceRules: Rule<RebalanceInput> list = [ hardRingFenceRule; surplusReserveRule ]
 
 /// BR-P-080: Dynamic order priority scoring prerequisites
 let priorityPrerequisitesRule: Rule<CalculatePriorityInput> =
@@ -124,8 +131,6 @@ let priorityPrerequisitesRule: Rule<CalculatePriorityInput> =
         Rules.compositePriorityScoreDerivation.Id
         Rules.compositePriorityScoreDerivation.Explanation
         (fun input -> input.CustomerExists && input.ItemExists)
-        (fun input -> $"CustomerExists: %b{input.CustomerExists}, ItemExists: %b{input.ItemExists}")
+        (fun input -> $"CustomerExists: %%b{input.CustomerExists}, ItemExists: %%b{input.ItemExists}")
 
-let calculatePriorityRules: Rule<CalculatePriorityInput> list =
-    [ priorityPrerequisitesRule ]
-
+let calculatePriorityRules: Rule<CalculatePriorityInput> list = [ priorityPrerequisitesRule ]

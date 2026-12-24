@@ -9,11 +9,13 @@ open Model
 open Policies
 
 type EvaluateInput =
-    { Cmd: EvaluateObservationCmd
-      CurrentState: DemandObservation option
-      Policy: DemandDataAcceptancePolicy
-      SourceReliability: decimal
-      HasDuplicateInWindow: bool }
+    {
+        Cmd: EvaluateObservationCmd
+        CurrentState: DemandObservation option
+        Policy: DemandDataAcceptancePolicy
+        SourceReliability: decimal
+        HasDuplicateInWindow: bool
+    }
 
 let demandSignalTimeliness: Rule<EvaluateInput> =
     Rule.create
@@ -31,7 +33,7 @@ let demandSignalTimeliness: Rule<EvaluateInput> =
                 |> Option.map(fun o -> (Timestamp.value o.ObservationTime) - (Timestamp.value o.BusinessTime))
                 |> Option.defaultValue TimeSpan.Zero
 
-            $"Latency: %f{latency.TotalMinutes} mins, Max: %d{input.Policy.MaxDataLatencyMinutes} mins")
+            $"Latency: %%f{latency.TotalMinutes} mins, Max: %d{input.Policy.MaxDataLatencyMinutes} mins")
 
 let demandQuantityRangeValidity: Rule<EvaluateInput> =
     Rule.create
@@ -77,9 +79,11 @@ let observationExistencePrerequisite: Rule<EvaluateInput> =
         (fun input -> $"ObservationId: %s{DemandObservationId.value input.Cmd.ObservationId}")
 
 let evaluationRules: Rule<EvaluateInput> list =
-    [ observationExistencePrerequisite
-      receivedStatePrerequisite
-      demandSignalTimeliness
-      demandQuantityRangeValidity
-      sourceReliabilityThreshold
-      duplicateDataDetection ]
+    [
+        observationExistencePrerequisite
+        receivedStatePrerequisite
+        demandSignalTimeliness
+        demandQuantityRangeValidity
+        sourceReliabilityThreshold
+        duplicateDataDetection
+    ]

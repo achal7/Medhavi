@@ -12,11 +12,13 @@ open Policies
 
 /// Input context for evaluating supply exception aggregate rules
 type EvaluateExceptionInput =
-    { Command: SupplyExceptionCommand
-      CurrentState: SupplyExceptionAssessment option
-      Policy: ExceptionDetectionPolicy
-      PrerequisitesSatisfied: bool
-      ExistingActiveExceptions: SupplyExceptionAssessment list }
+    {
+        Command: SupplyExceptionCommand
+        CurrentState: SupplyExceptionAssessment option
+        Policy: ExceptionDetectionPolicy
+        PrerequisitesSatisfied: bool
+        ExistingActiveExceptions: SupplyExceptionAssessment list
+    }
 
 /// BR-S-270 — The business identity of a Supply Exception Assessment is Governed Policy Reference + Exception Scope + Exception Type
 let supplyExceptionAssessmentIdentity: Rule<EvaluateExceptionInput> =
@@ -26,15 +28,19 @@ let supplyExceptionAssessmentIdentity: Rule<EvaluateExceptionInput> =
         (fun input ->
             match input.Command with
             | SupplyExceptionCommand.DetectException d ->
-                not (String.IsNullOrWhiteSpace d.GovernedPolicyReference)
-                && not (String.IsNullOrWhiteSpace d.ViolatedRuleId)
+                not(String.IsNullOrWhiteSpace d.GovernedPolicyReference)
+                && not(String.IsNullOrWhiteSpace d.ViolatedRuleId)
             | _ -> input.CurrentState.IsSome)
         (fun input ->
             match input.Command with
             | SupplyExceptionCommand.DetectException d ->
-                $"PolicyRef: %s{d.GovernedPolicyReference}; ViolatedRuleId: %s{d.ViolatedRuleId}; Scope: %A{d.ExceptionScope}; Type: %A{d.ExceptionType}"
+                $"PolicyRef: %s{d.GovernedPolicyReference}; ViolatedRuleId: %s{d.ViolatedRuleId}; Scope: %%A{d.ExceptionScope}; Type: %%A{d.ExceptionType}"
             | _ ->
-                let stateId = input.CurrentState |> Option.map (fun s -> SupplyExceptionId.value s.Id) |> Option.defaultValue "None"
+                let stateId =
+                    input.CurrentState
+                    |> Option.map(fun s -> SupplyExceptionId.value s.Id)
+                    |> Option.defaultValue "None"
+
                 $"Target ExceptionId: %s{stateId}")
 
 /// BR-S-271 — Exception detection requires active policy and recognized scope prerequisites
@@ -44,7 +50,7 @@ let exceptionDetectionEligibility: Rule<EvaluateExceptionInput> =
         Rules.exceptionDetectionEligibility.Explanation
         (fun input -> input.Policy.IsActive && input.PrerequisitesSatisfied)
         (fun input ->
-            $"Policy.IsActive: %b{input.Policy.IsActive}; PrerequisitesSatisfied: %b{input.PrerequisitesSatisfied}")
+            $"Policy.IsActive: %%b{input.Policy.IsActive}; PrerequisitesSatisfied: %b{input.PrerequisitesSatisfied}")
 
 /// BR-S-272 — Exactly one current Supply Exception Assessment exists per monitored entity and exception type
 let singleCurrentSupplyExceptionAssessment: Rule<EvaluateExceptionInput> =
@@ -56,17 +62,18 @@ let singleCurrentSupplyExceptionAssessment: Rule<EvaluateExceptionInput> =
             | SupplyExceptionCommand.DetectException d ->
                 let hasDuplicate =
                     input.ExistingActiveExceptions
-                    |> List.exists (fun existing ->
+                    |> List.exists(fun existing ->
                         existing.ExceptionType = d.ExceptionType
                         && ExceptionScope.toKey existing.ExceptionScope = ExceptionScope.toKey d.ExceptionScope
                         && (existing.LifecycleState = SupplyExceptionLifecycleState.Detected
                             || existing.LifecycleState = SupplyExceptionLifecycleState.Confirmed))
+
                 not hasDuplicate
             | _ -> true)
         (fun input ->
             match input.Command with
             | SupplyExceptionCommand.DetectException d ->
-                $"ExistingActiveExceptionsCount: %d{input.ExistingActiveExceptions.Length}; TargetScope: %A{d.ExceptionScope}; TargetType: %A{d.ExceptionType}"
+                $"ExistingActiveExceptionsCount: %%d{input.ExistingActiveExceptions.Length}; TargetScope: %%A{d.ExceptionScope}; TargetType: %%A{d.ExceptionType}"
             | _ -> "Command targets existing exception instance")
 
 /// BR-S-273 — State change events within the Supply Exception Assessment are immutable
@@ -79,7 +86,9 @@ let exceptionAssessmentStateChangeImmutability: Rule<EvaluateExceptionInput> =
             | Some s -> s.LifecycleState <> SupplyExceptionLifecycleState.Archived
             | None -> true)
         (fun input ->
-            let stateStr = input.CurrentState |> Option.map (fun s -> $"%A{s.LifecycleState}") |> Option.defaultValue "None"
+            let stateStr =
+                input.CurrentState |> Option.map(fun s -> $"%A{s.LifecycleState}") |> Option.defaultValue "None"
+
             $"CurrentLifecycleState: %s{stateStr}")
 
 /// BR-S-274 — The complete history of exception assessments is permanently preserved (Resolved exceptions are immutable except for archiving)
@@ -95,8 +104,10 @@ let exceptionAssessmentHistoryImmutability: Rule<EvaluateExceptionInput> =
                 | _ -> false
             | _ -> true)
         (fun input ->
-            let stateStr = input.CurrentState |> Option.map (fun s -> $"%A{s.LifecycleState}") |> Option.defaultValue "None"
-            $"CurrentLifecycleState: %s{stateStr}; Command: %A{input.Command.GetType().Name}")
+            let stateStr =
+                input.CurrentState |> Option.map(fun s -> $"%A{s.LifecycleState}") |> Option.defaultValue "None"
+
+            $"CurrentLifecycleState: %s{stateStr}; Command: %%A{input.Command.GetType().Name}")
 
 /// BR-S-275 — Lifecycle transitions are deterministic per PO-S-120
 let deterministicLifecycleTransitions: Rule<EvaluateExceptionInput> =
@@ -118,8 +129,10 @@ let deterministicLifecycleTransitions: Rule<EvaluateExceptionInput> =
                 s.LifecycleState = SupplyExceptionLifecycleState.Resolved
             | _ -> false)
         (fun input ->
-            let stateStr = input.CurrentState |> Option.map (fun s -> $"%A{s.LifecycleState}") |> Option.defaultValue "None"
-            $"FromState: %s{stateStr}; Command: %A{input.Command.GetType().Name}")
+            let stateStr =
+                input.CurrentState |> Option.map(fun s -> $"%A{s.LifecycleState}") |> Option.defaultValue "None"
+
+            $"FromState: %s{stateStr}; Command: %%A{input.Command.GetType().Name}")
 
 /// BR-S-276 — Evidence Sufficiency for Confirmation
 let exceptionEvidencePublicationRequirement: Rule<EvaluateExceptionInput> =
@@ -130,9 +143,13 @@ let exceptionEvidencePublicationRequirement: Rule<EvaluateExceptionInput> =
             match input.Command with
             | SupplyExceptionCommand.CorroborateException d ->
                 let count = d.CorroboratingEvidence.Length
+
                 let hasHighConfidence =
                     d.CorroboratingEvidence
-                    |> List.exists (fun e -> e.Confidence >= (input.Policy.EvidenceSufficiency.ConfirmedSingleSourceReliabilityPercent / 100.0m))
+                    |> List.exists(fun e ->
+                        e.Confidence
+                        >= (input.Policy.EvidenceSufficiency.ConfirmedSingleSourceReliabilityPercent / 100.0m))
+
                 count >= input.Policy.EvidenceSufficiency.ConfirmedMinIndependentSources || hasHighConfidence
             | _ -> true)
         (fun input ->
@@ -148,21 +165,17 @@ let exceptionResolutionEvidenceRequirement: Rule<EvaluateExceptionInput> =
         Rules.exceptionResolutionEvidenceRequirement.Explanation
         (fun input ->
             match input.Command with
-            | SupplyExceptionCommand.ResolveException d -> not (List.isEmpty d.ResolutionEvidence)
+            | SupplyExceptionCommand.ResolveException d -> not(List.isEmpty d.ResolutionEvidence)
             | _ -> true)
         (fun input ->
             match input.Command with
-            | SupplyExceptionCommand.ResolveException d ->
-                $"ResolutionEvidenceCount: %d{d.ResolutionEvidence.Length}"
+            | SupplyExceptionCommand.ResolveException d -> $"ResolutionEvidenceCount: %d{d.ResolutionEvidence.Length}"
             | _ -> "N/A for non-resolution commands")
 
 /// BR-S-278 — Supply Intelligence never directly creates, updates, or resolves SE-C-019 Exception instances
 let noDirectExceptionMutation: Rule<EvaluateExceptionInput> =
-    Rule.create
-        Rules.noDirectExceptionMutation.Id
-        Rules.noDirectExceptionMutation.Explanation
-        (fun _ -> true)
-        (fun _ -> "Supply boundary preserved: emission occurs strictly via domain events and business notifications")
+    Rule.create Rules.noDirectExceptionMutation.Id Rules.noDirectExceptionMutation.Explanation (fun _ -> true) (fun _ ->
+        "Supply boundary preserved: emission occurs strictly via domain events and business notifications")
 
 /// BR-S-292 — Enforces multi-dimensional severity vector completeness
 let multiDimensionalSeverityIndependence: Rule<EvaluateExceptionInput> =
@@ -207,31 +220,35 @@ let evidenceSufficiencyGuard: Rule<EvaluateExceptionInput> =
         (fun input ->
             match input.Command with
             | SupplyExceptionCommand.DetectException d ->
-                not (List.isEmpty d.Evidence)
-                && d.Evidence |> List.forall (fun e -> e.Confidence >= (input.Policy.EvidenceSufficiency.DetectedMinReliabilityPercent / 100.0m))
+                not(List.isEmpty d.Evidence)
+                && d.Evidence
+                   |> List.forall(fun e ->
+                       e.Confidence >= (input.Policy.EvidenceSufficiency.DetectedMinReliabilityPercent / 100.0m))
             | _ -> true)
         (fun input ->
             match input.Command with
             | SupplyExceptionCommand.DetectException d ->
-                let confs = d.Evidence |> List.map (fun e -> sprintf "%.2f" e.Confidence) |> String.concat ", "
+                let confs = d.Evidence |> List.map(fun e -> sprintf "%.2f" e.Confidence) |> String.concat ", "
                 let threshold = input.Policy.EvidenceSufficiency.DetectedMinReliabilityPercent / 100.0m
-                $"EvidenceConfidences: [%s{confs}]; MinConfidence: %.2f{threshold}"
+                $"EvidenceConfidences: [%s{confs}]; MinConfidence: %%.2f{threshold}"
             | _ -> "N/A for non-detection commands")
 
 /// Complete governed rule set for evaluating supply exception commands
 let evaluationRules: Rule<EvaluateExceptionInput> list =
-    [ supplyExceptionAssessmentIdentity
-      exceptionDetectionEligibility
-      singleCurrentSupplyExceptionAssessment
-      exceptionAssessmentStateChangeImmutability
-      exceptionAssessmentHistoryImmutability
-      deterministicLifecycleTransitions
-      exceptionEvidencePublicationRequirement
-      exceptionResolutionEvidenceRequirement
-      noDirectExceptionMutation
-      multiDimensionalSeverityIndependence
-      statelessAssessmentBoundary
-      evidenceSufficiencyGuard ]
+    [
+        supplyExceptionAssessmentIdentity
+        exceptionDetectionEligibility
+        singleCurrentSupplyExceptionAssessment
+        exceptionAssessmentStateChangeImmutability
+        exceptionAssessmentHistoryImmutability
+        deterministicLifecycleTransitions
+        exceptionEvidencePublicationRequirement
+        exceptionResolutionEvidenceRequirement
+        noDirectExceptionMutation
+        multiDimensionalSeverityIndependence
+        statelessAssessmentBoundary
+        evidenceSufficiencyGuard
+    ]
 
 /// BR-S-279c — Determines whether confirmed exception qualifies for Enterprise Exception Escalation to Core
 let shouldEscalateToCore (policy: ExceptionDetectionPolicy) (severity: SeverityAssessment) : bool =
@@ -247,6 +264,7 @@ let shouldEscalateToCore (policy: ExceptionDetectionPolicy) (severity: SeverityA
             | SeverityScope.BusinessUnit
             | SeverityScope.Enterprise -> true
             | _ -> false
-        else false
+        else
+            false
 
     impactMeets || scopeMeets

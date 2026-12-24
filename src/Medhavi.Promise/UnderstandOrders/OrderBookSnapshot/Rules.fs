@@ -10,19 +10,23 @@ open Model
 open Policies
 
 type ValidateOrderLineInput =
-    { Cmd: ValidateOrderTermsCmd
-      CurrentSnapshot: OrderBookSnapshot option
-      TargetLine: OrderLine option
-      ItemExists: bool
-      DestinationLocationExists: bool
-      CustomerProfile: CustomerProfileFact option
-      Policy: OrderValidationPolicy }
+    {
+        Cmd: ValidateOrderTermsCmd
+        CurrentSnapshot: OrderBookSnapshot option
+        TargetLine: OrderLine option
+        ItemExists: bool
+        DestinationLocationExists: bool
+        CustomerProfile: CustomerProfileFact option
+        Policy: OrderValidationPolicy
+    }
 
 type CancelOrderLineInput =
-    { Cmd: CancelOrderLineCmd
-      CurrentSnapshot: OrderBookSnapshot option
-      TargetLine: OrderLine option
-      Policy: OrderLifecyclePolicy }
+    {
+        Cmd: CancelOrderLineCmd
+        CurrentSnapshot: OrderBookSnapshot option
+        TargetLine: OrderLine option
+        Policy: OrderLifecyclePolicy
+    }
 
 /// BR-P-001: Order book snapshot existence prerequisite
 let snapshotExistencePrerequisite: Rule<ValidateOrderLineInput> =
@@ -47,8 +51,8 @@ let orderLineItemEligibility: Rule<ValidateOrderLineInput> =
         Rules.orderLineReceptionEligibility.Explanation
         (fun input -> input.ItemExists)
         (fun input ->
-            let itemStr = input.TargetLine |> Option.map (fun l -> ItemId.value l.Item) |> Option.defaultValue "None"
-            $"Item: %s{itemStr}, Exists: %b{input.ItemExists}")
+            let itemStr = input.TargetLine |> Option.map(fun l -> ItemId.value l.Item) |> Option.defaultValue "None"
+            $"Item: %s{itemStr}, Exists: %%b{input.ItemExists}")
 
 /// BR-P-003: Destination location must exist within enterprise network
 let destinationLocationEligibility: Rule<ValidateOrderLineInput> =
@@ -57,8 +61,12 @@ let destinationLocationEligibility: Rule<ValidateOrderLineInput> =
         Rules.validatedOrderLineIdentity.Explanation
         (fun input -> input.DestinationLocationExists)
         (fun input ->
-            let locStr = input.TargetLine |> Option.map (fun l -> LocationId.value l.DestinationLocation) |> Option.defaultValue "None"
-            $"Location: %s{locStr}, Exists: %b{input.DestinationLocationExists}")
+            let locStr =
+                input.TargetLine
+                |> Option.map(fun l -> LocationId.value l.DestinationLocation)
+                |> Option.defaultValue "None"
+
+            $"Location: %s{locStr}, Exists: %%b{input.DestinationLocationExists}")
 
 /// BR-P-021: Customer standing must be active and not in credit hold
 let customerStandingEligibility: Rule<ValidateOrderLineInput> =
@@ -71,7 +79,7 @@ let customerStandingEligibility: Rule<ValidateOrderLineInput> =
             | None -> false)
         (fun input ->
             match input.CustomerProfile with
-            | Some p -> $"CreditHoldActive: %b{p.CreditHoldActive}, Tier: %s{p.CustomerTier}"
+            | Some p -> $"CreditHoldActive: %%b{p.CreditHoldActive}, Tier: %s{p.CustomerTier}"
             | None -> "Customer profile not found")
 
 /// BR-P-040: Order quantity must be positive and within policy limits
@@ -86,7 +94,9 @@ let orderQuantityRangeValidity: Rule<ValidateOrderLineInput> =
                 q >= input.Policy.MinOrderQuantity && q <= input.Policy.MaxOrderQuantity
             | None -> false)
         (fun input ->
-            let q = input.TargetLine |> Option.map (fun l -> Quantity.value l.RequestedQuantity) |> Option.defaultValue 0m
+            let q =
+                input.TargetLine |> Option.map(fun l -> Quantity.value l.RequestedQuantity) |> Option.defaultValue 0m
+
             $"Quantity: %M{q}, Min: %M{input.Policy.MinOrderQuantity}, Max: %M{input.Policy.MaxOrderQuantity}")
 
 /// BR-P-041: Requested delivery date must be in future
@@ -105,19 +115,22 @@ let deliveryDateFeasibility: Rule<ValidateOrderLineInput> =
         (fun input ->
             let reqDate =
                 input.TargetLine
-                |> Option.map (fun l -> (Timestamp.value l.RequestedDeliveryDate).ToString("o"))
+                |> Option.map(fun l -> (Timestamp.value l.RequestedDeliveryDate).ToString("o"))
                 |> Option.defaultValue "None"
+
             let evalDate = (Timestamp.value input.Cmd.EvaluationTime).ToString("o")
             $"Requested: %s{reqDate}, EvalTime: %s{evalDate}")
 
 let validationRules: Rule<ValidateOrderLineInput> list =
-    [ snapshotExistencePrerequisite
-      orderLineExistencePrerequisite
-      orderLineItemEligibility
-      destinationLocationEligibility
-      customerStandingEligibility
-      orderQuantityRangeValidity
-      deliveryDateFeasibility ]
+    [
+        snapshotExistencePrerequisite
+        orderLineExistencePrerequisite
+        orderLineItemEligibility
+        destinationLocationEligibility
+        customerStandingEligibility
+        orderQuantityRangeValidity
+        deliveryDateFeasibility
+    ]
 
 /// BR-P-022: Order cancellation eligibility check
 let cancellationTimeFenceEligibility: Rule<CancelOrderLineInput> =
@@ -135,10 +148,11 @@ let cancellationTimeFenceEligibility: Rule<CancelOrderLineInput> =
         (fun input ->
             let hours =
                 input.TargetLine
-                |> Option.map (fun l -> ((Timestamp.value l.RequestedDeliveryDate) - (Timestamp.value input.Cmd.CancellationTime)).TotalHours)
+                |> Option.map(fun l ->
+                    ((Timestamp.value l.RequestedDeliveryDate) - (Timestamp.value input.Cmd.CancellationTime))
+                        .TotalHours)
                 |> Option.defaultValue 0.0
-            $"HoursRemaining: %f{hours}, RequiredFenceHours: %d{input.Policy.CancellationTimeFenceHours}")
 
-let cancellationRules: Rule<CancelOrderLineInput> list =
-    [ cancellationTimeFenceEligibility ]
+            $"HoursRemaining: %f{hours}, RequiredFenceHours: %%d{input.Policy.CancellationTimeFenceHours}")
 
+let cancellationRules: Rule<CancelOrderLineInput> list = [ cancellationTimeFenceEligibility ]

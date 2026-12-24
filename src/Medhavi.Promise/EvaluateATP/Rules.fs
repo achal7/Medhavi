@@ -11,12 +11,14 @@ open Model
 open Policies
 
 type EvaluateATPInput =
-    { Cmd: EvaluateATPOptionsCmd
-      ItemExists: bool
-      DestinationExists: bool
-      CustomerExists: bool
-      AvailableStockCount: int
-      Policy: MultiOptionPromisingPolicy }
+    {
+        Cmd: EvaluateATPOptionsCmd
+        ItemExists: bool
+        DestinationExists: bool
+        CustomerExists: bool
+        AvailableStockCount: int
+        Policy: MultiOptionPromisingPolicy
+    }
 
 /// BR-P-026: Sourcing network route eligibility
 let networkRouteEligibilityRule: Rule<EvaluateATPInput> =
@@ -24,8 +26,7 @@ let networkRouteEligibilityRule: Rule<EvaluateATPInput> =
         Rules.multiOptionAtpNetworkRouteEligibility.Id
         Rules.multiOptionAtpNetworkRouteEligibility.Explanation
         (fun input -> input.ItemExists && input.DestinationExists && input.CustomerExists)
-        (fun input -> $"ItemExists: %b{input.ItemExists}, DestExists: %b{input.DestinationExists}, StockCount: %d{input.AvailableStockCount}")
+        (fun input ->
+            $"ItemExists: %%b{input.ItemExists}, DestExists: %%b{input.DestinationExists}, StockCount: %%d{input.AvailableStockCount}")
 
-let atpEvaluationRules: Rule<EvaluateATPInput> list =
-    [ networkRouteEligibilityRule ]
-
+let atpEvaluationRules: Rule<EvaluateATPInput> list = [ networkRouteEligibilityRule ]
