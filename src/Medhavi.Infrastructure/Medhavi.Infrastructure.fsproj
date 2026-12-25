@@ -10,9 +10,9 @@
     <Compile Include="CircuitBreaker.fs" />
     <Compile Include="DeadLetterQueue.fs" />
     <Compile Include="Retry.fs" />
-    <Compile Include="Stores\EnvelopeStore.fs" />
     <Compile Include="Stores\EnvelopeStoreMem.fs" />
     <Compile Include="Stores\IdempotencyStore.fs" />
+    <Compile Include="Stores\CheckpointStore.fs" />
     <Compile Include="Projections.fs" />
     <Compile Include="IO.fs" />
     <Compile Include="Observation\MailboxLogger.fs" />

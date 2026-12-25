@@ -132,7 +132,7 @@ type private LifecycleMsg =
     | RegisterSubscription of
         consumerName: string *
         mode: SubscriptionMode *
-        handler: (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>) *
+        handler: EnvelopedEventHandler *
         AsyncReplyChannel<Guid>
     | CancelSubscription of Guid
     | StartAll of CancellationToken * AsyncReplyChannel<Result<unit, StartupError>>
@@ -146,7 +146,7 @@ type private PendingSub =
         Id: Guid
         ConsumerName: string
         Mode: SubscriptionMode
-        Handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>
+        Handler: EnvelopedEventHandler
     }
 
 /// Per-BC lifecycle coordinator enforcing strict 3-phase boot (bootstrap registers handlers ->
@@ -154,21 +154,17 @@ type private PendingSub =
 type ModuleRuntime =
     {
         ModuleName: string
-        Platform: PlatformDeps
+        Platform: PlatformEnvironment
         RegisterStop: (CancellationToken -> Task<unit>) -> unit
         RegisterStart: (CancellationToken -> TaskResult<unit, StartupError>) -> unit
-        RegisterDeferredSubscription:
-            string
-                -> SubscriptionMode
-                -> (EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>)
-                -> IDisposable
+        RegisterDeferredSubscription: string -> SubscriptionMode -> EnvelopedEventHandler -> IDisposable
         Start: CancellationToken -> TaskResult<unit, StartupError>
         Stop: CancellationToken -> Task<unit>
         Health: unit -> Task<ComponentHealth>
     }
 
 let rec private subscribeAllAsync
-    (platform: PlatformDeps)
+    (platform: PlatformEnvironment)
     (moduleName: string)
     (ct: CancellationToken)
     (acc: Map<Guid, SubscriptionHandle>)
@@ -178,9 +174,10 @@ let rec private subscribeAllAsync
         match remaining with
         | [] -> return Ok acc
         | sub :: rest ->
-            match! platform.EventTransport.Subscribe sub.ConsumerName sub.Mode None sub.Handler ct with
+            match! platform.EventTransport.Subscribe sub.Mode None sub.Handler ct with
             | Ok handle -> return! subscribeAllAsync platform moduleName ct (Map.add sub.Id handle acc) rest
-            | Error pf -> return Error(StartupError.InfrastructureFailure(moduleName, pf))
+            | Error pf ->
+                return Error(StartupError.InfrastructureFailure(moduleName, ApplicationError.Infrastructure pf))
     }
 
 let rec private runStartsAsync
@@ -196,7 +193,7 @@ let rec private runStartsAsync
             | Error e -> return Error e
     }
 
-let createModuleRuntime (moduleName: string) (platform: PlatformDeps) : ModuleRuntime =
+let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : ModuleRuntime =
     let agent =
         MailboxProcessor<LifecycleMsg>.Start(fun inbox ->
             let rec loop
@@ -288,7 +285,7 @@ let createModuleRuntime (moduleName: string) (platform: PlatformDeps) : ModuleRu
     let registerDeferredSubscription
         (consumerName: string)
         (mode: SubscriptionMode)
-        (handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>)
+        (handler: EnvelopedEventHandler)
         : IDisposable =
         let id = agent.PostAndReply(fun ch -> RegisterSubscription(consumerName, mode, handler, ch))
 
@@ -325,7 +322,7 @@ let createModuleRuntime (moduleName: string) (platform: PlatformDeps) : ModuleRu
                     Status = status
                     LastChecked = platform.Clock()
                     ResponseTime = None
-                    Details = Map [ "started", box isStarted ]
+                    Details = Map [ ("started", box isStarted) ]
                 }
         }
 
@@ -358,16 +355,13 @@ let createTransportDeps<'Event>
     let dispatchEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
         let streamName = $"category-{envelope.EventType}"
 
-        runtime.Platform.EventTransport.Publish
-            streamName
-            [ envelope ]
-            ExpectedRevision.Any
-            CancellationToken.None
+        runtime.Platform.EventTransport.Publish streamName [ envelope ] ExpectedRevision.Any CancellationToken.None
+        |> TaskResult.mapError ApplicationError.Infrastructure
         |> TaskResult.map ignore
 
     let subscribe
         (filter: EnvelopeFilter)
-        (handler: Envelope -> TaskResult<unit, ApplicationError>)
+        (handler: EnvelopeHandler)
         (_ct: CancellationToken)
         : TaskResult<IDisposable, ApplicationError> =
         let consumerName = $"{runtime.ModuleName}.{capabilityPrefix}:{filter}"
@@ -379,24 +373,22 @@ let createTransportDeps<'Event>
             | EnvelopeFilter.Aggregate s -> SubscriptionMode.Stream s
             | EnvelopeFilter.Capability c -> SubscriptionMode.Stream $"$ce-{c}"
 
-        let adapted (ev: EnvelopedEvent) (_execCtx: ExecutionContext) : TaskResult<unit, ApplicationError> =
-            task {
-                let shouldProcess =
-                    match filter with
-                    | EventTypes types ->
-                        List.contains ev.Envelope.EventType types
-                        || (let agg = Envelope.tryGetAggregateType ev.Envelope |> Option.defaultValue ""
-                            not(String.IsNullOrWhiteSpace agg) && List.contains agg types)
-                    | Aggregate s ->
-                        let agg = Envelope.tryGetAggregateType ev.Envelope |> Option.defaultValue ""
-                        agg = s || ev.Envelope.AggregateType = s
-                    | _ -> true
+        let adapted: EnvelopedEventHandler =
+            fun (ev: EnvelopedEvent) ->
+                task {
+                    let shouldProcess =
+                        match filter with
+                        | EventTypes types ->
+                            List.contains ev.Envelope.EventType types
+                            || (let agg = Envelope.tryGetAggregateType ev.Envelope |> Option.defaultValue ""
+                                not(String.IsNullOrWhiteSpace agg) && List.contains agg types)
+                        | Aggregate s ->
+                            let agg = Envelope.tryGetAggregateType ev.Envelope |> Option.defaultValue ""
+                            agg = s || ev.Envelope.AggregateType = s
+                        | _ -> true
 
-                if not shouldProcess then
-                    return Ok()
-                else
-                    return! handler ev.Envelope
-            }
+                    if not shouldProcess then return Ok() else return! handler ev.Envelope
+                }
 
         TaskResult.return'(runtime.RegisterDeferredSubscription consumerName mode adapted)
 
@@ -498,7 +490,7 @@ let createProjectionFactory<'Event, 'Entity, 'Id when 'Id: comparison>
                                                                 CorrelationId.fromString(g.ToString()))
                                                         TraceId = None
                                                         SpanId = None
-                                                        Properties = Map [ "Projection", box projectionName ]
+                                                        Properties = Map [ ("Projection", box projectionName) ]
                                                         Timestamp = runtime.Platform.Clock()
                                                     }
 
@@ -546,56 +538,55 @@ let createProjectionFactory<'Event, 'Entity, 'Id when 'Id: comparison>
                 | EventTypes types -> Set.ofList types
                 | _ -> Set.empty
 
-            let handleEnvelope (ev: EnvelopedEvent) (_execCtx: ExecutionContext) : TaskResult<unit, ApplicationError> =
-                let envelope = ev.Envelope
+            let handleEnvelope: EnvelopedEventHandler =
+                fun (ev: EnvelopedEvent) ->
+                    let envelope = ev.Envelope
 
-                let aggType =
-                    if not(String.IsNullOrWhiteSpace envelope.AggregateType) then
-                        envelope.AggregateType
+                    let aggType =
+                        if not(String.IsNullOrWhiteSpace envelope.AggregateType) then
+                            envelope.AggregateType
+                        else
+                            Envelope.tryGetAggregateType envelope |> Option.defaultValue ""
+
+                    let shouldProcess =
+                        if Set.isEmpty filterEvents then
+                            String.IsNullOrWhiteSpace aggType
+                            || String.Equals(aggType, projectionName, StringComparison.OrdinalIgnoreCase)
+                        else
+                            Set.contains envelope.EventType filterEvents
+
+                    if not shouldProcess then
+                        TaskResult.return'()
                     else
-                        Envelope.tryGetAggregateType envelope |> Option.defaultValue ""
-
-                let shouldProcess =
-                    if Set.isEmpty filterEvents then
-                        String.IsNullOrWhiteSpace aggType
-                        || String.Equals(aggType, projectionName, StringComparison.OrdinalIgnoreCase)
-                    else
-                        Set.contains envelope.EventType filterEvents
-
-                if not shouldProcess then
-                    TaskResult.return'()
-                else
-                    match eventCodec.Decode envelope.DataJson with
-                    | Error decodeErr ->
-                        TaskResult.fail(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.Serialization
+                        match eventCodec.Decode envelope.DataJson with
+                        | Error decodeErr ->
+                            TaskResult.fail(
+                                ApplicationError.Infrastructure
+                                <| InfrastructureError.Serialization
                                     $"{projectionName}: Envelope {envelope.EventId} decode failed: %A{decodeErr}"
                             )
-                        )
-                    | Ok domainEvent ->
-                        task {
-                            let causeId, corrId = Envelope.getCausionAndCorrelationGuid envelope
+                        | Ok domainEvent ->
+                            task {
+                                let causeId, corrId = Envelope.getCausionAndCorrelationGuid envelope
 
-                            let! applyRes =
-                                agent.PostAndAsyncReply(fun ch ->
-                                    ApplyEvent(
-                                        domainEvent,
-                                        EventId.value envelope.EventId,
-                                        corrId,
-                                        causeId,
-                                        ev.Position.GlobalPosition,
-                                        ch
-                                    ))
-                                |> Async.StartAsTask
+                                let! applyRes =
+                                    agent.PostAndAsyncReply(fun ch ->
+                                        ApplyEvent(
+                                            domainEvent,
+                                            EventId.value envelope.EventId,
+                                            corrId,
+                                            causeId,
+                                            ev.Position.GlobalPosition,
+                                            ch
+                                        ))
+                                    |> Async.StartAsTask
 
-                            return
-                                applyRes
-                                |> Result.mapError(fun msg ->
-                                    ApplicationError.Infrastructure(
-                                        InfrastructureError.ExternalService(projectionName, msg)
-                                    ))
-                        }
+                                return
+                                    applyRes
+                                    |> Result.mapError(fun msg ->
+                                        ApplicationError.Infrastructure
+                                        <| InfrastructureError.ExternalService(projectionName, msg))
+                            }
 
             let consumerName = $"{runtime.ModuleName}.Projection.{projectionName}"
             let subDisposable = runtime.RegisterDeferredSubscription consumerName SubscriptionMode.All handleEnvelope

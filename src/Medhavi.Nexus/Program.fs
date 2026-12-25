@@ -48,10 +48,12 @@ let private runAsync (args: string array) : Task<int> =
                 builder.Logging.AddConsole() |> ignore
 
             let fileLoggerOptions: FileLoggerOptions =
-                { FilePathPattern = nexusConfig.Logging.FilePath
-                  MinimumLevel = logMinLevel
-                  BatchSize = nexusConfig.Logging.BatchSize
-                  FlushIntervalMs = nexusConfig.Logging.FlushIntervalMs }
+                {
+                    FilePathPattern = nexusConfig.Logging.FilePath
+                    MinimumLevel = logMinLevel
+                    BatchSize = nexusConfig.Logging.BatchSize
+                    FlushIntervalMs = nexusConfig.Logging.FlushIntervalMs
+                }
 
             let fileLoggerProvider, fileLoggerSink = FileLogger.createProvider fileLoggerOptions
 
@@ -63,12 +65,14 @@ let private runAsync (args: string array) : Task<int> =
             builder.Services.AddSingleton<HostConfig.NexusConfig>(nexusConfig) |> ignore
 
             let telemetryOptions: TelemetrySinkOptions =
-                { ConsoleEnabled = nexusConfig.Telemetry.ConsoleEnabled
-                  FileEnabled = nexusConfig.Telemetry.FileEnabled
-                  FilePathPattern = nexusConfig.Telemetry.FilePath
-                  MinimumSeverity = nexusConfig.Telemetry.MinimumSeverity
-                  BatchSize = nexusConfig.Telemetry.BatchSize
-                  FlushIntervalMs = nexusConfig.Telemetry.FlushIntervalMs }
+                {
+                    ConsoleEnabled = nexusConfig.Telemetry.ConsoleEnabled
+                    FileEnabled = nexusConfig.Telemetry.FileEnabled
+                    FilePathPattern = nexusConfig.Telemetry.FilePath
+                    MinimumSeverity = nexusConfig.Telemetry.MinimumSeverity
+                    BatchSize = nexusConfig.Telemetry.BatchSize
+                    FlushIntervalMs = nexusConfig.Telemetry.FlushIntervalMs
+                }
 
             let telemetrySink = TelemetrySink.create telemetryOptions
             let queryOps = ObservationQueryService.create 25000
@@ -82,8 +86,9 @@ let private runAsync (args: string array) : Task<int> =
                 let logFiles = Directory.GetFiles(logDir, "telemetry-*.jsonl") |> Array.sort
 
                 for f in logFiles do
-                    let count = queryOps.HydrateFromFile f
-                    printfn $"[Medhavi.Nexus] Hydrated %d{count} telemetry events from %s{Path.GetFileName f}"
+                    File.Delete f
+                    // let count = queryOps.HydrateFromFile f
+                    // printfn $"[Medhavi.Nexus] Hydrated %d{count} telemetry events from %s{Path.GetFileName f}"
 
             let dispatchTelemetry (evt: TelemetryEvent) =
                 queryOps.Record(evt)
@@ -91,7 +96,11 @@ let private runAsync (args: string array) : Task<int> =
 
             builder.Services.AddSingleton<TelemetrySink>(telemetrySink) |> ignore
             builder.Services.AddSingleton<ObservationQueryOps>(queryOps) |> ignore
-            builder.Services.AddSingleton<Medhavi.Contracts.Traceability.TraceabilityQueryService>(traceabilityQueryService) |> ignore
+
+            builder.Services.AddSingleton<Medhavi.Contracts.Traceability.TraceabilityQueryService>(
+                traceabilityQueryService
+            )
+            |> ignore
 
             use domainLoggerFactory =
                 LoggerFactory.Create(fun logging ->
@@ -118,7 +127,14 @@ let private runAsync (args: string array) : Task<int> =
             builder.Services.AddScoped<TooltipService>() |> ignore
             builder.Services.AddScoped<ContextMenuService>() |> ignore
 
-            match! ComposeHost.composeAll nexusConfig domainLogger publishKnowledge dispatchTelemetry CancellationToken.None with
+            match!
+                ComposeHost.composeAll
+                    nexusConfig
+                    domainLogger
+                    publishKnowledge
+                    dispatchTelemetry
+                    CancellationToken.None
+            with
             | Error err ->
                 eprintfn $"[Medhavi.Nexus] Failed to start hosted bounded contexts: {err.Message}"
                 telemetrySink.Flush()
@@ -129,7 +145,13 @@ let private runAsync (args: string array) : Task<int> =
             | Ok host ->
                 try
                     builder.Services.AddSingleton<ComposeHost.NexusHost>(host) |> ignore
-                    ComposeClient.addApplicationServices applicationConfiguration host traceabilityQueryService builder.Services |> ignore
+
+                    ComposeClient.addApplicationServices
+                        applicationConfiguration
+                        host
+                        traceabilityQueryService
+                        builder.Services
+                    |> ignore
 
                     let app = builder.Build()
 
@@ -168,7 +190,9 @@ let private runAsync (args: string array) : Task<int> =
                                                             "TraceId", box traceId
                                                             "ExceptionType", box(ex.GetType().FullName)
                                                         ]
-                                                CorrelationId = Medhavi.Foundation.ExecutionContext.CorrelationId.fromString traceId
+                                                CorrelationId =
+                                                    Medhavi.Foundation.ExecutionContext.CorrelationId.fromString
+                                                        traceId
                                                 CausationId = None
                                                 TraceId = Some traceId
                                                 SpanId = None
@@ -198,7 +222,10 @@ let private runAsync (args: string array) : Task<int> =
 
                     app.UseAntiforgery() |> ignore
                     app.MapStaticAssets() |> ignore
-                    app.MapGet("/error", Func<string>(fun () -> "The application could not complete the request.")) |> ignore
+
+                    app.MapGet("/error", Func<string>(fun () -> "The application could not complete the request."))
+                    |> ignore
+
                     HealthEndpoints.mapHealthEndpoints app |> ignore
                     TraceabilityEndpoints.mapTraceabilityEndpoints app |> ignore
 
@@ -232,5 +259,4 @@ let private runAsync (args: string array) : Task<int> =
     }
 
 [<EntryPoint>]
-let main args =
-    (runAsync args).GetAwaiter().GetResult()
+let main args = (runAsync args).GetAwaiter().GetResult()

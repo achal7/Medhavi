@@ -71,12 +71,9 @@ let private parseExactFulfillmentMode (laneId: string) (raw: string) : Result<Fu
 let private validatePromiseOperationalParameters
     (doc: RawPromiseOperationalParameters)
     : Result<ValidatedPromiseOperationalParameters, string list> =
-    let checkListNonNull label (xs: 'a list) =
-        if isNull(box xs) then [ $"{label} section is missing or null." ] else []
+    let checkListNonNull label (xs: 'a list) = if isNull(box xs) then [ $"{label} section is missing or null." ] else []
 
-    let nullErrors =
-        checkListNonNull "BomEdges" doc.BomEdges
-        @ checkListNonNull "Lanes" doc.Lanes
+    let nullErrors = checkListNonNull "BomEdges" doc.BomEdges @ checkListNonNull "Lanes" doc.Lanes
 
     if not(List.isEmpty nullErrors) then
         Error nullErrors
@@ -90,20 +87,18 @@ let private validatePromiseOperationalParameters
                 else
                     None)
 
-        let nonBlank label value =
-            if String.IsNullOrWhiteSpace value then [ $"{label} cannot be empty." ] else []
+        let nonBlank label value = if String.IsNullOrWhiteSpace value then [ $"{label} cannot be empty." ] else []
 
-        let nonNegDec label value =
-            if value < 0m then [ $"{label} must be >= 0, got {value}." ] else []
+        let nonNegDec label value = if value < 0m then [ $"{label} must be >= 0, got {value}." ] else []
 
-        let nonNegInt label value =
-            if value < 0 then [ $"{label} must be >= 0, got {value}." ] else []
+        let nonNegInt label value = if value < 0 then [ $"{label} must be >= 0, got {value}." ] else []
 
         let bomErrors =
             dupErrors "BomEdges" (doc.BomEdges |> List.map(fun b -> $"{b.ParentItem}->{b.ComponentItem}"))
             @ (doc.BomEdges
                |> List.collect(fun b ->
                    let p = $"BomEdge '{b.ParentItem}->{b.ComponentItem}'"
+
                    nonBlank "BomEdge.ParentItem" b.ParentItem
                    @ nonBlank "BomEdge.ComponentItem" b.ComponentItem
                    @ nonNegDec $"{p}.ScrapFactor" b.ScrapFactor
@@ -113,6 +108,7 @@ let private validatePromiseOperationalParameters
             doc.Lanes
             |> List.map(fun ln ->
                 let p = $"Lane '{ln.LaneId}'"
+
                 let fieldErrs =
                     nonBlank "Lane.LaneId" ln.LaneId
                     @ nonNegInt $"{p}.TransitLeadTimeDays" ln.TransitLeadTimeDays
@@ -121,15 +117,16 @@ let private validatePromiseOperationalParameters
 
                 match parseExactFulfillmentMode ln.LaneId ln.FulfillmentMode, fieldErrs with
                 | Ok mode, [] ->
-                    Ok
-                        (ln.LaneId,
-                         {
-                             LaneId = ln.LaneId
-                             FulfillmentMode = mode
-                             TransitLeadTimeDays = ln.TransitLeadTimeDays
-                             FreightCostPerUnit = ln.FreightCostPerUnit
-                             CarbonEmissionsKgPerUnit = ln.CarbonEmissionsKgPerUnit
-                         })
+                    Ok(
+                        ln.LaneId,
+                        {
+                            LaneId = ln.LaneId
+                            FulfillmentMode = mode
+                            TransitLeadTimeDays = ln.TransitLeadTimeDays
+                            FreightCostPerUnit = ln.FreightCostPerUnit
+                            CarbonEmissionsKgPerUnit = ln.CarbonEmissionsKgPerUnit
+                        }
+                    )
                 | Ok _, errs -> Error errs
                 | Error modeErr, errs -> Error(modeErr :: errs))
 
@@ -178,7 +175,7 @@ type private ItemPriorityMsg =
     | IpGetState of AsyncReplyChannel<ItemPriorityState>
     | IpStop of AsyncReplyChannel<unit>
 
-let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformDeps) =
+let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
     let priorityCodec = Medhavi.Foundation.Codec.json<PlanningPriorityChangedNotification>
     let classCodec = Medhavi.Foundation.Codec.json<PlanningClassificationChangedNotification>
 
@@ -211,7 +208,11 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
                                 | Some prev when prev.Timestamp > notif.Timestamp -> state.Priorities
                                 | _ -> Map.add notif.EntityId notif state.Priorities
 
-                            return! loop { state with Priorities = nextPriorities }
+                            return!
+                                loop
+                                    { state with
+                                        Priorities = nextPriorities
+                                    }
                     | IpSetClassification notif ->
                         if notif.EntityType <> "Item" then
                             return! loop state
@@ -241,23 +242,19 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
             | Ok notif ->
                 agent.Post(IpSetPriority notif)
                 Ok()
-            | Error err ->
-                Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-020: {err}"))
+            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-020: {err}"))
         elif env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.planningClassificationChanged.Id then
             match classCodec.Decode env.Envelope.DataJson with
             | Ok notif ->
                 agent.Post(IpSetClassification notif)
                 Ok()
-            | Error err ->
-                Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-017: {err}"))
+            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-017: {err}"))
         else
             Ok()
 
     let _sub =
-        runtime.RegisterDeferredSubscription
-            "Promise.ItemPlanningPriority"
-            SubscriptionMode.All
-            (fun env _ctx -> Task.FromResult(applyEnv env))
+        runtime.RegisterDeferredSubscription "Promise.ItemPlanningPriority" SubscriptionMode.All (fun env ->
+            Task.FromResult(applyEnv env))
 
     runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply IpStop |> Async.StartAsTask)
 
@@ -273,6 +270,7 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
                     taskResult {
                         let! (events: EnvelopedEvent list) =
                             platform.EventTransport.ReadAll None None CancellationToken.None
+                            |> TaskResult.mapError ApplicationError.Infrastructure
 
                         do!
                             events
@@ -297,12 +295,14 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
                         Item = itemId
                         PriorityTier = p.NewPriority
                         PriorityScore = p.PriorityScore
-                        AbcSegment = Map.tryFind key effectiveState.AbcSegments |> Option.map(fun c -> c.NewClassification)
-                        XyzSegment = Map.tryFind key effectiveState.XyzSegments |> Option.map(fun c -> c.NewClassification)
+                        AbcSegment =
+                            Map.tryFind key effectiveState.AbcSegments |> Option.map(fun c -> c.NewClassification)
+                        XyzSegment =
+                            Map.tryFind key effectiveState.XyzSegments |> Option.map(fun c -> c.NewClassification)
                     })
         }
 
-let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformDeps) =
+let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
     let codec = Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>
 
     let agent =
@@ -318,6 +318,7 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
                             match current with
                             | Some prev when prev.CatalogVersion > snap.CatalogVersion -> current
                             | _ -> Some snap
+
                         return! loop next
                     | PrMdTryGet ch ->
                         ch.Reply current
@@ -340,7 +341,7 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
         runtime.RegisterDeferredSubscription
             "Promise.MasterDataSnapshot"
             (SubscriptionMode.Stream "category-MasterDataCatalogSnapshot")
-            (fun env _ctx -> Task.FromResult(applyEnv env))
+            (fun env -> Task.FromResult(applyEnv env))
 
     runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply PrMdStop |> Async.StartAsTask)
 
@@ -349,7 +350,14 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
             match! agent.PostAndAsyncReply PrMdTryGet |> Async.StartAsTask with
             | Some snap -> return Ok(Some snap)
             | None ->
-                match! platform.EventTransport.ReadStream "category-MasterDataCatalogSnapshot" None None CancellationToken.None with
+                match!
+                    platform.EventTransport.ReadStream
+                        "category-MasterDataCatalogSnapshot"
+                        None
+                        None
+                        CancellationToken.None
+                    |> TaskResult.mapError ApplicationError.Infrastructure
+                with
                 | Error err -> return Error err
                 | Ok events ->
                     let applyRes =
@@ -390,7 +398,7 @@ let private adaptQuery<'Entity, 'DomainId, 'Err>
 
 let bootstrap
     (config: PromiseConfig)
-    (platform: PlatformDeps)
+    (platform: PlatformEnvironment)
     : TaskResult<HostedModule<PromiseModuleApi>, StartupError> =
     taskResult {
         if String.IsNullOrWhiteSpace config.OperationalParametersDocumentKey then
@@ -443,8 +451,7 @@ let bootstrap
         let getMasterData = createLocalMasterDataReader runtime platform
         let getItemPlanningPriority = createLocalItemPriorityReader runtime platform
 
-        let mapAppStartup (_cap: string) (err: ApplicationError) =
-            StartupError.InfrastructureFailure("Promise", err)
+        let mapAppStartup (_cap: string) (err: ApplicationError) = StartupError.InfrastructureFailure("Promise", err)
 
         let unratifiedPort (portName: string) (blocker: string) : TaskResult<'T, ApplicationError> =
             TaskResult.fail(
@@ -465,7 +472,10 @@ let bootstrap
                     return
                         Error(
                             ApplicationError.Infrastructure(
-                                InfrastructureError.ExternalService("MasterData", "BN-M-001 catalog snapshot not yet available.")
+                                InfrastructureError.ExternalService(
+                                    "MasterData",
+                                    "BN-M-001 catalog snapshot not yet available."
+                                )
                             )
                         )
             }
@@ -548,7 +558,10 @@ let bootstrap
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.PlanningScopes |> List.exists(fun s -> s.PlanningScopeId = PlanningScopeId.value id)
+
+                            return
+                                snap.PlanningScopes
+                                |> List.exists(fun s -> s.PlanningScopeId = PlanningScopeId.value id)
                         }
                 PhysicalResourceExists =
                     fun id ->
@@ -566,11 +579,7 @@ let bootstrap
                                 | Some score -> return Ok score
                                 | None ->
                                     return
-                                        Error(
-                                            ApplicationError.Domain(
-                                                DomainError.notFound("SourceReliability", src)
-                                            )
-                                        )
+                                        Error(ApplicationError.Domain(DomainError.notFound("SourceReliability", src)))
                             | Ok None ->
                                 return
                                     Error(
@@ -639,7 +648,7 @@ let bootstrap
                                             | Ok acc ->
                                                 match ensureItemInMd snap line.ComponentItem with
                                                 | Error e -> Error e
-                                                | Ok () ->
+                                                | Ok() ->
                                                     match ItemId.create line.ComponentItem with
                                                     | Error e ->
                                                         Error(
@@ -649,7 +658,11 @@ let bootstrap
                                                             )
                                                         )
                                                     | Ok compId ->
-                                                        match Map.tryFind (parentKey, line.ComponentItem) opParams.BomEdges with
+                                                        match
+                                                            Map.tryFind
+                                                                (parentKey, line.ComponentItem)
+                                                                opParams.BomEdges
+                                                        with
                                                         | None ->
                                                             Error(
                                                                 ApplicationError.Domain(
@@ -746,7 +759,9 @@ let bootstrap
                         |> TaskResult.bind(function
                             | None -> TaskResult.return' None
                             | Some(c: EstablishCommitments.OrderCommitment.Model.OrderCommitment) ->
-                                match c.Revisions |> List.tryFind(fun r -> r.RevisionIndex = c.CurrentRevisionIndex) with
+                                match
+                                    c.Revisions |> List.tryFind(fun r -> r.RevisionIndex = c.CurrentRevisionIndex)
+                                with
                                 | Some rev ->
                                     TaskResult.return'(
                                         Some

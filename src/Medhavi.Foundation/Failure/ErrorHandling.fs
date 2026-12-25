@@ -26,6 +26,8 @@ type InfrastructureError =
         | ExternalService(svc, msg)
         | UnratifiedDependency(svc, msg) -> $"[{svc}] {msg}"
 
+    static member externalService service msg = InfrastructureError.ExternalService(service, msg)
+
 module ErrorCodes =
     // Infrastructure errors
     let TaskCanceled = "INFRA_TASK_CANCELED"
@@ -141,6 +143,10 @@ type ApplicationError =
 
     static member repository(err: exn) = Infrastructure(InfrastructureError.Database err.Message)
 
+    static member cancelled msg = Infrastructure(InfrastructureError.Cancelled msg)
+
+    static member externalService name msg = Infrastructure(InfrastructureError.ExternalService(name, msg))
+
 module ApplicationError =
 
     let fromDomainError (err: DomainError) : ApplicationError = Domain err
@@ -180,25 +186,20 @@ module ApplicationError =
             |> Map.ofList
 
         match err with
-        | Validation errors ->
-            ("VALIDATION_FAILED", "Request validation failed", pairListToMap errors)
+        | Validation errors -> ("VALIDATION_FAILED", "Request validation failed", pairListToMap errors)
         | Domain(DomainError.ValidationFailed(_, errors)) ->
             ("VALIDATION_FAILED", "Request validation failed", pairListToMap errors)
         | Domain(DomainError.BusinessRuleViolated(_, ruleId, msg)) ->
             let details = if String.IsNullOrWhiteSpace ruleId then Map.empty else Map [ "ruleId", ruleId ]
             ("BUSINESS_RULE_VIOLATION", msg, details)
-        | Domain(DomainError.InvariantViolated(_, msg)) ->
-            ("BUSINESS_LOGIC_ERROR", msg, Map.empty)
+        | Domain(DomainError.InvariantViolated(_, msg)) -> ("BUSINESS_LOGIC_ERROR", msg, Map.empty)
         | Domain(DomainError.EntityNotFound(_, entityType, entityId)) ->
             ("NOT_FOUND", $"{entityType} '{entityId}' not found", Map [ "entityType", entityType; "entityId", entityId ])
-        | Domain(DomainError.Conflict(_, msg)) ->
-            ("CONFLICT", msg, Map.empty)
-        | Infrastructure(InfrastructureError.Timeout msg) ->
-            ("TIMEOUT", msg, Map.empty)
+        | Domain(DomainError.Conflict(_, msg)) -> ("CONFLICT", msg, Map.empty)
+        | Infrastructure(InfrastructureError.Timeout msg) -> ("TIMEOUT", msg, Map.empty)
         | Infrastructure(InfrastructureError.Cancelled msg) ->
             ("CANCELLED", (if String.IsNullOrWhiteSpace msg then "Operation was cancelled" else msg), Map.empty)
-        | Infrastructure infra ->
-            ("INFRASTRUCTURE_ERROR", infra.Message, Map.empty)
+        | Infrastructure infra -> ("INFRASTRUCTURE_ERROR", infra.Message, Map.empty)
 
     let fromException (ex: exn) : ApplicationError = Infrastructure(fromExceptionToInfra ex)
 

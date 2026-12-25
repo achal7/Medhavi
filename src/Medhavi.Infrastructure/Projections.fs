@@ -8,7 +8,6 @@ open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
-open Medhavi.Infrastructure.Stores.EnvelopeStore
 
 /// Configuration for projection behavior
 type ProjectionConfig =
@@ -236,9 +235,9 @@ let createProjectionAgent<'Event, 'Entity, 'Id when 'Id: comparison and 'Event: 
         (deps: ProjectionDependencies<'Event>)
         eventFilters
         (projectionName: string)
-        : Envelope -> Task<unit> =
+        : EnvelopeHandler =
         fun (envelope: Envelope) ->
-            task {
+            taskResult {
                 // Surface-level routing
                 let aggType =
                     if not(String.IsNullOrWhiteSpace envelope.AggregateType) then

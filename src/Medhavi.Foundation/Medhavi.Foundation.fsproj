@@ -14,7 +14,7 @@
     <Compile Include="Failure\FailureInfo.fs" />
     <Compile Include="Contracts\DecisionTrace.fs" />
     <Compile Include="Contracts\Envelope.fs" />
-    <Compile Include="Contracts\Repository.fs" />
+    <Compile Include="Contracts\Stores.fs" />
     <Compile Include="Contracts\Aggregate.fs" />
     <Compile Include="Contracts\Rule.fs" />
     <Compile Include="Contracts\Projection.fs" />

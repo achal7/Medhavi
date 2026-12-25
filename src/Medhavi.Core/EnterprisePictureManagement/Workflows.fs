@@ -53,37 +53,34 @@ module PicturePublication =
         {
             EnterprisePictureApi: Capabilities
             Subscribe:
-                EnvelopeFilter
-                    -> (Envelope -> TaskResult<unit, ApplicationError>)
-                    -> CancellationToken
-                    -> TaskResult<IDisposable, ApplicationError>
+                EnvelopeFilter -> EnvelopeHandler -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
             Codec: Medhavi.Common.Codec<PictureVersionComposedNotification>
         }
 
     let create (deps: PublicationDependencies) (ct: CancellationToken) : TaskResult<IDisposable, ApplicationError> =
-        let handleComposed (envelope: Envelope) : TaskResult<unit, ApplicationError> =
-            task {
-                match deps.Codec.Decode envelope.DataJson with
-                | Ok composed ->
-                    // Invoke AB-C-002 via the internal API; materiality gate is inside the behavior.
-                    let pubReq: PublishPictureVersionReq =
-                        {
-                            PlanningScopeId = composed.PlanningScopeId
-                            VersionNumber = composed.VersionNumber
-                            PublicationTime = DateTimeOffset.UtcNow
-                        }
+        let handleComposed: EnvelopeHandler =
+            fun (envelope: Envelope) ->
+                task {
+                    match deps.Codec.Decode envelope.DataJson with
+                    | Ok composed ->
+                        // Invoke AB-C-002 via the internal API; materiality gate is inside the behavior.
+                        let pubReq: PublishPictureVersionReq =
+                            {
+                                PlanningScopeId = composed.PlanningScopeId
+                                VersionNumber = composed.VersionNumber
+                                PublicationTime = DateTimeOffset.UtcNow
+                            }
 
-                    match! deps.EnterprisePictureApi.Publish pubReq with
-                    | Ok _ -> return Ok()
-                    | Error appErr -> return Error appErr
-                | Error err ->
-                    return
-                        Error(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.Serialization $"PicturePublication:{envelope.EventId}: {err}"
+                        match! deps.EnterprisePictureApi.Publish pubReq with
+                        | Ok _ -> return Ok()
+                        | Error appErr -> return Error appErr
+                    | Error err ->
+                        return
+                            Error(
+                                ApplicationError.Infrastructure
+                                <| InfrastructureError.Serialization $"PicturePublication:{envelope.EventId}: {err}"
                             )
-                        )
-            }
+                }
 
         deps.Subscribe (EnvelopeFilter.EventTypes [ EnterpriseEvents.pictureVersionComposed.Id ]) handleComposed ct
 
@@ -147,7 +144,8 @@ module PictureNotification =
                                 |> List.sortByDescending(fun v -> PictureVersionId.value v.VersionNumber)
                                 |> List.tryHead
 
-                            let supersededOpt = priorVerOpt |> Option.map(fun v -> PictureVersionId.value v.VersionNumber)
+                            let supersededOpt =
+                                priorVerOpt |> Option.map(fun v -> PictureVersionId.value v.VersionNumber)
 
                             let materialSummary: MaterialChangeSummary =
                                 match priorVerOpt with
@@ -197,7 +195,8 @@ module PictureNotification =
                                 return
                                     Error(
                                         ApplicationError.Infrastructure(
-                                            InfrastructureError.Serialization $"PictureNotification:{envelope.EventId}: {err}"
+                                            InfrastructureError.Serialization
+                                                $"PictureNotification:{envelope.EventId}: {err}"
                                         )
                                     )
                 | Ok _ -> return Ok()

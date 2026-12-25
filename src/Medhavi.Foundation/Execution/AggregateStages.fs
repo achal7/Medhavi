@@ -29,7 +29,7 @@ type EnvelopeStoreDependencies<'Event> =
 
         /// Subscribe to envelopes (read-side)
         /// Returns IDisposable for cleanup
-        Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
+        Subscribe: EnvelopeFilter -> EnvelopeHandler -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
     }
 
 let private withCorrelation (ctx: ExecutionContext) (k: ArchitecturalKnowledge) =
@@ -300,8 +300,7 @@ let persist
                                             [ "AggregateId", box id; "Error", box pf.Message ]
                                     )
 
-                                return
-                                    Complete(ExecutionOutcome.Failed pf, [ knowledge ])
+                                return Complete(ExecutionOutcome.Failed pf, [ knowledge ])
 
                             | Ok() ->
                                 let knowledge =

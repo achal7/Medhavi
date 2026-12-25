@@ -17,15 +17,14 @@ open Medhavi.Core.ExceptionManagement.Model
 open Medhavi.Core.ItemTransitionManagement.Model
 open Medhavi.Core.ItemTransitionManagement.Policies
 
-type CoreConfig =
-    { DefaultPlanningScopeId: string }
+type CoreConfig = { DefaultPlanningScopeId: string }
 
 type private SnapshotMsg =
     | SetSnapshot of MasterDataCatalogPublishedNotification
     | TryGetSnapshot of AsyncReplyChannel<MasterDataCatalogPublishedNotification option>
     | StopSnapshot of AsyncReplyChannel<unit>
 
-let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformDeps) =
+let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
     let codec = Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>
 
     let agent =
@@ -41,6 +40,7 @@ let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime
                             match current with
                             | Some prev when prev.CatalogVersion > snap.CatalogVersion -> current
                             | _ -> Some snap
+
                         return! loop next
                     | TryGetSnapshot reply ->
                         reply.Reply current
@@ -55,8 +55,7 @@ let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime
             | Ok snap ->
                 agent.Post(SetSnapshot snap)
                 Ok()
-            | Error err ->
-                Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
+            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
         else
             Ok()
 
@@ -64,7 +63,7 @@ let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime
         runtime.RegisterDeferredSubscription
             "Core.MasterDataSnapshot"
             (SubscriptionMode.Stream "category-MasterDataCatalogSnapshot")
-            (fun env _ctx -> Task.FromResult(applyEnvelope env))
+            (fun env -> Task.FromResult(applyEnvelope env))
 
     runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply StopSnapshot |> Async.StartAsTask)
 
@@ -73,7 +72,14 @@ let private createMasterDataSnapshotReader (runtime: ModuleRuntime.ModuleRuntime
             match! agent.PostAndAsyncReply TryGetSnapshot |> Async.StartAsTask with
             | Some snap -> return Ok(Some snap)
             | None ->
-                match! platform.EventTransport.ReadStream "category-MasterDataCatalogSnapshot" None None CancellationToken.None with
+                match!
+                    platform.EventTransport.ReadStream
+                        "category-MasterDataCatalogSnapshot"
+                        None
+                        None
+                        CancellationToken.None
+                    |> TaskResult.mapError ApplicationError.Infrastructure
+                with
                 | Error err -> return Error err
                 | Ok events ->
                     let applyRes =
@@ -98,28 +104,31 @@ let private adaptQuery<'Entity, 'DomainId, 'Err>
     (parseId: string -> Result<'DomainId, 'Err>)
     (q: Medhavi.Foundation.Contracts.QueryService<'Entity, 'DomainId>)
     : Medhavi.Contracts.QueryService<'Entity, string> =
-    { GetAll = q.GetAll
-      GetById =
-        fun rawId ->
-            match parseId rawId with
-            | Ok id -> q.GetById id |> TaskResult.ofTaskValue
-            | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
-      Exists =
-        fun rawId ->
-            match parseId rawId with
-            | Ok id -> q.Exists id |> TaskResult.ofTaskValue
-            | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
-      Filter = q.Filter
-      SubscribeApiEvents = q.SubscribeApiEvents }
+    {
+        GetAll = q.GetAll
+        GetById =
+            fun rawId ->
+                match parseId rawId with
+                | Ok id -> q.GetById id |> TaskResult.ofTaskValue
+                | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
+        Exists =
+            fun rawId ->
+                match parseId rawId with
+                | Ok id -> q.Exists id |> TaskResult.ofTaskValue
+                | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
+        Filter = q.Filter
+        SubscribeApiEvents = q.SubscribeApiEvents
+    }
 
 let bootstrap
     (config: CoreConfig)
-    (platform: PlatformDeps)
+    (platform: PlatformEnvironment)
     : TaskResult<HostedModule<CoreModuleApi>, StartupError> =
     taskResult {
         let! (_: PlanningScopeId) =
             PlanningScopeId.create config.DefaultPlanningScopeId
-            |> Result.mapError(fun e -> StartupError.InvalidConfiguration("Core", $"Invalid DefaultPlanningScopeId: {e}"))
+            |> Result.mapError(fun e ->
+                StartupError.InvalidConfiguration("Core", $"Invalid DefaultPlanningScopeId: {e}"))
             |> TaskResult.ofResult
 
         let runtime = ModuleRuntime.createModuleRuntime "Core" platform
@@ -130,7 +139,15 @@ let bootstrap
         // CA-C-020 Exception Management
         let excRepo = ModuleRuntime.createRepo<Medhavi.SemanticModel.Exception, ExceptionId, ExceptionEvent> runtime
         let excCodec = Medhavi.Foundation.Codec.json<ExceptionEvent>
-        let excDeps = ModuleRuntime.createTransportDeps runtime "ExceptionManagement" ExceptionManagement.ACL.toArsEventId (excCodec.Encode >> Result.mapError string) traceCodec
+
+        let excDeps =
+            ModuleRuntime.createTransportDeps
+                runtime
+                "ExceptionManagement"
+                ExceptionManagement.ACL.toArsEventId
+                (excCodec.Encode >> Result.mapError string)
+                traceCodec
+
         let excProj = ModuleRuntime.createProjectionFactory runtime excCodec
 
         let! (excCtx: ExceptionManagement.Context.ExceptionManagementContext) =
@@ -147,7 +164,15 @@ let bootstrap
         // CA-C-019 Enterprise Picture Management
         let epicRepo = ModuleRuntime.createRepo<EnterprisePicture, PlanningScopeId, EnterprisePictureEvent> runtime
         let epicCodec = Medhavi.Foundation.Codec.json<EnterprisePictureEvent>
-        let epicDeps = ModuleRuntime.createTransportDeps runtime "EnterprisePictureManagement" EnterprisePictureManagement.ACL.toArsEventId (epicCodec.Encode >> Result.mapError string) traceCodec
+
+        let epicDeps =
+            ModuleRuntime.createTransportDeps
+                runtime
+                "EnterprisePictureManagement"
+                EnterprisePictureManagement.ACL.toArsEventId
+                (epicCodec.Encode >> Result.mapError string)
+                traceCodec
+
         let epicProj = ModuleRuntime.createProjectionFactory runtime epicCodec
 
         let! (epicCtx: EnterprisePictureManagement.Context.EnterprisePictureContext) =
@@ -164,7 +189,15 @@ let bootstrap
         // CA-C-021 Item Transition Management — resolves Item from local BN-M-001 replicated read model.
         let transRepo = ModuleRuntime.createRepo<ItemTransition, TransitionId, ItemTransitionEvent> runtime
         let transCodec = Medhavi.Foundation.Codec.json<ItemTransitionEvent>
-        let transDeps = ModuleRuntime.createTransportDeps runtime "ItemTransitionManagement" ItemTransitionManagement.ACL.toArsEventId (transCodec.Encode >> Result.mapError string) traceCodec
+
+        let transDeps =
+            ModuleRuntime.createTransportDeps
+                runtime
+                "ItemTransitionManagement"
+                ItemTransitionManagement.ACL.toArsEventId
+                (transCodec.Encode >> Result.mapError string)
+                traceCodec
+
         let transProj = ModuleRuntime.createProjectionFactory runtime transCodec
 
         let getItemById (itemId: ItemId) : TaskResult<Item option, ApplicationError> =
@@ -193,13 +226,15 @@ let bootstrap
                         with
                         | Ok uomId, Ok state ->
                             let item: Item =
-                                { ItemIdentifier = itemId
-                                  EnterpriseBusinessIdentifier = None
-                                  ItemName = itemSnap.ItemName
-                                  ItemType = None
-                                  ItemRoles = []
-                                  UnitOfMeasure = uomId
-                                  LifecycleState = state }
+                                {
+                                    ItemIdentifier = itemId
+                                    EnterpriseBusinessIdentifier = None
+                                    ItemName = itemSnap.ItemName
+                                    ItemType = None
+                                    ItemRoles = []
+                                    UnitOfMeasure = uomId
+                                    LifecycleState = state
+                                }
 
                             match Item.validate item with
                             | Ok() -> return Ok(Some item)
@@ -207,8 +242,7 @@ let bootstrap
                                 return
                                     Error(
                                         ApplicationError.Infrastructure(
-                                            InfrastructureError.Serialization
-                                                $"BN-M-001 invalid Item '{target}': {err}"
+                                            InfrastructureError.Serialization $"BN-M-001 invalid Item '{target}': {err}"
                                         )
                                     )
                         | Error err, _
@@ -235,20 +269,30 @@ let bootstrap
         runtime.RegisterStop(fun _ -> task { transCtx.Dispose() })
 
         let api: CoreModuleApi =
-            { ExceptionManagement =
-                { Commands = excCtx.Commands
-                  Queries = adaptQuery ExceptionId.create excCtx.Queries }
-              ItemTransitionManagement =
-                { Commands = transCtx.Commands
-                  Queries = adaptQuery TransitionId.create transCtx.Queries.BaseQueries }
-              EnterprisePicture =
-                { Commands = epicCtx.Commands
-                  Queries = adaptQuery PlanningScopeId.create epicCtx.Queries.BaseQueries } }
+            {
+                ExceptionManagement =
+                    {
+                        Commands = excCtx.Commands
+                        Queries = adaptQuery ExceptionId.create excCtx.Queries
+                    }
+                ItemTransitionManagement =
+                    {
+                        Commands = transCtx.Commands
+                        Queries = adaptQuery TransitionId.create transCtx.Queries.BaseQueries
+                    }
+                EnterprisePicture =
+                    {
+                        Commands = epicCtx.Commands
+                        Queries = adaptQuery PlanningScopeId.create epicCtx.Queries.BaseQueries
+                    }
+            }
 
         return
-            { Name = "Core"
-              Api = api
-              Start = runtime.Start
-              Health = runtime.Health
-              Stop = runtime.Stop }
+            {
+                Name = "Core"
+                Api = api
+                Start = runtime.Start
+                Health = runtime.Health
+                Stop = runtime.Stop
+            }
     }

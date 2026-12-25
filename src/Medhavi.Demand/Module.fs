@@ -112,10 +112,7 @@ let private validateEntityBusinessAttributes
                 {
                     SourceSystem = doc.SourceSystem.Trim()
                     AsOfUtc = doc.AsOfUtc
-                    RecordsByKey =
-                        doc.Records
-                        |> List.map(fun r -> ((r.EntityType, r.EntityId), r))
-                        |> Map.ofList
+                    RecordsByKey = doc.Records |> List.map(fun r -> ((r.EntityType, r.EntityId), r)) |> Map.ofList
                 }
 
 type private MdSnapshotMsg =
@@ -128,7 +125,7 @@ type private PictureMsg =
     | PicTryGet of PlanningScopeId * AsyncReplyChannel<EnterprisePicturePublishedNotification option>
     | PicStop of AsyncReplyChannel<unit>
 
-let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformDeps) =
+let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
     let codec = Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>
 
     let agent =
@@ -144,6 +141,7 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
                             match current with
                             | Some prev when prev.CatalogVersion > snap.CatalogVersion -> current
                             | _ -> Some snap
+
                         return! loop next
                     | MdTryGet ch ->
                         ch.Reply current
@@ -166,7 +164,7 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
         runtime.RegisterDeferredSubscription
             "Demand.MasterDataSnapshot"
             (SubscriptionMode.Stream "category-MasterDataCatalogSnapshot")
-            (fun env _ctx -> Task.FromResult(applyEnv env))
+            (fun env -> Task.FromResult(applyEnv env))
 
     runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply MdStop |> Async.StartAsTask)
 
@@ -175,8 +173,14 @@ let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (
             match! agent.PostAndAsyncReply MdTryGet |> Async.StartAsTask with
             | Some snap -> return Ok(Some snap)
             | None ->
-                match! platform.EventTransport.ReadStream "category-MasterDataCatalogSnapshot" None None CancellationToken.None with
-                | Error err -> return Error err
+                match!
+                    platform.EventTransport.ReadStream
+                        "category-MasterDataCatalogSnapshot"
+                        None
+                        None
+                        CancellationToken.None
+                with
+                | Error err -> return Error(ApplicationError.Infrastructure err)
                 | Ok events ->
                     let applyRes =
                         events
@@ -210,6 +214,7 @@ let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
                             match Map.tryFind notif.PlanningScopeId state with
                             | Some prev when prev.Version > notif.Version -> state
                             | _ -> Map.add notif.PlanningScopeId notif state
+
                         return! loop next
                     | PicTryGet(scopeId, ch) ->
                         ch.Reply(Map.tryFind scopeId state)
@@ -219,30 +224,22 @@ let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
             loop Map.empty)
 
     let _sub =
-        runtime.RegisterDeferredSubscription
-            "Demand.EnterprisePictureSnapshot"
-            SubscriptionMode.All
-            (fun env _ctx ->
-                if env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.enterprisePicturePublished.Id then
-                    match codec.Decode env.Envelope.DataJson with
-                    | Ok notif ->
-                        agent.Post(PicSet notif)
-                        Task.FromResult(Ok())
-                    | Error err ->
-                        Task.FromResult(
-                            Error(
-                                ApplicationError.Infrastructure(
-                                    InfrastructureError.Serialization $"BN-C-001: {err}"
-                                )
-                            )
-                        )
-                else
-                    Task.FromResult(Ok()))
+        runtime.RegisterDeferredSubscription "Demand.EnterprisePictureSnapshot" SubscriptionMode.All (fun env ->
+            if env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.enterprisePicturePublished.Id then
+                match codec.Decode env.Envelope.DataJson with
+                | Ok notif ->
+                    agent.Post(PicSet notif)
+                    Task.FromResult(Ok())
+                | Error err ->
+                    Task.FromResult(
+                        Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-C-001: {err}"))
+                    )
+            else
+                Task.FromResult(Ok()))
 
     runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply PicStop |> Async.StartAsTask)
 
-    fun (scopeId: PlanningScopeId) ->
-        agent.PostAndAsyncReply(fun ch -> PicTryGet(scopeId, ch)) |> Async.StartAsTask
+    fun (scopeId: PlanningScopeId) -> agent.PostAndAsyncReply(fun ch -> PicTryGet(scopeId, ch)) |> Async.StartAsTask
 
 let private adaptQuery<'Entity, 'DomainId, 'Err>
     (parseId: string -> Result<'DomainId, 'Err>)
@@ -266,7 +263,7 @@ let private adaptQuery<'Entity, 'DomainId, 'Err>
 
 let bootstrap
     (config: DemandConfig)
-    (platform: PlatformDeps)
+    (platform: PlatformEnvironment)
     : TaskResult<HostedModule<DemandModuleApi>, StartupError> =
     taskResult {
         let moduleName = "Demand"
@@ -293,7 +290,9 @@ let bootstrap
                 TaskResult.fail(
                     StartupError.InvalidReferenceData(
                         moduleName,
-                        [ $"Required entity business attributes document '{attrDocKey}' was not found." ]
+                        [
+                            $"Required entity business attributes document '{attrDocKey}' was not found."
+                        ]
                     )
                 )
 
@@ -342,8 +341,7 @@ let bootstrap
         runtime.RegisterStop policyStore.Stop
         let readers = policyStore.Readers
 
-        let mapAppStartup (_cap: string) (err: ApplicationError) =
-            StartupError.InfrastructureFailure(moduleName, err)
+        let mapAppStartup (_cap: string) (err: ApplicationError) = StartupError.InfrastructureFailure(moduleName, err)
 
         let unratifiedPort (portName: string) (blocker: string) : TaskResult<'T, ApplicationError> =
             TaskResult.fail(
@@ -364,7 +362,10 @@ let bootstrap
                     return
                         Error(
                             ApplicationError.Infrastructure(
-                                InfrastructureError.ExternalService("MasterData", "BN-M-001 catalog snapshot not yet available.")
+                                InfrastructureError.ExternalService(
+                                    "MasterData",
+                                    "BN-M-001 catalog snapshot not yet available."
+                                )
                             )
                         )
             }
@@ -446,9 +447,7 @@ let bootstrap
                     if not exists then
                         return! TaskResult.fail(ApplicationError.Domain(DomainError.notFound(entityType, entityId)))
                     else
-                        return
-                            Map.tryFind (entityType, entityId) bizAttrs.RecordsByKey
-                            |> Option.map selector
+                        return Map.tryFind (entityType, entityId) bizAttrs.RecordsByKey |> Option.map selector
             }
 
         // Cross-BC ports backed by autonomous local BN-M-001 & BN-C-001 replicated read models + Demand Tier 3 business attributes.
@@ -485,11 +484,7 @@ let bootstrap
                                 | Some score -> return Ok score
                                 | None ->
                                     return
-                                        Error(
-                                            ApplicationError.Domain(
-                                                DomainError.notFound("SourceReliability", src)
-                                            )
-                                        )
+                                        Error(ApplicationError.Domain(DomainError.notFound("SourceReliability", src)))
                             | Ok None ->
                                 return
                                     Error(
@@ -509,7 +504,8 @@ let bootstrap
                             if lookbackWindow <= TimeSpan.Zero then
                                 return!
                                     TaskResult.fail(
-                                        ApplicationError.Validation [ ("LookbackWindow", "Lookback window must be strictly positive.") ]
+                                        ApplicationError.Validation
+                                            [ ("LookbackWindow", "Lookback window must be strictly positive.") ]
                                     )
                             else
                                 let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
@@ -535,7 +531,9 @@ let bootstrap
                                     return
                                         allObs
                                         |> List.filter(fun o ->
-                                            o.LifecycleState = UnderstandDemand.DemandObservation.Model.ObservationLifecycleState.Accepted
+                                            o.LifecycleState =
+                                                UnderstandDemand.DemandObservation.Model
+                                                    .ObservationLifecycleState.Accepted
                                             && o.BusinessTime >= cutoff
                                             && o.BusinessTime <= asOf)
                                         |> List.sortBy(fun o -> o.BusinessTime)
@@ -561,10 +559,10 @@ let bootstrap
                                         )
                                     )
                         }
-                GetRevenueContribution = lookupBusinessAttribute (fun r -> r.RevenueContribution)
-                GetStrategicImportance = lookupBusinessAttribute (fun r -> r.StrategicImportance)
-                GetRiskExposure = lookupBusinessAttribute (fun r -> r.RiskExposure)
-                GetContractualObligation = lookupBusinessAttribute (fun r -> r.ContractualObligation)
+                GetRevenueContribution = lookupBusinessAttribute(fun r -> r.RevenueContribution)
+                GetStrategicImportance = lookupBusinessAttribute(fun r -> r.StrategicImportance)
+                GetRiskExposure = lookupBusinessAttribute(fun r -> r.RiskExposure)
+                GetContractualObligation = lookupBusinessAttribute(fun r -> r.ContractualObligation)
                 GetExpectedDataCount =
                     fun _ fromTime toTime ->
                         task {
@@ -627,14 +625,13 @@ let bootstrap
                                         Demands = facts
                                     }
                         }
-                GetBaseline =
-                    fun _ _ -> TaskResult.return' None
+                GetBaseline = fun _ _ -> TaskResult.return' None
                 IsHighPriority =
                     fun itemId ->
                         taskResult {
-                            let! (allAssignments: PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityAssignment list) =
-                                priRepo.GetAll()
-                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                            let! (allAssignments:
+                                PrioritizeDemand.PlanningPriorityAssignment.Model.PlanningPriorityAssignment list) =
+                                priRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
                             let key = ItemId.value itemId
 
@@ -650,8 +647,10 @@ let bootstrap
                                 return false
                             | [ single ] ->
                                 return
-                                    single.CurrentPriority = PrioritizeDemand.PlanningPriorityAssignment.Model.PriorityLevel.Critical
-                                    || single.CurrentPriority = PrioritizeDemand.PlanningPriorityAssignment.Model.PriorityLevel.High
+                                    single.CurrentPriority =
+                                        PrioritizeDemand.PlanningPriorityAssignment.Model.PriorityLevel.Critical
+                                    || single.CurrentPriority =
+                                        PrioritizeDemand.PlanningPriorityAssignment.Model.PriorityLevel.High
                             | _ ->
                                 return!
                                     TaskResult.fail(
@@ -664,9 +663,9 @@ let bootstrap
                 GetAnalogItem =
                     fun itemId ->
                         taskResult {
-                            let! (allClassifications: SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationAssignment list) =
-                                segRepo.GetAll()
-                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                            let! (allClassifications:
+                                SegmentDemand.PlanningClassificationAssignment.Model.PlanningClassificationAssignment list) =
+                                segRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
                             let key = ItemId.value itemId
 
@@ -706,8 +705,7 @@ let bootstrap
                     fun itemId locId asOf ->
                         taskResult {
                             let! (pubs: ForecastDemand.ForecastPublication.Model.ForecastPublication list) =
-                                fcRepo.GetAll()
-                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                                fcRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
                             let matchingTimes =
                                 pubs
@@ -720,7 +718,9 @@ let bootstrap
                                     else
                                         p.Versions
                                         |> List.tryFind(fun v ->
-                                            v.GenerationStatus = ForecastDemand.ForecastPublication.Model.ForecastPublicationState.Published
+                                            v.GenerationStatus =
+                                                ForecastDemand.ForecastPublication.Model
+                                                    .ForecastPublicationState.Published
                                             && (v.Lines |> List.exists(fun l -> l.Item = itemId && l.Location = locId)))
                                         |> Option.bind(fun v -> v.PublicationTime))
 
@@ -734,15 +734,16 @@ let bootstrap
                 TryEstimateRefreshWapeImprovement =
                     fun _itemId _locId ->
                         taskResult {
-                            let! (assessments: EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityAssessment list) =
-                                eqRepo.GetAll()
-                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                            let! (assessments:
+                                EvaluateDemandQuality.ForecastQualityAssessment.Model.ForecastQualityAssessment list) =
+                                eqRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
                             let publishedVersions =
                                 assessments
                                 |> List.collect(fun a -> a.Versions)
                                 |> List.filter(fun v ->
-                                    v.LifecycleState = EvaluateDemandQuality.ForecastQualityAssessment.Model.VersionState.Published)
+                                    v.LifecycleState =
+                                        EvaluateDemandQuality.ForecastQualityAssessment.Model.VersionState.Published)
                                 |> List.sortByDescending(fun v -> v.VersionNumber)
 
                             match publishedVersions with
@@ -753,14 +754,16 @@ let bootstrap
                 GetPublishedInterventions =
                     fun itemId locId horizonStart horizonEnd ->
                         taskResult {
-                            let! (allInterventions: ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpact list) =
-                                ivRepo.GetAll()
-                                |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
+                            let! (allInterventions:
+                                ModelDemandInterventions.DemandInterventionImpact.Model.DemandInterventionImpact list) =
+                                ivRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
 
                             return
                                 allInterventions
                                 |> List.filter(fun iv ->
-                                    iv.LifecycleState = ModelDemandInterventions.DemandInterventionImpact.Model.InterventionLifecycleState.Published
+                                    iv.LifecycleState =
+                                        ModelDemandInterventions.DemandInterventionImpact
+                                            .Model.InterventionLifecycleState.Published
                                     && iv.Item = itemId
                                     && iv.Location = locId
                                     && iv.TemporalValidity.Start <= horizonEnd
@@ -1189,10 +1192,8 @@ let bootstrap
                 | Ok envelopes ->
                     let envs = envelopes |> List.map(fun ee -> ee.Envelope)
 
-                    return
-                        decodeTraces envs
-                        |> Result.map(fun traces -> (envs, traces))
-                | Error pf -> return Error pf
+                    return decodeTraces envs |> Result.map(fun traces -> (envs, traces))
+                | Error pf -> return Error(ApplicationError.Infrastructure pf)
             }
 
         let explainPorts: ExplainDemand.DemandExplanation.Ports.ExplainDemandPorts =

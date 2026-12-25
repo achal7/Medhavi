@@ -16,22 +16,26 @@ type IdemStatus =
     | Failed
 
 type Origin =
-    { StreamName: string
-      EventNumber: int64
-      Position: EnvelopeStore.Position option }
+    {
+        StreamName: string
+        EventNumber: int64
+        Position: Position option
+    }
 
 type IdempotencyRecord =
-    { Key: IdempotencyKey
-      Token: ReservationToken
-      CreatedUtc: DateTimeOffset
-      ExpireAtUtc: DateTimeOffset option
-      Status: IdemStatus
-      ResponseJson: string option
-      Origin: Origin option
-      Attempts: int }
+    {
+        Key: IdempotencyKey
+        Token: ReservationToken
+        CreatedUtc: DateTimeOffset
+        ExpireAtUtc: DateTimeOffset option
+        Status: IdemStatus
+        ResponseJson: string option
+        Origin: Origin option
+        Attempts: int
+    }
 
 type ReservationResult =
-    | Reserved of ReservationToken * EnvelopeStore.Position
+    | Reserved of ReservationToken * Position
     | AlreadyExists of ReservationToken * IdempotencyRecord
 
 type IdempotencyStoreError =
@@ -105,19 +109,23 @@ type IdempotencyStoreOps =
     }
 
 type IdempotencyOptions =
-    { KeyPrefix: string
-      ExpireAtUtc: DateTimeOffset option
-      RemoveOnFailure: bool }
+    {
+        KeyPrefix: string
+        ExpireAtUtc: DateTimeOffset option
+        RemoveOnFailure: bool
+    }
 
 let createIdempotencyRecord key token expiry =
-    { Key = key
-      Token = token
-      CreatedUtc = DateTimeOffset.UtcNow
-      ExpireAtUtc = expiry
-      Status = IdemStatus.InProgress
-      ResponseJson = None
-      Origin = None
-      Attempts = 0 }
+    {
+        Key = key
+        Token = token
+        CreatedUtc = DateTimeOffset.UtcNow
+        ExpireAtUtc = expiry
+        Status = IdemStatus.InProgress
+        ResponseJson = None
+        Origin = None
+        Attempts = 0
+    }
 
 let serializeIdempotencyRecord (codec: Codec<IdempotencyRecord>) (record: IdempotencyRecord) = codec.Encode record
 
@@ -152,7 +160,7 @@ let private isWrongExpectedVersion (errObj: obj) : bool =
         with _ ->
             false
 
-let readLast (envStore: EnvelopeStore.EnvelopeStoreOps) codec (streamName: string) (ct: CancellationToken) =
+let readLast (envStore: EnvelopeStoreOps) codec (streamName: string) (ct: CancellationToken) =
     task {
         let! readRes = envStore.ReadLast streamName None ct
 
@@ -169,7 +177,7 @@ let readLast (envStore: EnvelopeStore.EnvelopeStoreOps) codec (streamName: strin
     }
 
 let addIfNotExists
-    (envStore: EnvelopeStore.EnvelopeStoreOps)
+    (envStore: EnvelopeStoreOps)
     (logger: ILogger)
     (codec: Codec<IdempotencyRecord>)
     (streamName: string)
@@ -191,7 +199,7 @@ let addIfNotExists
             | Ok ev ->
                 try
                     // publish attempt
-                    let! publishRes = envStore.PublishSingle streamName ev EnvelopeStore.ExpectedRevision.Any ct
+                    let! publishRes = envStore.PublishSingle streamName ev ExpectedRevision.Any ct
 
                     match publishRes with
                     | Ok published ->
@@ -222,7 +230,7 @@ let addIfNotExists
 
 let markProcessed
 
-    (envStore: EnvelopeStore.EnvelopeStoreOps)
+    (envStore: EnvelopeStoreOps)
     (logger: ILogger)
     (codec: Codec<IdempotencyRecord>)
     (streamName: string)
@@ -260,7 +268,8 @@ let markProcessed
                                 Status = status
                                 ResponseJson = responseJson
                                 Origin = origin
-                                Attempts = reserved.Attempts + 1 }
+                                Attempts = reserved.Attempts + 1
+                            }
                             |> serializeIdempotencyRecord codec
 
                         match payloadRes with
@@ -268,13 +277,13 @@ let markProcessed
                         | Ok payload ->
                             let env =
                                 { resolved.Head with
-                                    Medhavi.Infrastructure.Stores.EnvelopeStore.EnvelopedEvent.Envelope.DataJson =
-                                        payload }
+                                    EnvelopedEvent.Envelope.DataJson = payload
+                                }
 
                             let expected =
                                 match env.Position.StreamPosition with
-                                | None -> EnvelopeStore.ExpectedRevision.Any
-                                | Some v -> EnvelopeStore.ExpectedRevision.StreamRevision v
+                                | None -> ExpectedRevision.Any
+                                | Some v -> ExpectedRevision.StreamRevision v
 
                             printfn "%A" expected
 
@@ -290,7 +299,7 @@ let markProcessed
     }
 
 let getResult
-    (envStore: EnvelopeStore.EnvelopeStoreOps)
+    (envStore: EnvelopeStoreOps)
     (codec: Codec<IdempotencyRecord>)
     (_: IdempotencyKey)
     (streamName: string)
@@ -306,7 +315,7 @@ let getResult
             | Ok resolved -> return Ok <| tryParseIdempotencyRecordJson codec resolved.Head.Envelope.DataJson
     }
 
-let exists (envStore: EnvelopeStore.EnvelopeStoreOps) (_: IdempotencyKey) (streamName: string) (ct: CancellationToken) =
+let exists (envStore: EnvelopeStoreOps) (_: IdempotencyKey) (streamName: string) (ct: CancellationToken) =
     task {
         if ct.IsCancellationRequested then
             return Error(Cancelled)
@@ -326,7 +335,7 @@ let exists (envStore: EnvelopeStore.EnvelopeStoreOps) (_: IdempotencyKey) (strea
     }
 
 let remove
-    (envStore: EnvelopeStore.EnvelopeStoreOps)
+    (envStore: EnvelopeStoreOps)
     (logger: ILogger)
     (streamName: string)
     (_: IdempotencyKey)
@@ -351,7 +360,7 @@ let remove
     }
 
 let getKeys
-    (envStore: EnvelopeStore.EnvelopeStoreOps)
+    (envStore: EnvelopeStoreOps)
     (logger: ILogger)
     (streamPrefix: string)
     (prefixOpt: string option)
@@ -396,7 +405,7 @@ let getKeys
     }
 
 let cleanup
-    (envStore: EnvelopeStore.EnvelopeStoreOps)
+    (envStore: EnvelopeStoreOps)
     (logger: ILogger)
     (streamPrefix: string)
     (expiration: DateTimeOffset)
@@ -452,7 +461,7 @@ let cleanup
     }
 
 let renewReservation
-    (esClient: EnvelopeStore.EnvelopeStoreOps)
+    (esClient: EnvelopeStoreOps)
     (codec: Codec<IdempotencyRecord>)
     (streamName: string)
     (_: string)
@@ -477,7 +486,8 @@ let renewReservation
                         let revised =
                             { last with
                                 Token = token
-                                ExpireAtUtc = newExpiryOpt }
+                                ExpireAtUtc = newExpiryOpt
+                            }
                             |> codec.Encode
 
                         match revised with
@@ -486,8 +496,8 @@ let renewReservation
                             // append with expected revision = evt.Event.EventNumber (optimistic concurrency)
                             let expectedRevision =
                                 match env.Position.StreamPosition with
-                                | None -> EnvelopeStore.ExpectedRevision.Any
-                                | Some pos -> EnvelopeStore.ExpectedRevision.StreamRevision pos
+                                | None -> ExpectedRevision.Any
+                                | Some pos -> ExpectedRevision.StreamRevision pos
 
                             let! writeRes = esClient.PublishSingle streamName ev expectedRevision ct
 
@@ -512,17 +522,15 @@ let renewReservation
                 return Error(StorageError(ex.ToString()))
     }
 
-let create
-    (envStore: EnvelopeStore.EnvelopeStoreOps)
-    (codec: Codec<IdempotencyRecord>)
-    (logger: ILogger)
-    : IdempotencyStoreOps =
+let create (envStore: EnvelopeStoreOps) (codec: Codec<IdempotencyRecord>) (logger: ILogger) : IdempotencyStoreOps =
 
-    { AddIfNotExists = addIfNotExists envStore logger codec
-      SetResult = markProcessed envStore logger codec
-      GetResult = getResult envStore codec
-      Exists = exists envStore
-      Remove = remove envStore logger
-      GetKeys = getKeys envStore logger
-      Cleanup = cleanup envStore logger
-      ReclaimReservation = renewReservation envStore codec }
+    {
+        AddIfNotExists = addIfNotExists envStore logger codec
+        SetResult = markProcessed envStore logger codec
+        GetResult = getResult envStore codec
+        Exists = exists envStore
+        Remove = remove envStore logger
+        GetKeys = getKeys envStore logger
+        Cleanup = cleanup envStore logger
+        ReclaimReservation = renewReservation envStore codec
+    }

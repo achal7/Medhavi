@@ -96,11 +96,11 @@ let composeAll
         let promiseCfg = config.Modules.Promise
 
         let! (masterDataMod: HostedModule<MasterDataModuleApi>) =
-            Medhavi.MasterData.Module.bootstrap masterDataCfg platform.Deps
+            Medhavi.MasterData.Module.bootstrap masterDataCfg platform.Environment
 
         let! (coreMod: HostedModule<CoreModuleApi>) =
             task {
-                match! Medhavi.Core.Module.bootstrap coreCfg platform.Deps with
+                match! Medhavi.Core.Module.bootstrap coreCfg platform.Environment with
                 | Ok m -> return Ok m
                 | Error e ->
                     do! masterDataMod.Stop ct
@@ -110,7 +110,7 @@ let composeAll
 
         let! (demandMod: HostedModule<DemandModuleApi>) =
             task {
-                match! Medhavi.Demand.Module.bootstrap demandCfg platform.Deps with
+                match! Medhavi.Demand.Module.bootstrap demandCfg platform.Environment with
                 | Ok m -> return Ok m
                 | Error e ->
                     do! coreMod.Stop ct
@@ -121,7 +121,7 @@ let composeAll
 
         let! (supplyMod: HostedModule<SupplyModuleApi>) =
             task {
-                match! Medhavi.Supply.Module.bootstrap supplyCfg platform.Deps with
+                match! Medhavi.Supply.Module.bootstrap supplyCfg platform.Environment with
                 | Ok m -> return Ok m
                 | Error e ->
                     do! demandMod.Stop ct
@@ -133,7 +133,7 @@ let composeAll
 
         let! (promiseMod: HostedModule<PromiseModuleApi>) =
             task {
-                match! Medhavi.Promise.Module.bootstrap promiseCfg platform.Deps with
+                match! Medhavi.Promise.Module.bootstrap promiseCfg platform.Environment with
                 | Ok m -> return Ok m
                 | Error e ->
                     do! supplyMod.Stop ct

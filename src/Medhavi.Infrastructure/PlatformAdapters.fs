@@ -5,7 +5,6 @@ open System
 open System.IO
 open System.Threading
 open System.Threading.Tasks
-open Microsoft.Extensions.Logging
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.ExecutionContext
@@ -13,23 +12,15 @@ open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.Infrastructure.Retry
 open Medhavi.Infrastructure.Stores
-open Medhavi.Infrastructure.Stores.EnvelopeStore
-
-let private mapStoreError (op: string) (err: EnvelopeStoreError) : ApplicationError =
-    match err with
-    | ReadError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
-    | WriteError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
-    | TransientError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
-    | ConcurrencyError msg -> ApplicationError.Domain(DomainError.conflict $"{op}: {msg}")
-    | UnknownError msg -> ApplicationError.Infrastructure(InfrastructureError.EventStore $"{op}: {msg}")
-    | Cancelled -> ApplicationError.Infrastructure(InfrastructureError.Cancelled $"{op}: Operation cancelled.")
 
 let private mapIdemError (op: string) (err: IdempotencyStore.IdempotencyStoreError) : ApplicationError =
     match err with
     | IdempotencyStore.StorageError msg -> ApplicationError.Infrastructure(InfrastructureError.Database $"{op}: {msg}")
     | IdempotencyStore.NotFound key -> ApplicationError.Domain(DomainError.notFound("IdempotencyKey", key))
     | IdempotencyStore.TokenMismatch(existing, requested) ->
-        ApplicationError.Domain(DomainError.conflict $"{op}: Token mismatch: existing={existing}, requested={requested}")
+        ApplicationError.Domain(
+            DomainError.conflict $"{op}: Token mismatch: existing={existing}, requested={requested}"
+        )
     | IdempotencyStore.AppendFailed msg -> ApplicationError.Infrastructure(InfrastructureError.Database $"{op}: {msg}")
     | IdempotencyStore.ParseError msg ->
         ApplicationError.Infrastructure(InfrastructureError.Serialization $"{op}: {msg}")
@@ -58,7 +49,7 @@ let private extractExecutionContext (ev: EnvelopedEvent) (clock: unit -> DateTim
 
 let rec private invokeWithRetry
     (retryConfig: RetryConfig)
-    (handler: EnvelopedEvent -> ExecutionContext -> TaskResult<unit, ApplicationError>)
+    (handler: EnvelopedEventHandler)
     (ev: EnvelopedEvent)
     (execCtx: ExecutionContext)
     (attempt: int)
@@ -68,30 +59,27 @@ let rec private invokeWithRetry
         if ct.IsCancellationRequested then
             return
                 Error(
-                    ApplicationError.Infrastructure(
-                        InfrastructureError.Cancelled "EventTransport.Subscribe: Operation cancelled."
-                    )
+                    ApplicationError.Infrastructure
+                    <| InfrastructureError.Cancelled "EventTransport.Subscribe: Operation cancelled."
                 ),
                 attempt
         else
             let! res =
                 try
-                    handler ev execCtx
+                    handler ev
                 with
                 | :? OperationCanceledException ->
                     Task.FromResult(
                         Error(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.Cancelled "EventTransport.Subscribe: Operation cancelled."
-                            )
+                            ApplicationError.Infrastructure
+                            <| InfrastructureError.Cancelled "EventTransport.Subscribe: Operation cancelled."
                         )
                     )
                 | ex ->
                     Task.FromResult(
                         Error(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.ExternalService("EventTransport.Subscribe", ex.Message)
-                            )
+                            ApplicationError.Infrastructure
+                            <| InfrastructureError.ExternalService("EventTransport.Subscribe", ex.Message)
                         )
                     )
 
@@ -106,10 +94,9 @@ let rec private invokeWithRetry
                 with :? OperationCanceledException ->
                     return
                         Error(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.Cancelled
-                                    "EventTransport.Subscribe: Operation cancelled during backoff."
-                            )
+                            ApplicationError.Infrastructure
+                            <| InfrastructureError.Cancelled
+                                "EventTransport.Subscribe: Operation cancelled during backoff."
                         ),
                         attempt
             | Error err -> return Error err, attempt
@@ -125,228 +112,168 @@ let createEventTransport
     (retryConfig: RetryConfig)
     (clock: unit -> DateTimeOffset)
     (telemetry: TelemetryEvent -> unit)
-    : EventTransportOps =
+    : EnvelopeStoreOps =
     {
-        Publish =
-            fun stream envs rev ct ->
-                store.Publish stream envs rev ct |> TaskResult.mapError(mapStoreError "EventTransport.Publish")
+        Publish = store.Publish
 
-        PublishAtomicOutbox =
-            fun stream envs outboxStream outboxEnvs rev ct ->
-                store.PublishAtomicOutbox stream envs outboxStream outboxEnvs rev ct
-                |> TaskResult.mapError(mapStoreError "EventTransport.PublishAtomicOutbox")
+        PublishSingle = store.PublishSingle
 
-        ReadStream =
-            fun stream pos count ct ->
-                store.ReadStream stream pos count ct |> TaskResult.mapError(mapStoreError "EventTransport.ReadStream")
+        PublishAtomicOutbox = store.PublishAtomicOutbox
 
-        ReadAll =
-            fun pos count ct ->
-                store.ReadAll pos count ct |> TaskResult.mapError(mapStoreError "EventTransport.ReadAll")
+        ReadStream = store.ReadStream
+
+        ReadAll = store.ReadAll
+
+        ReadLast = store.ReadLast
+
+        GetLastRevision = store.GetLastRevision
+
+        ClearStream = store.ClearStream
 
         Subscribe =
-            fun consumerName mode startPos handler ct ->
+            fun mode startPos handler ct ->
                 taskResult {
+                    let consumerName =
+                        match mode with
+                        | All -> None
+                        | Stream stream -> Some stream
+
                     let! effectiveStart =
                         match startPos with
                         | Some p -> TaskResult.return'(Some p)
                         | None ->
-                            checkpointStore.Load consumerName ct
-                            |> TaskResult.map(
-                                Option.map(fun cp ->
-                                    {
-                                        GlobalPosition = Some cp.LastGlobalPosition
-                                        StreamPosition = None
-                                        CommitPosition = Some cp.LastGlobalPosition
-                                    })
-                            )
-
-                    let adaptedHandler (ev: EnvelopedEvent) : Task<unit> =
-                        task {
-                            let execCtx = extractExecutionContext ev clock
-                            let! outcome, attempts = invokeWithRetry retryConfig handler ev execCtx 1 ct
-
-                            match outcome with
-                            | Ok() ->
-                                match ev.Position.GlobalPosition with
-                                | Some gp ->
-                                    let cp: CheckpointRecord =
+                            match consumerName with
+                            | None -> TaskResult.return'(None)
+                            | Some name ->
+                                checkpointStore.Load name ct
+                                |> TaskResult.map(
+                                    Option.map(fun cp ->
                                         {
-                                            ConsumerName = consumerName
-                                            LastGlobalPosition = gp
-                                            LastEventId = EventId.value ev.Envelope.EventId
-                                            UpdatedUtc = clock()
-                                        }
+                                            GlobalPosition = Some cp.LastGlobalPosition
+                                            StreamPosition = None
+                                            CommitPosition = Some cp.LastGlobalPosition
+                                        })
+                                )
 
-                                    match! checkpointStore.Save cp CancellationToken.None with
-                                    | Ok() -> ()
-                                    | Error cpErr ->
-                                        telemetry
-                                            {
-                                                EventId = EventId.value ev.Envelope.EventId
-                                                Severity = TelemetrySeverity.Critical
-                                                Message =
-                                                    $"Consumer '{consumerName}' failed to save checkpoint at {gp}: {cpErr.Message}"
-                                                CausationId = ev.Envelope.CausationId
-                                                CorrelationId = ev.Envelope.CorrelationId
-                                                TraceId = None
-                                                SpanId = None
-                                                Properties =
-                                                    Map [ "ConsumerName", box consumerName; "GlobalPosition", box gp ]
-                                                Timestamp = clock()
-                                            }
-                                | None -> ()
-                            | Error(ApplicationError.Infrastructure(InfrastructureError.Cancelled _)) -> ()
-                            | Error failure ->
-                                let record: DeadLetterRecord<Envelope> =
-                                    {
-                                        Id = Guid.NewGuid()
-                                        EventKey = ev.Envelope.EventId |> EventId.toString
-                                        Payload = ev.Envelope
-                                        FailureReason = failure.Message
-                                        FailureTimestampUtc = clock()
-                                        RetryCount = attempts
-                                        ConsumerName = consumerName
-                                        ProcessingStage = "EventTransport.Subscribe"
-                                        Metadata =
-                                            Map
-                                                [
-                                                    "EventType", ev.Envelope.EventType
-                                                    "ProducerCapabilityId", ev.Envelope.CapabilityId
-                                                    "ConsumerName", consumerName
-                                                ]
-                                    }
+                    let adaptedHandler: EnvelopedEventHandler =
+                        fun (ev: EnvelopedEvent) ->
+                            taskResult {
+                                let execCtx = extractExecutionContext ev clock
+                                let! outcome, attempts = invokeWithRetry retryConfig handler ev execCtx 1 ct
 
-                                // Never pass a cancelled subscription token to DLQ quarantine write.
-                                let! dlqRes = dlq.Enqueue record CancellationToken.None
-
-                                match dlqRes with
+                                match outcome with
                                 | Ok() ->
-                                    telemetry
-                                        {
-                                            EventId = ev.Envelope.EventId |> EventId.value
-                                            Severity = TelemetrySeverity.Critical
-                                            Message =
-                                                $"Consumer '{consumerName}' failed after {attempts} attempt(s) and routed to DLQ: {failure.Message}"
-                                            CausationId = ev.Envelope.CausationId
-                                            CorrelationId = ev.Envelope.CorrelationId
-                                            TraceId = None
-                                            SpanId = None
-                                            Properties =
-                                                Map
-                                                    [
-                                                        "ConsumerName", box consumerName
-                                                        "EventType", box ev.Envelope.EventType
-                                                        "Attempts", box attempts
-                                                        "Failure", box failure.Message
-                                                    ]
-                                            Timestamp = clock()
-                                        }
-                                | Error dlqErr ->
-                                    telemetry
-                                        {
-                                            EventId = ev.Envelope.EventId |> EventId.value
-                                            Severity = TelemetrySeverity.Critical
-                                            Message =
-                                                $"Consumer '{consumerName}' failed AND DLQ enqueue failed: {dlqErr.Message} (original: {failure.Message})"
-                                            CausationId = ev.Envelope.CausationId
-                                            CorrelationId = ev.Envelope.CorrelationId
-                                            TraceId = None
-                                            SpanId = None
-                                            Properties =
-                                                Map
-                                                    [
-                                                        "ConsumerName", box consumerName
-                                                        "EventType", box ev.Envelope.EventType
-                                                        "Attempts", box attempts
-                                                        "OriginalFailure", box failure.Message
-                                                        "DlqFailure", box dlqErr.Message
-                                                    ]
-                                            Timestamp = clock()
-                                        }
-                        }
+                                    match ev.Position.GlobalPosition with
+                                    | Some gp ->
+                                        let cp: CheckpointRecord =
+                                            {
+                                                ConsumerName = consumerName |> Option.defaultValue ""
+                                                LastGlobalPosition = gp
+                                                LastEventId = EventId.value ev.Envelope.EventId
+                                                UpdatedUtc = clock()
+                                            }
 
-                    return!
-                        store.Subscribe mode effectiveStart adaptedHandler ct
-                        |> TaskResult.mapError(mapStoreError "EventTransport.Subscribe")
+                                        return!
+                                            checkpointStore.Save cp CancellationToken.None
+                                            |> TaskResult.mapError(fun cpErr ->
+                                                telemetry
+                                                    {
+                                                        EventId = EventId.value ev.Envelope.EventId
+                                                        Severity = TelemetrySeverity.Critical
+                                                        Message =
+                                                            $"Consumer '{consumerName}' failed to save checkpoint at {gp}: {cpErr.Message}"
+                                                        CausationId = ev.Envelope.CausationId
+                                                        CorrelationId = ev.Envelope.CorrelationId
+                                                        TraceId = None
+                                                        SpanId = None
+                                                        Properties =
+                                                            Map
+                                                                [
+                                                                    "ConsumerName", box consumerName
+                                                                    "GlobalPosition", box gp
+                                                                ]
+                                                        Timestamp = clock()
+                                                    }
+
+                                                ApplicationError.Infrastructure cpErr)
+                                    | None -> return ()
+                                | Error(ApplicationError.Infrastructure(InfrastructureError.Cancelled _)) -> return ()
+                                | Error failure ->
+                                    let record: DeadLetterRecord<Envelope> =
+                                        {
+                                            Id = Guid.NewGuid()
+                                            EventKey = ev.Envelope.EventId |> EventId.toString
+                                            Payload = ev.Envelope
+                                            FailureReason = failure.Message
+                                            FailureTimestampUtc = clock()
+                                            RetryCount = attempts
+                                            ConsumerName = consumerName |> Option.defaultValue ""
+                                            ProcessingStage = "EventTransport.Subscribe"
+                                            Metadata =
+                                                Map
+                                                    [
+                                                        "EventType", ev.Envelope.EventType
+                                                        "ProducerCapabilityId", ev.Envelope.CapabilityId
+                                                        "ConsumerName", (consumerName |> Option.defaultValue "")
+                                                    ]
+                                        }
+
+                                    // Never pass a cancelled subscription token to DLQ quarantine write.
+                                    return!
+                                        dlq.Enqueue record CancellationToken.None
+                                        |> TaskResult.map(fun _ ->
+                                            telemetry
+                                                {
+                                                    EventId = ev.Envelope.EventId |> EventId.value
+                                                    Severity = TelemetrySeverity.Critical
+                                                    Message =
+                                                        $"Consumer '{consumerName}' failed after {attempts} attempt(s) and routed to DLQ: {failure.Message}"
+                                                    CausationId = ev.Envelope.CausationId
+                                                    CorrelationId = ev.Envelope.CorrelationId
+                                                    TraceId = None
+                                                    SpanId = None
+                                                    Properties =
+                                                        Map
+                                                            [
+                                                                "ConsumerName", box consumerName
+                                                                "EventType", box ev.Envelope.EventType
+                                                                "Attempts", box attempts
+                                                                "Failure", box failure.Message
+                                                            ]
+                                                    Timestamp = clock()
+                                                })
+                                        |> TaskResult.mapError(fun dlqErr ->
+                                            telemetry
+                                                {
+                                                    EventId = ev.Envelope.EventId |> EventId.value
+                                                    Severity = TelemetrySeverity.Critical
+                                                    Message =
+                                                        $"Consumer '{consumerName}' failed AND DLQ enqueue failed: {dlqErr.Message} (original: {failure.Message})"
+                                                    CausationId = ev.Envelope.CausationId
+                                                    CorrelationId = ev.Envelope.CorrelationId
+                                                    TraceId = None
+                                                    SpanId = None
+                                                    Properties =
+                                                        Map
+                                                            [
+                                                                "ConsumerName", box consumerName
+                                                                "EventType", box ev.Envelope.EventType
+                                                                "Attempts", box attempts
+                                                                "OriginalFailure", box failure.Message
+                                                                "DlqFailure", box dlqErr.Message
+                                                            ]
+                                                    Timestamp = clock()
+                                                }
+                                            |> ignore
+
+                                            ApplicationError.Infrastructure dlqErr)
+
+                                    //return dlqRes
+                            }
+
+                    return! store.Subscribe mode effectiveStart adaptedHandler ct
                 }
     }
-
-type private CheckpointAgentMsg =
-    | LoadCheckpoint of string * AsyncReplyChannel<CheckpointRecord option>
-    | SaveCheckpoint of CheckpointRecord * AsyncReplyChannel<Result<unit, ApplicationError>>
-    | StopCheckpoint of AsyncReplyChannel<unit>
-
-/// Pure MailboxProcessor-backed checkpoint store enforcing monotonic LastGlobalPosition (no position regression).
-let createInMemoryCheckpointStoreManaged () : CheckpointStoreOps * (CancellationToken -> Task<unit>) =
-    let agent =
-        MailboxProcessor<CheckpointAgentMsg>.Start(fun inbox ->
-            let rec loop (state: Map<string, CheckpointRecord>) =
-                async {
-                    let! msg = inbox.Receive()
-
-                    match msg with
-                    | LoadCheckpoint(consumerName, reply) ->
-                        reply.Reply(Map.tryFind consumerName state)
-                        return! loop state
-                    | SaveCheckpoint(record, reply) ->
-                        match Map.tryFind record.ConsumerName state with
-                        | Some prev when record.LastGlobalPosition < prev.LastGlobalPosition ->
-                            reply.Reply(
-                                Error(
-                                    ApplicationError.Domain(
-                                        DomainError.conflict
-                                            $"CheckpointStore.Save: Monotonic checkpoint violation for '{record.ConsumerName}': {record.LastGlobalPosition} < {prev.LastGlobalPosition}."
-                                    )
-                                )
-                            )
-
-                            return! loop state
-                        | _ ->
-                            reply.Reply(Ok())
-                            return! loop(Map.add record.ConsumerName record state)
-                    | StopCheckpoint reply ->
-                        reply.Reply()
-                        return ()
-                }
-
-            loop Map.empty)
-
-    let ops: CheckpointStoreOps =
-        {
-            Load =
-                fun consumerName ct ->
-                    if ct.IsCancellationRequested then
-                        TaskResult.fail(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.Cancelled "CheckpointStore.Load: Operation cancelled."
-                            )
-                        )
-                    else
-                        task {
-                            let! recd =
-                                agent.PostAndAsyncReply(fun reply -> LoadCheckpoint(consumerName, reply))
-                                |> Async.StartAsTask
-
-                            return Ok recd
-                        }
-            Save =
-                fun record ct ->
-                    if ct.IsCancellationRequested then
-                        TaskResult.fail(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.Cancelled "CheckpointStore.Save: Operation cancelled."
-                            )
-                        )
-                    else
-                        agent.PostAndAsyncReply(fun reply -> SaveCheckpoint(record, reply)) |> Async.StartAsTask
-        }
-
-    let stop (_ct: CancellationToken) = agent.PostAndAsyncReply StopCheckpoint |> Async.StartAsTask
-
-    (ops, stop)
-
-let createInMemoryCheckpointStore () : CheckpointStoreOps = createInMemoryCheckpointStoreManaged() |> fst
 
 /// Adapts Medhavi.Infrastructure.DeadLetterQueue to Foundation DeadLetterOps<Envelope>.
 let createDeadLetterAdapter (maxEntries: int) : DeadLetterOps<Envelope> =
@@ -356,11 +283,7 @@ let createDeadLetterAdapter (maxEntries: int) : DeadLetterOps<Envelope> =
         Enqueue =
             fun recd ct ->
                 if ct.IsCancellationRequested then
-                    TaskResult.fail(
-                        ApplicationError.Infrastructure(
-                            InfrastructureError.Cancelled "DeadLetterQueue.Enqueue: Operation cancelled."
-                        )
-                    )
+                    TaskResult.fail(InfrastructureError.Cancelled "DeadLetterQueue.Enqueue: Operation cancelled.")
                 else
                     task {
                         let entry: DeadLetterQueue.DeadLetterEntry<Envelope> =
@@ -378,19 +301,13 @@ let createDeadLetterAdapter (maxEntries: int) : DeadLetterOps<Envelope> =
                             }
 
                         let! res = store.AddAsync entry
-                        return
-                            res
-                            |> Result.mapError(fun e ->
-                                ApplicationError.Infrastructure(InfrastructureError.ExternalService("DeadLetterQueue", e)))
+
+                        return res |> Result.mapError(fun e -> InfrastructureError.externalService "DeadLetterQueue" e)
                     }
         ListAll =
             fun ct ->
                 if ct.IsCancellationRequested then
-                    TaskResult.fail(
-                        ApplicationError.Infrastructure(
-                            InfrastructureError.Cancelled "DeadLetterQueue.ListAll: Operation cancelled."
-                        )
-                    )
+                    TaskResult.fail(InfrastructureError.Cancelled "DeadLetterQueue.ListAll: Operation cancelled.")
                 else
                     task {
                         let! res = store.GetAllAsync()
@@ -411,69 +328,8 @@ let createDeadLetterAdapter (maxEntries: int) : DeadLetterOps<Envelope> =
                                         Metadata = e.Metadata
                                     })
                             )
-                            |> Result.mapError(fun e ->
-                                ApplicationError.Infrastructure(InfrastructureError.ExternalService("DeadLetterQueue", e)))
+                            |> Result.mapError(fun e -> InfrastructureError.externalService "DeadLetterQueue" e)
                     }
-    }
-
-/// Adapts Medhavi.Infrastructure.Stores.IdempotencyStore to pure Foundation IdempotencyStoreOps.
-let createIdempotencyAdapter (envStore: EnvelopeStoreOps) (logger: ILogger) : IdempotencyStoreOps =
-    let codec = Medhavi.Foundation.Codec.json<IdempotencyStore.IdempotencyRecord>
-    let store = IdempotencyStore.create envStore codec logger
-
-    let mapStatusToInfra =
-        function
-        | IdempotencyStatus.InProgress -> IdempotencyStore.IdemStatus.InProgress
-        | IdempotencyStatus.Completed -> IdempotencyStore.IdemStatus.Completed
-        | IdempotencyStatus.Failed -> IdempotencyStore.IdemStatus.Failed
-
-    let mapStatusFromInfra =
-        function
-        | IdempotencyStore.IdemStatus.InProgress -> IdempotencyStatus.InProgress
-        | IdempotencyStore.IdemStatus.Completed -> IdempotencyStatus.Completed
-        | IdempotencyStore.IdemStatus.Failed -> IdempotencyStatus.Failed
-
-    let mapRecord (r: IdempotencyStore.IdempotencyRecord) : IdempotencyRecord =
-        {
-            Key = r.Key
-            Token = r.Token
-            CreatedUtc = r.CreatedUtc
-            ExpireAtUtc = r.ExpireAtUtc
-            Status = mapStatusFromInfra r.Status
-            ResponseJson = r.ResponseJson
-            OriginPosition = r.Origin |> Option.bind(fun o -> o.Position)
-            Attempts = r.Attempts
-        }
-
-    {
-        Reserve =
-            fun stream key expiry ct ->
-                store.AddIfNotExists stream key expiry ct
-                |> TaskResult.map(function
-                    | IdempotencyStore.Reserved(token, pos) -> IdempotencyReservation.Reserved(token, pos)
-                    | IdempotencyStore.AlreadyExists(token, recd) ->
-                        IdempotencyReservation.AlreadyExists(token, mapRecord recd))
-                |> TaskResult.mapError(mapIdemError "IdempotencyStore.Reserve")
-
-        Complete =
-            fun stream key token status responseJson posOpt ct ->
-                let originOpt =
-                    posOpt
-                    |> Option.map(fun pos ->
-                        {
-                            IdempotencyStore.StreamName = stream
-                            IdempotencyStore.EventNumber = pos.StreamPosition |> Option.defaultValue 0L
-                            IdempotencyStore.Position = Some pos
-                        })
-
-                store.SetResult stream key token (mapStatusToInfra status) responseJson originOpt ct
-                |> TaskResult.mapError(mapIdemError "IdempotencyStore.Complete")
-
-        TryGet =
-            fun stream key ct ->
-                store.GetResult stream key ct
-                |> TaskResult.map(Option.map mapRecord)
-                |> TaskResult.mapError(mapIdemError "IdempotencyStore.TryGet")
     }
 
 let private resolveSafeDocumentPath (rootDirectory: string) (relativeKey: string) : Result<string, ApplicationError> =
@@ -517,19 +373,9 @@ let createFileReadOnlyDocs (rootDirectory: string) : ReadOnlyDocStoreOps =
                             with
                             | :? OperationCanceledException ->
                                 return
-                                    Error(
-                                        ApplicationError.Infrastructure(
-                                            InfrastructureError.Cancelled
-                                                "ReadOnlyDocs.ReadDocument: Operation cancelled."
-                                        )
-                                    )
+                                    Error(ApplicationError.cancelled "ReadOnlyDocs.ReadDocument: Operation cancelled.")
                             | ex ->
-                                return
-                                    Error(
-                                        ApplicationError.Infrastructure(
-                                            InfrastructureError.ExternalService("ReadOnlyDocs.ReadDocument", ex.Message)
-                                        )
-                                    )
+                                return Error(ApplicationError.externalService "ReadOnlyDocs.ReadDocument" ex.Message)
                 }
         Exists =
             fun key ct ->
@@ -563,19 +409,9 @@ let createFilePolicyStorage (rootDirectory: string) : PolicyStorageOps =
                             with
                             | :? OperationCanceledException ->
                                 return
-                                    Error(
-                                        ApplicationError.Infrastructure(
-                                            InfrastructureError.Cancelled
-                                                "PolicyStorage.ReadDocument: Operation cancelled."
-                                        )
-                                    )
+                                    Error(ApplicationError.cancelled "PolicyStorage.ReadDocument: Operation cancelled.")
                             | ex ->
-                                return
-                                    Error(
-                                        ApplicationError.Infrastructure(
-                                            InfrastructureError.ExternalService("PolicyStorage.ReadDocument", ex.Message)
-                                        )
-                                    )
+                                return Error(ApplicationError.externalService "PolicyStorage.ReadDocument" ex.Message)
                 }
         WriteDocument =
             fun key content ct ->
@@ -619,13 +455,7 @@ let createFilePolicyStorage (rootDirectory: string) : PolicyStorageOps =
                                 with _ ->
                                     ()
 
-                            return
-                                Error(
-                                    ApplicationError.Infrastructure(
-                                        InfrastructureError.Cancelled
-                                            "PolicyStorage.WriteDocument: Operation cancelled."
-                                    )
-                                )
+                            return Error(ApplicationError.cancelled "PolicyStorage.WriteDocument: Operation cancelled.")
                         | ex ->
                             if File.Exists tmpPath then
                                 try
@@ -633,11 +463,6 @@ let createFilePolicyStorage (rootDirectory: string) : PolicyStorageOps =
                                 with _ ->
                                     ()
 
-                            return
-                                Error(
-                                    ApplicationError.Infrastructure(
-                                        InfrastructureError.ExternalService("PolicyStorage.WriteDocument", ex.Message)
-                                    )
-                                )
+                            return Error(ApplicationError.externalService "PolicyStorage.WriteDocument" ex.Message)
                 }
     }

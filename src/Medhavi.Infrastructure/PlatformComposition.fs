@@ -1,5 +1,3 @@
-/// Host-level platform dependency composition.
-/// Medhavi.Nexus (or any standalone microservice host) calls this instead of assembling stores manually.
 module Medhavi.Infrastructure.PlatformComposition
 
 open System
@@ -9,7 +7,6 @@ open Microsoft.Extensions.Logging
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Observation
 open Medhavi.Infrastructure.Retry
-open Medhavi.Infrastructure.Stores.EnvelopeStore
 open Medhavi.Infrastructure.Stores.EnvelopeStoreMem
 
 type PlatformConfig =
@@ -22,7 +19,7 @@ type PlatformConfig =
 
 type PlatformHost =
     {
-        Deps: PlatformDeps
+        Environment: PlatformEnvironment
         Store: EnvelopeStoreOps
         Stop: CancellationToken -> Task<unit>
     }
@@ -38,7 +35,7 @@ let buildInMemoryPlatform
     (clock: unit -> DateTimeOffset)
     : PlatformHost =
     let dlq = PlatformAdapters.createDeadLetterAdapter config.DeadLetterMaxEntries
-    let checkpointStore, stopCheckpoints = PlatformAdapters.createInMemoryCheckpointStoreManaged()
+    let checkpointStore, stopCheckpoints = Stores.CheckpointStore.createInMemoryCheckpointStoreManaged()
 
     let onInternalStoreFailure (ev: EnvelopedEvent) (attempts: int) (reason: string) : Task<unit> =
         task {
@@ -81,21 +78,22 @@ let buildInMemoryPlatform
     // Disable internal retry inside EnvelopeStoreMem so PlatformAdapters.createEventTransport is the sole retry owner.
     let store, stopStore = createEnvelopeStoreMemWithOptions None onInternalStoreFailure
     let transport = PlatformAdapters.createEventTransport store checkpointStore dlq config.RetryConfig clock telemetry
-    let idempotency = PlatformAdapters.createIdempotencyAdapter store logger
+    //let codec = Medhavi.Foundation.Codec.json<IdempotencyRecord>
+    //let idempotency = create store codec logger
     let readOnlyDocs = PlatformAdapters.createFileReadOnlyDocs config.DataRoot
     let policyStorage = PlatformAdapters.createFilePolicyStorage config.PolicyStorageRoot
 
-    let deps: PlatformDeps =
+    let deps: PlatformEnvironment =
         {
             EventTransport = transport
             CheckpointStore = checkpointStore
-            IdempotencyStore = idempotency
             DeadLetterQueue = dlq
             ReadOnlyDocs = readOnlyDocs
             PolicyStorage = policyStorage
             Knowledge = knowledge
             Telemetry = telemetry
             Clock = clock
+            Logger = logger
         }
 
     let stop (ct: CancellationToken) : Task<unit> =
@@ -105,7 +103,7 @@ let buildInMemoryPlatform
         }
 
     {
-        Deps = deps
+        Environment = deps
         Store = store
         Stop = stop
     }

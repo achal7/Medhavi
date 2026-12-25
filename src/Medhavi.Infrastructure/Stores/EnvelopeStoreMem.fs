@@ -6,9 +6,9 @@ open System.Threading
 open System.Threading.Tasks
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
+open Medhavi.Foundation.Failure
 open Medhavi.Infrastructure.DeadLetterQueue
 open Medhavi.Infrastructure.Retry
-open Medhavi.Infrastructure.Stores.EnvelopeStore
 
 [<CLIMutable>]
 type StoredEvent =
@@ -30,7 +30,7 @@ type private Subscriber =
         Id: Guid
         Mode: SubscriptionMode
         Start: Position option
-        Handler: EnvelopedEvent -> Task<unit>
+        Handler: EnvelopedEventHandler
         Post: SubscriberDeliveryMsg -> unit
     }
 
@@ -40,35 +40,35 @@ type private Msg =
         streamName: string *
         envelopes: Envelope list *
         expected: ExpectedRevision *
-        reply: TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>
+        reply: TaskCompletionSource<Result<AppendResult, InfrastructureError>>
     | AppendAtomicOutbox of
         streamName: string *
         envelopes: Envelope list *
         outboxStream: string *
         outboxEnvelopes: Envelope list *
         expected: ExpectedRevision *
-        reply: TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>
+        reply: TaskCompletionSource<Result<AppendResult, InfrastructureError>>
     | ReadStream of
         streamName: string *
         position: Position option *
         count: int option *
-        reply: TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>
+        reply: TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>
     | ReadAll of
         pos: Position option *
         count: int option *
-        reply: TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>
+        reply: TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>
     | ReadLast of
         streamName: string *
         count: int64 option *
-        reply: TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>
-    | GetLastRevision of streamName: string * reply: TaskCompletionSource<Result<Position option, EnvelopeStoreError>>
+        reply: TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>
+    | GetLastRevision of streamName: string * reply: TaskCompletionSource<Result<Position option, InfrastructureError>>
     | Subscribe of
         mode: SubscriptionMode *
         start: Position option *
-        handler: (EnvelopedEvent -> Task<unit>) *
-        reply: TaskCompletionSource<Result<SubscriptionHandle, EnvelopeStoreError>>
+        handler: EnvelopedEventHandler *
+        reply: TaskCompletionSource<Result<SubscriptionHandle, InfrastructureError>>
     | Unsubscribe of Guid * TaskCompletionSource<unit>
-    | ClearStream of streamName: string * reply: TaskCompletionSource<Result<unit, EnvelopeStoreError>>
+    | ClearStream of streamName: string * reply: TaskCompletionSource<Result<unit, InfrastructureError>>
     | Stop of TaskCompletionSource<unit>
 
 /// Create an in-memory EnvelopeStoreOps with explicit optional retry (None when wrapped by PlatformAdapters,
@@ -254,13 +254,14 @@ let createEnvelopeStoreMemWithOptions
                     sub.Post(Deliver ev)
 
     let startSubscriberDeliveryAgent
-        (handler: EnvelopedEvent -> Task<unit>)
+        (handler: EnvelopedEventHandler)
         (ct: CancellationToken)
         : SubscriberDeliveryMsg -> unit =
         let rec deliverWithRetry (ev: EnvelopedEvent) (attempt: int) =
             task {
                 try
-                    do! handler ev
+                    let! _ = (handler ev)
+                    ()
                 with
                 | :? OperationCanceledException -> ()
                 | ex ->
@@ -328,7 +329,7 @@ let createEnvelopeStoreMemWithOptions
                             if not(checkExpected bucket expected) then
                                 reply.SetResult(
                                     Error(
-                                        EnvelopeStoreError.ConcurrencyError(
+                                        InfrastructureError.EventStore(
                                             sprintf "Expected %A for %s" expected streamName
                                         )
                                     )
@@ -344,7 +345,7 @@ let createEnvelopeStoreMemWithOptions
                             reply.SetResult(Ok appendRes)
                             return! loop newStreams subs nextGp
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.WriteError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
 
                     | AppendAtomicOutbox(streamName, envelopes, outboxStream, outboxEnvelopes, expected, reply) ->
@@ -358,7 +359,7 @@ let createEnvelopeStoreMemWithOptions
                             if not(checkExpected bucket expected) then
                                 reply.SetResult(
                                     Error(
-                                        EnvelopeStoreError.ConcurrencyError(
+                                        InfrastructureError.EventStore(
                                             sprintf "Expected %A for %s" expected streamName
                                         )
                                     )
@@ -381,7 +382,7 @@ let createEnvelopeStoreMemWithOptions
                             reply.SetResult(Ok appendRes)
                             return! loop streams'' subs gp''
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.WriteError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
 
                     | ReadStream(streamName, position, count, reply) ->
@@ -390,7 +391,7 @@ let createEnvelopeStoreMemWithOptions
                             reply.SetResult(Ok items)
                             return! loop streams subs nextGlobalPos
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
 
                     | ReadAll(posOpt, count, reply) ->
@@ -399,7 +400,7 @@ let createEnvelopeStoreMemWithOptions
                             reply.SetResult(Ok items)
                             return! loop streams subs nextGlobalPos
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
 
                     | ReadLast(streamName, countOpt, reply) ->
@@ -418,7 +419,7 @@ let createEnvelopeStoreMemWithOptions
                             reply.SetResult(Ok items)
                             return! loop streams subs nextGlobalPos
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
 
                     | GetLastRevision(streamName, reply) ->
@@ -436,7 +437,7 @@ let createEnvelopeStoreMemWithOptions
 
                             return! loop streams subs nextGlobalPos
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.ReadError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
 
                     | Subscribe(mode, start, handler, reply) ->
@@ -482,7 +483,7 @@ let createEnvelopeStoreMemWithOptions
                             reply.SetResult(Ok handle)
                             return! loop streams newSubs nextGlobalPos
                         with ex ->
-                            reply.SetResult(Error(EnvelopeStoreError.UnknownError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
 
                     | Unsubscribe(id, reply) ->
@@ -502,7 +503,7 @@ let createEnvelopeStoreMemWithOptions
                             reply.SetResult(Ok())
                             return! loop newStreams subs nextGlobalPos
                         with ex ->
-                            reply.SetResult(Error(WriteError ex.Message))
+                            reply.SetResult(Error(InfrastructureError.EventStore ex.Message))
                             return! loop streams subs nextGlobalPos
                 }
 
@@ -513,12 +514,12 @@ let createEnvelopeStoreMemWithOptions
         (envs: Envelope list)
         (expected: ExpectedRevision)
         (ct: CancellationToken)
-        : TaskResult<AppendResult, EnvelopeStoreError> =
+        : TaskResult<AppendResult, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<AppendResult, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
@@ -530,7 +531,7 @@ let createEnvelopeStoreMemWithOptions
         (env: Envelope)
         (expected: ExpectedRevision)
         (ct: CancellationToken)
-        : TaskResult<AppendResult, EnvelopeStoreError> =
+        : TaskResult<AppendResult, InfrastructureError> =
         publish streamName [ env ] expected ct
 
     let publishAtomicOutbox
@@ -540,12 +541,12 @@ let createEnvelopeStoreMemWithOptions
         (outboxEnvelopes: Envelope list)
         (expected: ExpectedRevision)
         (ct: CancellationToken)
-        : TaskResult<AppendResult, EnvelopeStoreError> =
+        : TaskResult<AppendResult, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<AppendResult, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<AppendResult, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
@@ -557,12 +558,12 @@ let createEnvelopeStoreMemWithOptions
         (position: Position option)
         (count: int option)
         (ct: CancellationToken)
-        : TaskResult<EnvelopedEvent list, EnvelopeStoreError> =
+        : TaskResult<EnvelopedEvent list, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
@@ -573,12 +574,12 @@ let createEnvelopeStoreMemWithOptions
         (posOpt: Position option)
         (count: int option)
         (ct: CancellationToken)
-        : TaskResult<EnvelopedEvent list, EnvelopeStoreError> =
+        : TaskResult<EnvelopedEvent list, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
@@ -589,24 +590,27 @@ let createEnvelopeStoreMemWithOptions
         (streamName: string)
         (count: int64 option)
         (ct: CancellationToken)
-        : TaskResult<EnvelopedEvent list, EnvelopeStoreError> =
+        : TaskResult<EnvelopedEvent list, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<EnvelopedEvent list, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
             agent.Post(ReadLast(streamName, count, tcs))
             tcs.Task
 
-    let getLastRevision (streamName: string) (ct: CancellationToken) : TaskResult<Position option, EnvelopeStoreError> =
+    let getLastRevision
+        (streamName: string)
+        (ct: CancellationToken)
+        : TaskResult<Position option, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<Position option, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<Position option, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
@@ -616,26 +620,26 @@ let createEnvelopeStoreMemWithOptions
     let subscribe
         (mode: SubscriptionMode)
         (startPos: Position option)
-        (handler: EnvelopedEvent -> Task<unit>)
+        (handler: EnvelopedEventHandler)
         (ct: CancellationToken)
-        : TaskResult<SubscriptionHandle, EnvelopeStoreError> =
+        : TaskResult<SubscriptionHandle, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<SubscriptionHandle, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<SubscriptionHandle, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
             agent.Post(Subscribe(mode, startPos, handler, tcs))
             tcs.Task
 
-    let clearStream (streamName: string) (ct: CancellationToken) : TaskResult<unit, EnvelopeStoreError> =
+    let clearStream (streamName: string) (ct: CancellationToken) : TaskResult<unit, InfrastructureError> =
         if ct.IsCancellationRequested then
-            TaskResult.fail EnvelopeStoreError.Cancelled
+            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
         else
             let tcs =
-                TaskCompletionSource<Result<unit, EnvelopeStoreError>>(
+                TaskCompletionSource<Result<unit, InfrastructureError>>(
                     TaskCreationOptions.RunContinuationsAsynchronously
                 )
 
@@ -683,7 +687,7 @@ let createEnvelopeStoreMem () : EnvelopeStoreOps =
                     "EnvelopeStoreMem.Deliver"
                     ev.Envelope.CapabilityId
                     attempts
-                    (Some(Map [ "EventType", ev.Envelope.EventType ]))
+                    (Some(Map [ ("EventType", ev.Envelope.EventType) ]))
 
             match! dlq.AddAsync entry with
             | Ok() ->
