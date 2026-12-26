@@ -145,7 +145,7 @@ let composeAll
             }
 
         // Phase 2: Start downstream consumers before upstream publishers emit (MasterData emits BN-M-001 last).
-        let! (()) =
+        let! () =
             task {
                 let ordered =
                     [

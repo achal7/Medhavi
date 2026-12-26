@@ -522,13 +522,13 @@ let bootstrap
         let commProj = ModuleRuntime.createProjectionFactory runtime commCodec
 
         let ensureItemInMd (snap: MasterDataCatalogPublishedNotification) (itemKey: string) =
-            if snap.Items |> List.exists(fun i -> i.ItemId = itemKey) then
+            if snap.Catalog.Items |> List.exists(fun i -> i.Id = itemKey) then
                 Ok()
             else
                 Error(ApplicationError.Domain(DomainError.notFound("Item", itemKey)))
 
         let ensureLocationInMd (snap: MasterDataCatalogPublishedNotification) (locKey: string) =
-            if snap.Locations |> List.exists(fun l -> l.LocationId = locKey) then
+            if snap.Catalog.Locations |> List.exists(fun l -> l.Id = locKey) then
                 Ok()
             else
                 Error(ApplicationError.Domain(DomainError.notFound("Location", locKey)))
@@ -540,19 +540,19 @@ let bootstrap
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Items |> List.exists(fun i -> i.ItemId = ItemId.value id)
+                            return snap.Catalog.Items |> List.exists(fun i -> i.Id = ItemId.value id)
                         }
                 LocationExists =
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Locations |> List.exists(fun l -> l.LocationId = LocationId.value id)
+                            return snap.Catalog.Locations |> List.exists(fun l -> l.Id = LocationId.value id)
                         }
                 CustomerExists =
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Customers |> List.exists(fun c -> c.CustomerId = CustomerId.value id)
+                            return snap.Catalog.Customers |> List.exists(fun c -> c.Id = CustomerId.value id)
                         }
                 PlanningScopeExists =
                     fun id ->
@@ -560,14 +560,14 @@ let bootstrap
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
 
                             return
-                                snap.PlanningScopes
-                                |> List.exists(fun s -> s.PlanningScopeId = PlanningScopeId.value id)
+                                snap.Catalog.PlanningScopes
+                                |> List.exists(fun s -> s.Id = PlanningScopeId.value id)
                         }
                 PhysicalResourceExists =
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Resources |> List.exists(fun r -> r.ResourceId = PhysicalResourceId.value id)
+                            return snap.Catalog.Resources |> List.exists(fun r -> r.Id = PhysicalResourceId.value id)
                         }
                 SourceReliability =
                     fun src ->
@@ -575,7 +575,7 @@ let bootstrap
                             match! getMasterData() with
                             | Error err -> return Error err
                             | Ok(Some snap) ->
-                                match Map.tryFind src snap.SourceReliabilities with
+                                match Map.tryFind src snap.Catalog.SourceReliabilities with
                                 | Some score -> return Ok score
                                 | None ->
                                     return
@@ -625,8 +625,8 @@ let bootstrap
                             do! ensureItemInMd snap parentKey |> TaskResult.ofResult
 
                             let activeBoms =
-                                snap.Boms
-                                |> List.filter(fun b -> b.ParentItem = parentKey && b.LifecycleState = "Active")
+                                snap.Catalog.Boms
+                                |> List.filter(fun b -> b.ParentItemId = parentKey && b.State = "Active")
 
                             match activeBoms with
                             | [] -> return []
@@ -646,21 +646,21 @@ let bootstrap
                                             match accRes with
                                             | Error e -> Error e
                                             | Ok acc ->
-                                                match ensureItemInMd snap line.ComponentItem with
+                                                match ensureItemInMd snap line.ComponentItemId with
                                                 | Error e -> Error e
                                                 | Ok() ->
-                                                    match ItemId.create line.ComponentItem with
+                                                    match ItemId.create line.ComponentItemId with
                                                     | Error e ->
                                                         Error(
                                                             ApplicationError.Infrastructure(
                                                                 InfrastructureError.Serialization
-                                                                    $"BN-M-001 BOM '{bom.BomVersionId}' invalid ComponentItem '{line.ComponentItem}': {e}"
+                                                                    $"BN-M-001 BOM '{bom.Id}' invalid ComponentItemId '{line.ComponentItemId}': {e}"
                                                             )
                                                         )
                                                     | Ok compId ->
                                                         match
                                                             Map.tryFind
-                                                                (parentKey, line.ComponentItem)
+                                                                (parentKey, line.ComponentItemId)
                                                                 opParams.BomEdges
                                                         with
                                                         | None ->
@@ -668,7 +668,7 @@ let bootstrap
                                                                 ApplicationError.Domain(
                                                                     DomainError.notFound(
                                                                         "PromiseOperationalParameters.BomEdge",
-                                                                        $"{parentKey}->{line.ComponentItem}"
+                                                                        $"{parentKey}->{line.ComponentItemId}"
                                                                     )
                                                                 )
                                                             )
@@ -699,9 +699,9 @@ let bootstrap
                             do! ensureLocationInMd snap destKey |> TaskResult.ofResult
 
                             let matching =
-                                snap.Lanes
+                                snap.Catalog.TransportationLanes
                                 |> List.filter(fun l ->
-                                    l.LifecycleState = "Active" && l.Origin = originKey && l.Destination = destKey)
+                                    l.State = "Active" && l.OriginLocationId = originKey && l.DestinationLocationId = destKey)
 
                             match matching with
                             | [] -> return None
@@ -714,12 +714,12 @@ let bootstrap
                                         )
                                     )
                             | [ lane ] ->
-                                match Map.tryFind lane.LaneId opParams.Lanes with
+                                match Map.tryFind lane.Id opParams.Lanes with
                                 | None ->
                                     return!
                                         TaskResult.fail(
                                             ApplicationError.Domain(
-                                                DomainError.notFound("PromiseOperationalParameters.Lane", lane.LaneId)
+                                                DomainError.notFound("PromiseOperationalParameters.Lane", lane.Id)
                                             )
                                         )
                                 | Some opLane ->
@@ -740,8 +740,8 @@ let bootstrap
                             let! snap = requireMd()
 
                             return
-                                snap.Items
-                                |> List.tryFind(fun i -> i.ItemId = ItemId.value itemId)
+                                snap.Catalog.Items
+                                |> List.tryFind(fun i -> i.Id = ItemId.value itemId)
                                 |> Option.map(fun i ->
                                     {
                                         Item = itemId

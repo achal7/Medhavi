@@ -1,8 +1,9 @@
 /// Opaque Bounded-Context Hosting Boundary for Medhavi.MasterData (Domain Code M, O2 ratified).
-/// Loads ReferenceCatalog.json via PlatformDeps.ReadOnlyDocs, validates ALL Tier 1 (SE-C-031..037)
-/// and Tier 2 (SE-C-001..010, SE-C-018) records directly through Medhavi.SemanticModel.*.validate
-/// (BR-M-001..008, BA-M-001 SHA-256 fingerprint, BA-M-002 BOM acyclicity), publishes BN-M-001 v2
-/// (MasterDataCatalogPublishedNotification) on Start, and exposes read-only MasterDataModuleApi.
+/// Loads ReferenceCatalog.json directly into Medhavi.Contracts.SemanticModel.MasterDataCatalog via
+/// PlatformDeps.ReadOnlyDocs, validates ALL Tier 1 (SE-C-031..037) and Tier 2 (SE-C-001..010, SE-C-018)
+/// records through Medhavi.SemanticModel.*.validate (BR-M-001..008, BA-M-001 SHA-256 fingerprint,
+/// BA-M-002 BOM acyclicity), publishes BN-M-001 v3 (MasterDataCatalogPublishedNotification) on Start,
+/// and exposes read-only MasterDataModuleApi.
 module Medhavi.MasterData.Module
 
 open System
@@ -19,187 +20,6 @@ open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.MasterData
 
 type MasterDataConfig = { CatalogDocumentKey: string }
-
-type private RawUoM =
-    {
-        UnitId: string
-        UnitName: string
-        UnitClassification: string
-        AdoptionState: string
-    }
-
-type private RawTimeZone =
-    {
-        TimeZoneId: string
-        DisplayName: string
-        UtcOffset: string
-    }
-
-type private RawVocabularyEntry =
-    {
-        CategoryId: string
-        EntryId: string
-        EntryName: string
-        LifecycleState: string
-    }
-
-type private RawCalendar =
-    {
-        CalendarId: string
-        CalendarName: string
-        TimeZoneId: string
-        CalendarDefinitionReference: string
-        VersionNumber: int
-        AdoptionState: string
-    }
-
-type private RawPlanningPeriod =
-    {
-        PlanningPeriodId: string
-        DisplayName: string
-        AdoptionState: string
-    }
-
-type private RawCapacityRef =
-    {
-        CapacityMeasureId: string
-        OutputQuantity: decimal
-        UnitOfMeasureId: string
-        TimePeriodMinutes: decimal
-    }
-
-type private RawItem =
-    {
-        ItemId: string
-        ItemName: string
-        UnitOfMeasureId: string
-        LifecycleState: string
-        StandardCogs: decimal
-        ListPrice: decimal
-        ShelfLifeDays: int
-    }
-
-type private RawLocation =
-    {
-        LocationId: string
-        LocationName: string
-        LocationType: string
-        TimeZoneId: string
-        LifecycleState: string
-    }
-
-type private RawCustomer =
-    {
-        CustomerId: string
-        CustomerName: string
-        CustomerClass: string
-        LifecycleState: string
-    }
-
-type private RawSupplier =
-    {
-        SupplierId: string
-        SupplierName: string
-        LifecycleState: string
-    }
-
-type private RawResourceGroup =
-    {
-        ResourceGroupId: string
-        ResourceGroupName: string
-        ResourceGroupTypeId: string
-        CalendarId: string
-        LifecycleState: string
-    }
-
-type private RawStandardResource =
-    {
-        StandardResourceId: string
-        StandardResourceName: string
-        CapabilityDescription: string
-        ResourceTypeId: string
-        ReferenceCapacity: RawCapacityRef
-        CalendarId: string
-        LifecycleState: string
-    }
-
-type private RawPhysicalResource =
-    {
-        ResourceId: string
-        ResourceName: string
-        LocationId: string
-        ResourceGroupId: string option
-        StandardResourceId: string option
-        CalendarId: string
-        AssignedCapacity: RawCapacityRef
-        LifecycleState: string
-    }
-
-type private RawLane =
-    {
-        LaneId: string
-        LaneName: string option
-        Origin: string
-        Destination: string
-        LifecycleState: string
-    }
-
-type private RawNetwork =
-    {
-        NetworkId: string
-        NetworkName: string
-        ParticipatingLocations: string list
-        TransportationLanes: string list
-        LifecycleState: string
-    }
-
-type private RawPlanningScope =
-    {
-        PlanningScopeId: string
-        ScopeName: string
-        BoundaryStatement: string option
-        LifecycleState: string
-    }
-
-type private RawBomLine =
-    {
-        LineId: string
-        SequenceNumber: int option
-        ComponentItem: string
-        QuantityPerParent: decimal
-    }
-
-type private RawBom =
-    {
-        BomVersionId: string
-        ParentItem: string
-        VersionNumber: int
-        EffectiveDate: DateTimeOffset option
-        EndDate: DateTimeOffset option
-        Lines: RawBomLine list
-        LifecycleState: string
-    }
-
-type private RawCatalogDocument =
-    {
-        UnitOfMeasures: RawUoM list
-        TimeZones: RawTimeZone list
-        VocabularyEntries: RawVocabularyEntry list
-        Calendars: RawCalendar list
-        PlanningPeriods: RawPlanningPeriod list
-        Items: RawItem list
-        Locations: RawLocation list
-        Customers: RawCustomer list
-        Suppliers: RawSupplier list
-        ResourceGroups: RawResourceGroup list
-        StandardResources: RawStandardResource list
-        Resources: RawPhysicalResource list
-        TransportationLanes: RawLane list
-        Networks: RawNetwork list
-        PlanningScopes: RawPlanningScope list
-        Boms: RawBom list
-        SourceReliabilities: Map<string, decimal>
-    }
 
 let private parseAdoptionState (label: string) (raw: string) : Result<AdoptionState, string> =
     match (if isNull raw then "" else raw.Trim()) with
@@ -261,7 +81,7 @@ let private parseBomState (label: string) (raw: string) : Result<BomLifecycleSta
 
 let private parseRefState (label: string) (raw: string) : Result<ReferenceLifecycleState, string> =
     if isNull raw then
-        Error $"{label}: LifecycleState cannot be null."
+        Error $"{label}: State cannot be null."
     else
         ReferenceLifecycle.fromString raw |> Result.mapError(fun e -> $"{label}: {e}")
 
@@ -298,12 +118,12 @@ let private collectErrors (results: Result<'T, string> list) : string list =
         | Ok _ -> None)
 
 /// BA-M-002: Pure DFS cycle detection over BillOfMaterials parent -> component edges (BR-M-004).
-let private detectBomCycles (boms: RawBom list) : string list =
+let private detectBomCycles (boms: Medhavi.Contracts.SemanticModel.BillOfMaterials list) : string list =
     let adj =
         boms
-        |> List.filter(fun b -> b.LifecycleState = "Active")
-        |> List.groupBy(fun b -> b.ParentItem)
-        |> List.map(fun (p, bs) -> p, bs |> List.collect(fun b -> b.Lines |> List.map(fun l -> l.ComponentItem)))
+        |> List.filter(fun b -> b.State = "Active")
+        |> List.groupBy(fun b -> b.ParentItemId)
+        |> List.map(fun (p, bs) -> p, bs |> List.collect(fun b -> b.Lines |> List.map(fun l -> l.ComponentItemId)))
         |> Map.ofList
 
     let rec dfs (visiting: Set<string>) (visited: Set<string>) (node: string) : Set<string> * string list =
@@ -336,82 +156,77 @@ let private detectBomCycles (boms: RawBom list) : string list =
     |> List.distinct
 
 /// BA-M-001: Deterministic SHA-256 content fingerprint over ALL Tier 1 + Tier 2 + CA-M-004 records.
-let private computeFingerprint (doc: RawCatalogDocument) : string =
+let private computeFingerprint (doc: Medhavi.Contracts.SemanticModel.MasterDataCatalog) : string =
     let sb = StringBuilder()
 
-    for u in doc.UnitOfMeasures |> List.sortBy(fun x -> x.UnitId) do
-        sb.Append($"U:{u.UnitId}|{u.UnitName}|{u.UnitClassification}|{u.AdoptionState}\n") |> ignore
+    for u in doc.UnitOfMeasures |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"U:{u.Id}|{u.Name}|{u.UnitClassification}|{u.State}\n") |> ignore
 
-    for tz in doc.TimeZones |> List.sortBy(fun x -> x.TimeZoneId) do
-        sb.Append($"Z:{tz.TimeZoneId}|{tz.DisplayName}|{tz.UtcOffset}\n") |> ignore
+    for tz in doc.TimeZones |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"Z:{tz.Id}|{tz.DisplayName}|{tz.UtcOffset}\n") |> ignore
 
-    for v in doc.VocabularyEntries |> List.sortBy(fun x -> x.CategoryId, x.EntryId) do
-        sb.Append($"V:{v.CategoryId}|{v.EntryId}|{v.EntryName}|{v.LifecycleState}\n") |> ignore
+    for v in doc.VocabularyEntries |> List.sortBy(fun x -> x.CategoryId, x.Id) do
+        sb.Append($"V:{v.CategoryId}|{v.Id}|{v.Name}|{v.State}\n") |> ignore
 
-    for cal in doc.Calendars |> List.sortBy(fun x -> x.CalendarId) do
+    for cal in doc.Calendars |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"K:{cal.Id}|{cal.TimeZoneId}|{cal.CalendarDefinitionReference}|{cal.VersionNumber}|{cal.State}\n")
+        |> ignore
+
+    for pp in doc.PlanningPeriods |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"PP:{pp.Id}|{pp.Name}|{pp.State}\n") |> ignore
+
+    for i in doc.Items |> List.sortBy(fun x -> x.Id) do
+        let roles = i.ItemRoles |> List.sort |> String.concat ","
+
         sb.Append(
-            $"K:{cal.CalendarId}|{cal.TimeZoneId}|{cal.CalendarDefinitionReference}|{cal.VersionNumber}|{cal.AdoptionState}\n"
+            $"I:{i.Id}|{i.Name}|{i.UnitOfMeasureId}|{i.State}|{i.StandardCogs}|{i.ListPrice}|{i.ShelfLifeDays}|{i.EnterpriseBusinessIdentifier}|{i.ItemType}|{roles}\n"
         )
         |> ignore
 
-    for pp in doc.PlanningPeriods |> List.sortBy(fun x -> x.PlanningPeriodId) do
-        sb.Append($"PP:{pp.PlanningPeriodId}|{pp.DisplayName}|{pp.AdoptionState}\n") |> ignore
+    for l in doc.Locations |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"L:{l.Id}|{l.Name}|{l.LocationType}|{l.TimeZoneId}|{l.State}\n") |> ignore
 
-    for i in doc.Items |> List.sortBy(fun x -> x.ItemId) do
-        sb.Append(
-            $"I:{i.ItemId}|{i.ItemName}|{i.UnitOfMeasureId}|{i.LifecycleState}|{i.StandardCogs}|{i.ListPrice}|{i.ShelfLifeDays}\n"
-        )
-        |> ignore
+    for c in doc.Customers |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"C:{c.Id}|{c.Name}|{c.CustomerClass}|{c.State}\n") |> ignore
 
-    for l in doc.Locations |> List.sortBy(fun x -> x.LocationId) do
-        sb.Append($"L:{l.LocationId}|{l.LocationName}|{l.LocationType}|{l.TimeZoneId}|{l.LifecycleState}\n") |> ignore
+    for s in doc.Suppliers |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"S:{s.Id}|{s.Name}|{s.State}\n") |> ignore
 
-    for c in doc.Customers |> List.sortBy(fun x -> x.CustomerId) do
-        sb.Append($"C:{c.CustomerId}|{c.CustomerName}|{c.CustomerClass}|{c.LifecycleState}\n") |> ignore
+    for rg in doc.ResourceGroups |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"RG:{rg.Id}|{rg.ResourceGroupTypeId}|{rg.CalendarId}|{rg.State}\n") |> ignore
 
-    for s in doc.Suppliers |> List.sortBy(fun x -> x.SupplierId) do
-        sb.Append($"S:{s.SupplierId}|{s.SupplierName}|{s.LifecycleState}\n") |> ignore
-
-    for rg in doc.ResourceGroups |> List.sortBy(fun x -> x.ResourceGroupId) do
-        sb.Append($"RG:{rg.ResourceGroupId}|{rg.ResourceGroupTypeId}|{rg.CalendarId}|{rg.LifecycleState}\n") |> ignore
-
-    for sr in doc.StandardResources |> List.sortBy(fun x -> x.StandardResourceId) do
+    for sr in doc.StandardResources |> List.sortBy(fun x -> x.Id) do
         let cap = sr.ReferenceCapacity
 
         sb.Append(
-            $"SR:{sr.StandardResourceId}|{sr.ResourceTypeId}|{sr.CalendarId}|{cap.CapacityMeasureId}|{cap.OutputQuantity}|{cap.UnitOfMeasureId}|{cap.TimePeriodMinutes}|{sr.LifecycleState}\n"
+            $"SR:{sr.Id}|{sr.ResourceTypeId}|{sr.CalendarId}|{cap.CapacityMeasureId}|{cap.OutputQuantity}|{cap.UnitOfMeasureId}|{cap.TimePeriodMinutes}|{sr.State}\n"
         )
         |> ignore
 
-    for r in doc.Resources |> List.sortBy(fun x -> x.ResourceId) do
+    for r in doc.Resources |> List.sortBy(fun x -> x.Id) do
         let cap = r.AssignedCapacity
 
         sb.Append(
-            $"R:{r.ResourceId}|{r.LocationId}|{r.ResourceGroupId}|{r.StandardResourceId}|{r.CalendarId}|{cap.CapacityMeasureId}|{cap.OutputQuantity}|{cap.UnitOfMeasureId}|{cap.TimePeriodMinutes}|{r.LifecycleState}\n"
+            $"R:{r.Id}|{r.LocationId}|{r.ResourceGroupId}|{r.StandardResourceId}|{r.CalendarId}|{cap.CapacityMeasureId}|{cap.OutputQuantity}|{cap.UnitOfMeasureId}|{cap.TimePeriodMinutes}|{r.State}\n"
         )
         |> ignore
 
-    for ln in doc.TransportationLanes |> List.sortBy(fun x -> x.LaneId) do
-        sb.Append($"T:{ln.LaneId}|{ln.LaneName}|{ln.Origin}>{ln.Destination}|{ln.LifecycleState}\n") |> ignore
+    for ln in doc.TransportationLanes |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"T:{ln.Id}|{ln.Name}|{ln.OriginLocationId}>{ln.DestinationLocationId}|{ln.State}\n") |> ignore
 
-    for n in doc.Networks |> List.sortBy(fun x -> x.NetworkId) do
-        let locs = n.ParticipatingLocations |> List.sort |> String.concat ","
-        let lanes = n.TransportationLanes |> List.sort |> String.concat ","
-        sb.Append($"N:{n.NetworkId}|{n.NetworkName}|{locs}|{lanes}|{n.LifecycleState}\n") |> ignore
+    for n in doc.Networks |> List.sortBy(fun x -> x.Id) do
+        let locs = n.ParticipatingLocationIds |> List.sort |> String.concat ","
+        let lanes = n.TransportationLaneIds |> List.sort |> String.concat ","
+        sb.Append($"N:{n.Id}|{n.Name}|{locs}|{lanes}|{n.State}\n") |> ignore
 
-    for ps in doc.PlanningScopes |> List.sortBy(fun x -> x.PlanningScopeId) do
-        sb.Append($"P:{ps.PlanningScopeId}|{ps.ScopeName}|{ps.LifecycleState}\n") |> ignore
+    for ps in doc.PlanningScopes |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"P:{ps.Id}|{ps.Name}|{ps.State}\n") |> ignore
 
-    for b in doc.Boms |> List.sortBy(fun x -> x.BomVersionId) do
-        sb.Append(
-            $"B:{b.BomVersionId}|{b.ParentItem}|v{b.VersionNumber}|{b.EffectiveDate}|{b.EndDate}|{b.LifecycleState}\n"
-        )
-        |> ignore
+    for b in doc.Boms |> List.sortBy(fun x -> x.Id) do
+        sb.Append($"B:{b.Id}|{b.ParentItemId}|v{b.VersionNumber}|{b.EffectiveDate}|{b.EndDate}|{b.State}\n") |> ignore
 
         for ln in b.Lines |> List.sortBy(fun x -> x.LineId) do
-            sb.Append(
-                $"BL:{b.BomVersionId}|{ln.LineId}|{ln.SequenceNumber}|{ln.ComponentItem}|{ln.QuantityPerParent}\n"
-            )
+            sb.Append($"BL:{b.Id}|{ln.LineId}|{ln.SequenceNumber}|{ln.ComponentItemId}|{ln.QuantityPerParent}\n")
             |> ignore
 
     for (srcKey, score) in doc.SourceReliabilities |> Map.toList |> List.sortBy fst do
@@ -423,7 +238,7 @@ let private computeFingerprint (doc: RawCatalogDocument) : string =
 
 let private validateCapacityRef
     (label: string)
-    (cap: RawCapacityRef)
+    (cap: Medhavi.Contracts.SemanticModel.Capacity)
     (uomSet: Set<string>)
     (vocabSet: Set<string>)
     : Result<Capacity, string> =
@@ -453,32 +268,37 @@ let private validateCapacityRef
     | _, Error e, _
     | _, _, Error e -> Error e
 
-let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list> =
-    let uomIds = doc.UnitOfMeasures |> List.map(fun x -> x.UnitId)
+let private parseOptionalTimestamp (label: string) (opt: DateTimeOffset option) : Result<Timestamp option, string> =
+    match opt with
+    | None -> Ok None
+    | Some dto -> Timestamp.create dto |> Result.map Some |> Result.mapError(fun e -> $"{label}: {e}")
+
+let private validateCatalog (doc: Medhavi.Contracts.SemanticModel.MasterDataCatalog) : Result<unit, string list> =
+    let uomIds = doc.UnitOfMeasures |> List.map(fun x -> x.Id)
     let uomSet = Set.ofList uomIds
-    let tzIds = doc.TimeZones |> List.map(fun x -> x.TimeZoneId)
+    let tzIds = doc.TimeZones |> List.map(fun x -> x.Id)
     let tzSet = Set.ofList tzIds
-    let vocabIds = doc.VocabularyEntries |> List.map(fun x -> x.EntryId)
+    let vocabIds = doc.VocabularyEntries |> List.map(fun x -> x.Id)
     let vocabSet = Set.ofList vocabIds
-    let calIds = doc.Calendars |> List.map(fun x -> x.CalendarId)
+    let calIds = doc.Calendars |> List.map(fun x -> x.Id)
     let calSet = Set.ofList calIds
-    let ppIds = doc.PlanningPeriods |> List.map(fun x -> x.PlanningPeriodId)
-    let itemIds = doc.Items |> List.map(fun x -> x.ItemId)
+    let ppIds = doc.PlanningPeriods |> List.map(fun x -> x.Id)
+    let itemIds = doc.Items |> List.map(fun x -> x.Id)
     let itemSet = Set.ofList itemIds
-    let locIds = doc.Locations |> List.map(fun x -> x.LocationId)
+    let locIds = doc.Locations |> List.map(fun x -> x.Id)
     let locSet = Set.ofList locIds
-    let custIds = doc.Customers |> List.map(fun x -> x.CustomerId)
-    let supIds = doc.Suppliers |> List.map(fun x -> x.SupplierId)
-    let rgIds = doc.ResourceGroups |> List.map(fun x -> x.ResourceGroupId)
+    let custIds = doc.Customers |> List.map(fun x -> x.Id)
+    let supIds = doc.Suppliers |> List.map(fun x -> x.Id)
+    let rgIds = doc.ResourceGroups |> List.map(fun x -> x.Id)
     let rgSet = Set.ofList rgIds
-    let srIds = doc.StandardResources |> List.map(fun x -> x.StandardResourceId)
+    let srIds = doc.StandardResources |> List.map(fun x -> x.Id)
     let srSet = Set.ofList srIds
-    let resIds = doc.Resources |> List.map(fun x -> x.ResourceId)
-    let laneIds = doc.TransportationLanes |> List.map(fun x -> x.LaneId)
+    let resIds = doc.Resources |> List.map(fun x -> x.Id)
+    let laneIds = doc.TransportationLanes |> List.map(fun x -> x.Id)
     let laneSet = Set.ofList laneIds
-    let netIds = doc.Networks |> List.map(fun x -> x.NetworkId)
-    let scopeIds = doc.PlanningScopes |> List.map(fun x -> x.PlanningScopeId)
-    let bomIds = doc.Boms |> List.map(fun x -> x.BomVersionId)
+    let netIds = doc.Networks |> List.map(fun x -> x.Id)
+    let scopeIds = doc.PlanningScopes |> List.map(fun x -> x.Id)
+    let bomIds = doc.Boms |> List.map(fun x -> x.Id)
 
     let duplicateErrors =
         [
@@ -503,24 +323,24 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
     let uomErrors =
         doc.UnitOfMeasures
         |> List.map(fun u ->
-            match UnitOfMeasureId.create u.UnitId, parseAdoptionState $"UoM '{u.UnitId}'" u.AdoptionState with
+            match UnitOfMeasureId.create u.Id, parseAdoptionState $"UoM '{u.Id}'" u.State with
             | Ok uid, Ok state ->
                 UnitOfMeasure.validate
                     {
                         UnitIdentifier = uid
-                        UnitName = u.UnitName
+                        UnitName = u.Name
                         UnitClassification = u.UnitClassification
                         AdoptionState = state
                     }
-                |> Result.mapError(fun e -> $"UoM '{u.UnitId}': {e}")
-            | Error e, _ -> Error $"UoM '{u.UnitId}': {e}"
+                |> Result.mapError(fun e -> $"UoM '{u.Id}': {e}")
+            | Error e, _ -> Error $"UoM '{u.Id}': {e}"
             | _, Error e -> Error e)
         |> collectErrors
 
     let tzErrors =
         doc.TimeZones
         |> List.map(fun t ->
-            match TimeZoneId.create t.TimeZoneId, parseUtcOffset $"TimeZone '{t.TimeZoneId}'" t.UtcOffset with
+            match TimeZoneId.create t.Id, parseUtcOffset $"TimeZone '{t.Id}'" t.UtcOffset with
             | Ok tid, Ok off ->
                 TimeZone.validate
                     {
@@ -528,8 +348,8 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
                         DisplayName = t.DisplayName
                         UtcOffset = off
                     }
-                |> Result.mapError(fun e -> $"TimeZone '{t.TimeZoneId}': {e}")
-            | Error e, _ -> Error $"TimeZone '{t.TimeZoneId}': {e}"
+                |> Result.mapError(fun e -> $"TimeZone '{t.Id}': {e}")
+            | Error e, _ -> Error $"TimeZone '{t.Id}': {e}"
             | _, Error e -> Error e)
         |> collectErrors
 
@@ -538,20 +358,20 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         |> List.map(fun v ->
             match
                 VocabularyEntryId.create v.CategoryId,
-                VocabularyEntryId.create v.EntryId,
-                parseCatalogState $"Vocabulary '{v.EntryId}'" v.LifecycleState
+                VocabularyEntryId.create v.Id,
+                parseCatalogState $"Vocabulary '{v.Id}'" v.State
             with
             | Ok catId, Ok entryId, Ok state ->
                 VocabularyEntry.validate
                     {
                         VocabularyCategoryIdentifier = catId
                         EntryIdentifier = entryId
-                        EntryName = v.EntryName
+                        EntryName = v.Name
                         LifecycleState = state
                     }
-                |> Result.mapError(fun e -> $"Vocabulary '{v.EntryId}': {e}")
+                |> Result.mapError(fun e -> $"Vocabulary '{v.Id}': {e}")
             | Error e, _, _
-            | _, Error e, _ -> Error $"Vocabulary '{v.EntryId}': {e}"
+            | _, Error e, _ -> Error $"Vocabulary '{v.Id}': {e}"
             | _, _, Error e -> Error e)
         |> collectErrors
 
@@ -559,45 +379,42 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         doc.Calendars
         |> List.map(fun c ->
             if not(Set.contains c.TimeZoneId tzSet) then
-                Error $"Calendar '{c.CalendarId}' references unknown TimeZoneId '{c.TimeZoneId}' (BR-M-003)."
+                Error $"Calendar '{c.Id}' references unknown TimeZoneId '{c.TimeZoneId}' (BR-M-003)."
             else
                 match
-                    CalendarId.create c.CalendarId,
+                    CalendarId.create c.Id,
                     TimeZoneId.create c.TimeZoneId,
-                    parseCalendarState $"Calendar '{c.CalendarId}'" c.AdoptionState
+                    parseCalendarState $"Calendar '{c.Id}'" c.State
                 with
                 | Ok cid, Ok tid, Ok state ->
                     Calendar.validate
                         {
                             CalendarIdentifier = cid
-                            CalendarName = c.CalendarName
+                            CalendarName = c.Name
                             TimeZone = tid
                             CalendarDefinitionReference = c.CalendarDefinitionReference
                             VersionNumber = c.VersionNumber
                             AdoptionState = state
                         }
-                    |> Result.mapError(fun e -> $"Calendar '{c.CalendarId}': {e}")
+                    |> Result.mapError(fun e -> $"Calendar '{c.Id}': {e}")
                 | Error e, _, _
-                | _, Error e, _ -> Error $"Calendar '{c.CalendarId}': {e}"
+                | _, Error e, _ -> Error $"Calendar '{c.Id}': {e}"
                 | _, _, Error e -> Error e)
         |> collectErrors
 
     let ppErrors =
         doc.PlanningPeriods
         |> List.map(fun p ->
-            match
-                PlanningPeriodId.create p.PlanningPeriodId,
-                parseAdoptionState $"PlanningPeriod '{p.PlanningPeriodId}'" p.AdoptionState
-            with
+            match PlanningPeriodId.create p.Id, parseAdoptionState $"PlanningPeriod '{p.Id}'" p.State with
             | Ok pid, Ok state ->
                 PlanningPeriod.validate
                     {
                         PlanningPeriodIdentifier = pid
-                        DisplayName = p.DisplayName
+                        DisplayName = p.Name
                         AdoptionState = state
                     }
-                |> Result.mapError(fun e -> $"PlanningPeriod '{p.PlanningPeriodId}': {e}")
-            | Error e, _ -> Error $"PlanningPeriod '{p.PlanningPeriodId}': {e}"
+                |> Result.mapError(fun e -> $"PlanningPeriod '{p.Id}': {e}")
+            | Error e, _ -> Error $"PlanningPeriod '{p.Id}': {e}"
             | _, Error e -> Error e)
         |> collectErrors
 
@@ -606,62 +423,92 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         |> List.collect(fun i ->
             [
                 if i.StandardCogs < 0m then
-                    yield $"Item '{i.ItemId}' StandardCogs cannot be negative."
+                    yield $"Item '{i.Id}' StandardCogs cannot be negative."
                 if i.ListPrice < 0m then
-                    yield $"Item '{i.ItemId}' ListPrice cannot be negative."
+                    yield $"Item '{i.Id}' ListPrice cannot be negative."
                 if i.ShelfLifeDays < 0 then
-                    yield $"Item '{i.ItemId}' ShelfLifeDays cannot be negative."
+                    yield $"Item '{i.Id}' ShelfLifeDays cannot be negative."
                 if not(Set.contains i.UnitOfMeasureId uomSet) then
-                    yield $"Item '{i.ItemId}' references unknown UnitOfMeasureId '{i.UnitOfMeasureId}' (BR-M-003)."
+                    yield $"Item '{i.Id}' references unknown UnitOfMeasureId '{i.UnitOfMeasureId}' (BR-M-003)."
+                match i.ItemType with
+                | Some rawType when not(Set.contains rawType vocabSet) ->
+                    yield $"Item '{i.Id}' references unknown ItemType '{rawType}' in VocabularyEntries (BR-M-003)."
+                | _ -> ()
+                for role in i.ItemRoles do
+                    if not(Set.contains role vocabSet) then
+                        yield $"Item '{i.Id}' references unknown ItemRole '{role}' in VocabularyEntries (BR-M-003)."
+                let itemTypeRes =
+                    match i.ItemType with
+                    | None -> Ok None
+                    | Some rawType ->
+                        VocabularyEntryId.create rawType
+                        |> Result.map Some
+                        |> Result.mapError(fun e -> $"Item '{i.Id}'.ItemType: {e}")
+                let itemRolesRes =
+                    i.ItemRoles
+                    |> List.fold
+                        (fun accRes rawRole ->
+                            match accRes with
+                            | Error e -> Error e
+                            | Ok acc ->
+                                VocabularyEntryId.create rawRole
+                                |> Result.map(fun r -> r :: acc)
+                                |> Result.mapError(fun e -> $"Item '{i.Id}'.ItemRoles: {e}"))
+                        (Ok [])
+                    |> Result.map List.rev
                 match
-                    ItemId.create i.ItemId,
+                    ItemId.create i.Id,
                     UnitOfMeasureId.create i.UnitOfMeasureId,
-                    parseRefState $"Item '{i.ItemId}'" i.LifecycleState
+                    itemTypeRes,
+                    itemRolesRes,
+                    parseRefState $"Item '{i.Id}'" i.State
                 with
-                | Ok iid, Ok uomId, Ok state ->
+                | Ok iid, Ok uomId, Ok itemTypeOpt, Ok itemRoles, Ok state ->
                     match
                         Item.validate
                             {
                                 ItemIdentifier = iid
-                                EnterpriseBusinessIdentifier = None
-                                ItemName = i.ItemName
-                                ItemType = None
-                                ItemRoles = []
+                                EnterpriseBusinessIdentifier = i.EnterpriseBusinessIdentifier
+                                ItemName = i.Name
+                                ItemType = itemTypeOpt
+                                ItemRoles = itemRoles
                                 UnitOfMeasure = uomId
                                 LifecycleState = state
                             }
                     with
                     | Ok() -> ()
-                    | Error e -> yield $"Item '{i.ItemId}': {e}"
-                | Error e, _, _
-                | _, Error e, _ -> yield $"Item '{i.ItemId}': {e}"
-                | _, _, Error e -> yield e
+                    | Error e -> yield $"Item '{i.Id}': {e}"
+                | Error e, _, _, _, _
+                | _, Error e, _, _, _ -> yield $"Item '{i.Id}': {e}"
+                | _, _, Error e, _, _
+                | _, _, _, Error e, _
+                | _, _, _, _, Error e -> yield e
             ])
 
     let locErrors =
         doc.Locations
         |> List.map(fun l ->
             if not(Set.contains l.TimeZoneId tzSet) then
-                Error $"Location '{l.LocationId}' references unknown TimeZoneId '{l.TimeZoneId}' (BR-M-003)."
+                Error $"Location '{l.Id}' references unknown TimeZoneId '{l.TimeZoneId}' (BR-M-003)."
             else
                 match
-                    LocationId.create l.LocationId,
+                    LocationId.create l.Id,
                     TimeZoneId.create l.TimeZoneId,
-                    parseLocationType $"Location '{l.LocationId}'" l.LocationType,
-                    parseLocationState $"Location '{l.LocationId}'" l.LifecycleState
+                    parseLocationType $"Location '{l.Id}'" l.LocationType,
+                    parseLocationState $"Location '{l.Id}'" l.State
                 with
                 | Ok lid, Ok tid, Ok ltype, Ok state ->
                     Location.validate
                         {
                             LocationIdentifier = lid
-                            LocationName = l.LocationName
+                            LocationName = l.Name
                             LocationType = ltype
                             TimeZone = tid
                             LifecycleState = state
                         }
-                    |> Result.mapError(fun e -> $"Location '{l.LocationId}': {e}")
+                    |> Result.mapError(fun e -> $"Location '{l.Id}': {e}")
                 | Error e, _, _, _
-                | _, Error e, _, _ -> Error $"Location '{l.LocationId}': {e}"
+                | _, Error e, _, _ -> Error $"Location '{l.Id}': {e}"
                 | _, _, Error e, _
                 | _, _, _, Error e -> Error e)
         |> collectErrors
@@ -670,20 +517,20 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         doc.Customers
         |> List.map(fun c ->
             match
-                CustomerId.create c.CustomerId,
-                parseCustomerClass $"Customer '{c.CustomerId}'" c.CustomerClass,
-                parseRefState $"Customer '{c.CustomerId}'" c.LifecycleState
+                CustomerId.create c.Id,
+                parseCustomerClass $"Customer '{c.Id}'" c.CustomerClass,
+                parseRefState $"Customer '{c.Id}'" c.State
             with
             | Ok cid, Ok cls, Ok state ->
                 Customer.validate
                     {
                         Id = cid
-                        Name = c.CustomerName
+                        Name = c.Name
                         CustomerClass = cls
                         State = state
                     }
-                |> Result.mapError(fun e -> $"Customer '{c.CustomerId}': {e}")
-            | Error e, _, _ -> Error $"Customer '{c.CustomerId}': {e}"
+                |> Result.mapError(fun e -> $"Customer '{c.Id}': {e}")
+            | Error e, _, _ -> Error $"Customer '{c.Id}': {e}"
             | _, Error e, _
             | _, _, Error e -> Error e)
         |> collectErrors
@@ -691,16 +538,16 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
     let supErrors =
         doc.Suppliers
         |> List.map(fun s ->
-            match SupplierId.create s.SupplierId, parseRefState $"Supplier '{s.SupplierId}'" s.LifecycleState with
+            match SupplierId.create s.Id, parseRefState $"Supplier '{s.Id}'" s.State with
             | Ok sid, Ok state ->
                 Supplier.validate
                     {
                         SupplierIdentifier = sid
-                        SupplierName = s.SupplierName
+                        SupplierName = s.Name
                         LifecycleState = state
                     }
-                |> Result.mapError(fun e -> $"Supplier '{s.SupplierId}': {e}")
-            | Error e, _ -> Error $"Supplier '{s.SupplierId}': {e}"
+                |> Result.mapError(fun e -> $"Supplier '{s.Id}': {e}")
+            | Error e, _ -> Error $"Supplier '{s.Id}': {e}"
             | _, Error e -> Error e)
         |> collectErrors
 
@@ -708,30 +555,29 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         doc.ResourceGroups
         |> List.map(fun rg ->
             if not(Set.contains rg.ResourceGroupTypeId vocabSet) then
-                Error
-                    $"ResourceGroup '{rg.ResourceGroupId}' unknown ResourceGroupTypeId '{rg.ResourceGroupTypeId}' (BR-M-003)."
+                Error $"ResourceGroup '{rg.Id}' unknown ResourceGroupTypeId '{rg.ResourceGroupTypeId}' (BR-M-003)."
             elif not(Set.contains rg.CalendarId calSet) then
-                Error $"ResourceGroup '{rg.ResourceGroupId}' unknown CalendarId '{rg.CalendarId}' (BR-M-003)."
+                Error $"ResourceGroup '{rg.Id}' unknown CalendarId '{rg.CalendarId}' (BR-M-003)."
             else
                 match
-                    ResourceGroupId.create rg.ResourceGroupId,
+                    ResourceGroupId.create rg.Id,
                     VocabularyEntryId.create rg.ResourceGroupTypeId,
                     CalendarId.create rg.CalendarId,
-                    parseRefState $"ResourceGroup '{rg.ResourceGroupId}'" rg.LifecycleState
+                    parseRefState $"ResourceGroup '{rg.Id}'" rg.State
                 with
                 | Ok id, Ok vId, Ok cId, Ok state ->
                     ResourceGroup.validate
                         {
                             ResourceGroupIdentifier = id
-                            ResourceGroupName = rg.ResourceGroupName
+                            ResourceGroupName = rg.Name
                             ResourceGroupType = vId
                             Calendar = cId
                             LifecycleState = state
                         }
-                    |> Result.mapError(fun e -> $"ResourceGroup '{rg.ResourceGroupId}': {e}")
+                    |> Result.mapError(fun e -> $"ResourceGroup '{rg.Id}': {e}")
                 | Error e, _, _, _
                 | _, Error e, _, _
-                | _, _, Error e, _ -> Error $"ResourceGroup '{rg.ResourceGroupId}': {e}"
+                | _, _, Error e, _ -> Error $"ResourceGroup '{rg.Id}': {e}"
                 | _, _, _, Error e -> Error e)
         |> collectErrors
 
@@ -739,37 +585,32 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         doc.StandardResources
         |> List.map(fun sr ->
             if not(Set.contains sr.ResourceTypeId vocabSet) then
-                Error
-                    $"StandardResource '{sr.StandardResourceId}' unknown ResourceTypeId '{sr.ResourceTypeId}' (BR-M-003)."
+                Error $"StandardResource '{sr.Id}' unknown ResourceTypeId '{sr.ResourceTypeId}' (BR-M-003)."
             elif not(Set.contains sr.CalendarId calSet) then
-                Error $"StandardResource '{sr.StandardResourceId}' unknown CalendarId '{sr.CalendarId}' (BR-M-003)."
+                Error $"StandardResource '{sr.Id}' unknown CalendarId '{sr.CalendarId}' (BR-M-003)."
             else
                 match
-                    StandardResourceId.create sr.StandardResourceId,
+                    StandardResourceId.create sr.Id,
                     VocabularyEntryId.create sr.ResourceTypeId,
                     CalendarId.create sr.CalendarId,
-                    validateCapacityRef
-                        $"StandardResource '{sr.StandardResourceId}'.ReferenceCapacity"
-                        sr.ReferenceCapacity
-                        uomSet
-                        vocabSet,
-                    parseRefState $"StandardResource '{sr.StandardResourceId}'" sr.LifecycleState
+                    validateCapacityRef $"StandardResource '{sr.Id}'.ReferenceCapacity" sr.ReferenceCapacity uomSet vocabSet,
+                    parseRefState $"StandardResource '{sr.Id}'" sr.State
                 with
                 | Ok id, Ok vId, Ok cId, Ok cap, Ok state ->
                     StandardResource.validate
                         {
                             StandardResourceIdentifier = id
-                            StandardResourceName = sr.StandardResourceName
+                            StandardResourceName = sr.Name
                             CapabilityDescription = sr.CapabilityDescription
                             ResourceType = vId
                             ReferenceCapacity = cap
                             Calendar = cId
                             LifecycleState = state
                         }
-                    |> Result.mapError(fun e -> $"StandardResource '{sr.StandardResourceId}': {e}")
+                    |> Result.mapError(fun e -> $"StandardResource '{sr.Id}': {e}")
                 | Error e, _, _, _, _
                 | _, Error e, _, _, _
-                | _, _, Error e, _, _ -> Error $"StandardResource '{sr.StandardResourceId}': {e}"
+                | _, _, Error e, _, _ -> Error $"StandardResource '{sr.Id}': {e}"
                 | _, _, _, Error e, _
                 | _, _, _, _, Error e -> Error e)
         |> collectErrors
@@ -778,37 +619,38 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         doc.Resources
         |> List.map(fun r ->
             if not(Set.contains r.LocationId locSet) then
-                Error $"PhysicalResource '{r.ResourceId}' unknown LocationId '{r.LocationId}' (BR-M-003)."
+                Error $"PhysicalResource '{r.Id}' unknown LocationId '{r.LocationId}' (BR-M-003)."
             elif not(Set.contains r.CalendarId calSet) then
-                Error $"PhysicalResource '{r.ResourceId}' unknown CalendarId '{r.CalendarId}' (BR-M-003)."
+                Error $"PhysicalResource '{r.Id}' unknown CalendarId '{r.CalendarId}' (BR-M-003)."
             elif r.ResourceGroupId |> Option.exists(fun g -> not(Set.contains g rgSet)) then
-                Error
-                    $"PhysicalResource '{r.ResourceId}' unknown ResourceGroupId '{r.ResourceGroupId.Value}' (BR-M-003)."
+                Error $"PhysicalResource '{r.Id}' unknown ResourceGroupId '{r.ResourceGroupId.Value}' (BR-M-003)."
             elif r.StandardResourceId |> Option.exists(fun s -> not(Set.contains s srSet)) then
-                Error
-                    $"PhysicalResource '{r.ResourceId}' unknown StandardResourceId '{r.StandardResourceId.Value}' (BR-M-003)."
+                Error $"PhysicalResource '{r.Id}' unknown StandardResourceId '{r.StandardResourceId.Value}' (BR-M-003)."
             else
+                let rgOptRes =
+                    match r.ResourceGroupId with
+                    | None -> Ok None
+                    | Some g -> ResourceGroupId.create g |> Result.map Some |> Result.mapError string
+
+                let srOptRes =
+                    match r.StandardResourceId with
+                    | None -> Ok None
+                    | Some s -> StandardResourceId.create s |> Result.map Some |> Result.mapError string
+
                 match
-                    PhysicalResourceId.create r.ResourceId,
+                    PhysicalResourceId.create r.Id,
                     LocationId.create r.LocationId,
                     CalendarId.create r.CalendarId,
-                    validateCapacityRef
-                        $"PhysicalResource '{r.ResourceId}'.AssignedCapacity"
-                        r.AssignedCapacity
-                        uomSet
-                        vocabSet,
-                    parseRefState $"PhysicalResource '{r.ResourceId}'" r.LifecycleState
+                    rgOptRes,
+                    srOptRes,
+                    validateCapacityRef $"PhysicalResource '{r.Id}'.AssignedCapacity" r.AssignedCapacity uomSet vocabSet,
+                    parseRefState $"PhysicalResource '{r.Id}'" r.State
                 with
-                | Ok id, Ok locId, Ok calId, Ok cap, Ok state ->
-                    let rgOpt = r.ResourceGroupId |> Option.bind(fun g -> ResourceGroupId.create g |> Result.toOption)
-
-                    let srOpt =
-                        r.StandardResourceId |> Option.bind(fun s -> StandardResourceId.create s |> Result.toOption)
-
+                | Ok id, Ok locId, Ok calId, Ok rgOpt, Ok srOpt, Ok cap, Ok state ->
                     PhysicalResource.validate
                         {
                             PhysicalResourceIdentifier = id
-                            PhysicalResourceName = r.ResourceName
+                            PhysicalResourceName = r.Name
                             Location = locId
                             ResourceGroup = rgOpt
                             StandardResource = srOpt
@@ -816,41 +658,43 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
                             AssignedCapacity = cap
                             LifecycleState = state
                         }
-                    |> Result.mapError(fun e -> $"PhysicalResource '{r.ResourceId}': {e}")
-                | Error e, _, _, _, _
-                | _, Error e, _, _, _
-                | _, _, Error e, _, _ -> Error $"PhysicalResource '{r.ResourceId}': {e}"
-                | _, _, _, Error e, _
-                | _, _, _, _, Error e -> Error e)
+                    |> Result.mapError(fun e -> $"PhysicalResource '{r.Id}': {e}")
+                | Error e, _, _, _, _, _, _
+                | _, Error e, _, _, _, _, _
+                | _, _, Error e, _, _, _, _ -> Error $"PhysicalResource '{r.Id}': {e}"
+                | _, _, _, Error e, _, _, _
+                | _, _, _, _, Error e, _, _ -> Error $"PhysicalResource '{r.Id}': {e}"
+                | _, _, _, _, _, Error e, _
+                | _, _, _, _, _, _, Error e -> Error e)
         |> collectErrors
 
     let laneErrors =
         doc.TransportationLanes
         |> List.map(fun ln ->
-            if not(Set.contains ln.Origin locSet) then
-                Error $"Lane '{ln.LaneId}' origin '{ln.Origin}' not found in Locations (BR-M-003)."
-            elif not(Set.contains ln.Destination locSet) then
-                Error $"Lane '{ln.LaneId}' destination '{ln.Destination}' not found in Locations (BR-M-003)."
+            if not(Set.contains ln.OriginLocationId locSet) then
+                Error $"Lane '{ln.Id}' origin '{ln.OriginLocationId}' not found in Locations (BR-M-003)."
+            elif not(Set.contains ln.DestinationLocationId locSet) then
+                Error $"Lane '{ln.Id}' destination '{ln.DestinationLocationId}' not found in Locations (BR-M-003)."
             else
                 match
-                    TransportationLaneId.create ln.LaneId,
-                    LocationId.create ln.Origin,
-                    LocationId.create ln.Destination,
-                    parseRefState $"Lane '{ln.LaneId}'" ln.LifecycleState
+                    TransportationLaneId.create ln.Id,
+                    LocationId.create ln.OriginLocationId,
+                    LocationId.create ln.DestinationLocationId,
+                    parseRefState $"Lane '{ln.Id}'" ln.State
                 with
                 | Ok id, Ok orig, Ok dest, Ok state ->
                     TransportationLane.validate
                         {
                             LaneIdentifier = id
-                            LaneName = ln.LaneName
+                            LaneName = ln.Name
                             Origin = orig
                             Destination = dest
                             LifecycleState = state
                         }
-                    |> Result.mapError(fun e -> $"Lane '{ln.LaneId}': {e}")
+                    |> Result.mapError(fun e -> $"Lane '{ln.Id}': {e}")
                 | Error e, _, _, _
                 | _, Error e, _, _
-                | _, _, Error e, _ -> Error $"Lane '{ln.LaneId}': {e}"
+                | _, _, Error e, _ -> Error $"Lane '{ln.Id}': {e}"
                 | _, _, _, Error e -> Error e)
         |> collectErrors
 
@@ -858,51 +702,70 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         doc.Networks
         |> List.collect(fun n ->
             [
-                for l in n.ParticipatingLocations do
+                for l in n.ParticipatingLocationIds do
                     if not(Set.contains l locSet) then
-                        yield $"Network '{n.NetworkId}' unknown LocationId '{l}' (BR-M-003)."
-                for ln in n.TransportationLanes do
+                        yield $"Network '{n.Id}' unknown LocationId '{l}' (BR-M-003)."
+                for ln in n.TransportationLaneIds do
                     if not(Set.contains ln laneSet) then
-                        yield $"Network '{n.NetworkId}' unknown LaneId '{ln}' (BR-M-003)."
-                match NetworkId.create n.NetworkId, parseRefState $"Network '{n.NetworkId}'" n.LifecycleState with
-                | Ok nid, Ok state ->
-                    let locs = n.ParticipatingLocations |> List.choose(LocationId.create >> Result.toOption)
-                    let lanes = n.TransportationLanes |> List.choose(TransportationLaneId.create >> Result.toOption)
+                        yield $"Network '{n.Id}' unknown LaneId '{ln}' (BR-M-003)."
+                let locsRes =
+                    n.ParticipatingLocationIds
+                    |> List.fold
+                        (fun accRes l ->
+                            match accRes with
+                            | Error e -> Error e
+                            | Ok acc -> LocationId.create l |> Result.map(fun id -> id :: acc) |> Result.mapError string)
+                        (Ok [])
+                    |> Result.map List.rev
 
+                let lanesRes =
+                    n.TransportationLaneIds
+                    |> List.fold
+                        (fun accRes ln ->
+                            match accRes with
+                            | Error e -> Error e
+                            | Ok acc ->
+                                TransportationLaneId.create ln
+                                |> Result.map(fun id -> id :: acc)
+                                |> Result.mapError string)
+                        (Ok [])
+                    |> Result.map List.rev
+
+                match NetworkId.create n.Id, locsRes, lanesRes, parseRefState $"Network '{n.Id}'" n.State with
+                | Ok nid, Ok locs, Ok lanes, Ok state ->
                     match
                         Network.validate
                             {
                                 NetworkIdentifier = nid
-                                NetworkName = n.NetworkName
+                                NetworkName = n.Name
                                 ParticipatingLocations = locs
                                 TransportationLanes = lanes
                                 LifecycleState = state
                             }
                     with
                     | Ok() -> ()
-                    | Error e -> yield $"Network '{n.NetworkId}': {e}"
-                | Error e, _ -> yield $"Network '{n.NetworkId}': {e}"
-                | _, Error e -> yield e
+                    | Error e -> yield $"Network '{n.Id}': {e}"
+                | Error e, _, _, _ -> yield $"Network '{n.Id}': {e}"
+                | _, Error e, _, _
+                | _, _, Error e, _ -> yield $"Network '{n.Id}': {e}"
+                | _, _, _, Error e -> yield e
             ])
 
     let scopeErrors =
         doc.PlanningScopes
         |> List.map(fun ps ->
-            match
-                PlanningScopeId.create ps.PlanningScopeId,
-                parseRefState $"PlanningScope '{ps.PlanningScopeId}'" ps.LifecycleState
-            with
+            match PlanningScopeId.create ps.Id, parseRefState $"PlanningScope '{ps.Id}'" ps.State with
             | Ok id, Ok state ->
                 PlanningScope.validate
                     {
                         PlanningScopeIdentifier = id
-                        ScopeName = ps.ScopeName
+                        ScopeName = ps.Name
                         BoundaryStatement = ps.BoundaryStatement
                         BoundaryRules = []
                         LifecycleState = state
                     }
-                |> Result.mapError(fun e -> $"PlanningScope '{ps.PlanningScopeId}': {e}")
-            | Error e, _ -> Error $"PlanningScope '{ps.PlanningScopeId}': {e}"
+                |> Result.mapError(fun e -> $"PlanningScope '{ps.Id}': {e}")
+            | Error e, _ -> Error $"PlanningScope '{ps.Id}': {e}"
             | _, Error e -> Error e)
         |> collectErrors
 
@@ -910,13 +773,12 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
         doc.Boms
         |> List.collect(fun b ->
             [
-                if not(Set.contains b.ParentItem itemSet) then
-                    yield $"BOM '{b.BomVersionId}' parent item '{b.ParentItem}' not found in Items (BR-M-003)."
+                if not(Set.contains b.ParentItemId itemSet) then
+                    yield $"BOM '{b.Id}' parent item '{b.ParentItemId}' not found in Items (BR-M-003)."
                 for l in b.Lines do
-                    if not(Set.contains l.ComponentItem itemSet) then
-                        yield
-                            $"BOM '{b.BomVersionId}' line '{l.LineId}' component '{l.ComponentItem}' not found in Items (BR-M-003)."
-                yield! findDuplicates $"BomLine in '{b.BomVersionId}'" (b.Lines |> List.map(fun l -> l.LineId))
+                    if not(Set.contains l.ComponentItemId itemSet) then
+                        yield $"BOM '{b.Id}' line '{l.LineId}' component '{l.ComponentItemId}' not found in Items (BR-M-003)."
+                yield! findDuplicates $"BomLine in '{b.Id}'" (b.Lines |> List.map(fun l -> l.LineId))
                 let lineModelsRes =
                     b.Lines
                     |> List.fold
@@ -926,7 +788,7 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
                             | Ok acc ->
                                 match
                                     LineIdentifier.create l.LineId,
-                                    ItemId.create l.ComponentItem,
+                                    ItemId.create l.ComponentItemId,
                                     Quantity.create l.QuantityPerParent
                                 with
                                 | Ok lid, Ok cid, Ok qty ->
@@ -941,20 +803,19 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
                                     )
                                 | Error e, _, _
                                 | _, Error e, _
-                                | _, _, Error e -> Error $"BOM '{b.BomVersionId}' line '{l.LineId}': {e}")
+                                | _, _, Error e -> Error $"BOM '{b.Id}' line '{l.LineId}': {e}")
                         (Ok [])
                     |> Result.map List.rev
 
                 match
-                    BomVersionId.create b.BomVersionId,
-                    ItemId.create b.ParentItem,
-                    parseBomState $"BOM '{b.BomVersionId}'" b.LifecycleState,
+                    BomVersionId.create b.Id,
+                    ItemId.create b.ParentItemId,
+                    parseBomState $"BOM '{b.Id}'" b.State,
+                    parseOptionalTimestamp $"BOM '{b.Id}'.EffectiveDate" b.EffectiveDate,
+                    parseOptionalTimestamp $"BOM '{b.Id}'.EndDate" b.EndDate,
                     lineModelsRes
                 with
-                | Ok bid, Ok pid, Ok state, Ok lines ->
-                    let effTs = b.EffectiveDate |> Option.bind(Timestamp.create >> Result.toOption)
-                    let endTs = b.EndDate |> Option.bind(Timestamp.create >> Result.toOption)
-
+                | Ok bid, Ok pid, Ok state, Ok effTs, Ok endTs, Ok lines ->
                     match
                         BillOfMaterials.validate
                             {
@@ -968,11 +829,13 @@ let private validateCatalog (doc: RawCatalogDocument) : Result<unit, string list
                             }
                     with
                     | Ok() -> ()
-                    | Error e -> yield $"BOM '{b.BomVersionId}': {e}"
-                | Error e, _, _, _
-                | _, Error e, _, _ -> yield $"BOM '{b.BomVersionId}': {e}"
-                | _, _, Error e, _
-                | _, _, _, Error e -> yield e
+                    | Error e -> yield $"BOM '{b.Id}': {e}"
+                | Error e, _, _, _, _, _
+                | _, Error e, _, _, _, _ -> yield $"BOM '{b.Id}': {e}"
+                | _, _, Error e, _, _, _
+                | _, _, _, Error e, _, _
+                | _, _, _, _, Error e, _
+                | _, _, _, _, _, Error e -> yield e
             ])
 
     let sourceErrors =
@@ -1037,8 +900,8 @@ let bootstrap
                         )
                     )
 
-            let! (doc: RawCatalogDocument) =
-                match Medhavi.Foundation.Codec.json<RawCatalogDocument>.Decode rawJson with
+            let! (doc: Medhavi.Contracts.SemanticModel.MasterDataCatalog) =
+                match Medhavi.Foundation.Codec.json<Medhavi.Contracts.SemanticModel.MasterDataCatalog>.Decode rawJson with
                 | Error decErr ->
                     TaskResult.fail(
                         StartupError.InvalidReferenceData(
@@ -1067,66 +930,11 @@ let bootstrap
                     StartupError.InvalidReferenceData("MasterData", [ $"Invalid clock timestamp: {e}" ]))
                 |> TaskResult.ofResult
 
-            let! (bomSnapshots: MasterDataBomSnapshot list) =
-                doc.Boms
-                |> List.fold
-                    (fun accRes b ->
-                        match accRes with
-                        | Error e -> Error e
-                        | Ok acc ->
-                            let effRes =
-                                match b.EffectiveDate with
-                                | None -> Ok None
-                                | Some d -> Timestamp.create d |> Result.map Some |> Result.mapError string
-
-                            let endRes =
-                                match b.EndDate with
-                                | None -> Ok None
-                                | Some d -> Timestamp.create d |> Result.map Some |> Result.mapError string
-
-                            match effRes, endRes with
-                            | Ok effOpt, Ok endOpt ->
-                                Ok(
-                                    ({
-                                        BomVersionId = b.BomVersionId
-                                        ParentItem = b.ParentItem
-                                        VersionNumber = b.VersionNumber
-                                        EffectiveDate = effOpt
-                                        EndDate = endOpt
-                                        Lines =
-                                            b.Lines
-                                            |> List.map(fun l ->
-                                                {
-                                                    LineId = l.LineId
-                                                    SequenceNumber = l.SequenceNumber
-                                                    ComponentItem = l.ComponentItem
-                                                    QuantityPerParent = l.QuantityPerParent
-                                                })
-                                        LifecycleState = b.LifecycleState
-                                    }
-                                    : MasterDataBomSnapshot)
-                                    :: acc
-                                )
-                            | Error e, _
-                            | _, Error e -> Error $"BOM '{b.BomVersionId}': {e}")
-                    (Ok [])
-                |> Result.map List.rev
-                |> Result.mapError(fun e -> StartupError.InvalidReferenceData("MasterData", [ e ]))
-                |> TaskResult.ofResult
-
-            let mapCap (c: RawCapacityRef) : MasterDataCapacityRefSnapshot =
-                {
-                    CapacityMeasureId = c.CapacityMeasureId
-                    OutputQuantity = c.OutputQuantity
-                    UnitOfMeasureId = c.UnitOfMeasureId
-                    TimePeriodMinutes = c.TimePeriodMinutes
-                }
-
             let bomEdgeCount = doc.Boms |> List.sumBy(fun b -> b.Lines.Length)
 
             let summary: MasterDataCatalogSummaryDto =
                 {
-                    CatalogVersion = 2
+                    CatalogVersion = MasterDataNotificationContracts.catalogPublished.SchemaVersion
                     ContentFingerprint = fingerprint
                     UnitOfMeasureCount = doc.UnitOfMeasures.Length
                     ItemCount = doc.Items.Length
@@ -1147,170 +955,8 @@ let bootstrap
                     CatalogVersion = summary.CatalogVersion
                     ContentFingerprint = fingerprint
                     PublishedAt = publishedTs
-                    UnitOfMeasures =
-                        doc.UnitOfMeasures
-                        |> List.map(fun u ->
-                            {
-                                UnitId = u.UnitId
-                                UnitName = u.UnitName
-                                UnitClassification = u.UnitClassification
-                                AdoptionState = u.AdoptionState
-                            })
-                    TimeZones =
-                        doc.TimeZones
-                        |> List.map(fun tz ->
-                            {
-                                TimeZoneId = tz.TimeZoneId
-                                DisplayName = tz.DisplayName
-                                UtcOffset = tz.UtcOffset
-                            })
-                    VocabularyEntries =
-                        doc.VocabularyEntries
-                        |> List.map(fun v ->
-                            {
-                                CategoryId = v.CategoryId
-                                EntryId = v.EntryId
-                                EntryName = v.EntryName
-                                LifecycleState = v.LifecycleState
-                            })
-                    Calendars =
-                        doc.Calendars
-                        |> List.map(fun c ->
-                            {
-                                CalendarId = c.CalendarId
-                                CalendarName = c.CalendarName
-                                TimeZoneId = c.TimeZoneId
-                                CalendarDefinitionReference = c.CalendarDefinitionReference
-                                VersionNumber = c.VersionNumber
-                                AdoptionState = c.AdoptionState
-                            })
-                    PlanningPeriods =
-                        doc.PlanningPeriods
-                        |> List.map(fun p ->
-                            {
-                                PlanningPeriodId = p.PlanningPeriodId
-                                DisplayName = p.DisplayName
-                                AdoptionState = p.AdoptionState
-                            })
-                    Items =
-                        doc.Items
-                        |> List.map(fun i ->
-                            {
-                                ItemId = i.ItemId
-                                ItemName = i.ItemName
-                                UnitOfMeasureId = i.UnitOfMeasureId
-                                LifecycleState = i.LifecycleState
-                                StandardCogs = i.StandardCogs
-                                ListPrice = i.ListPrice
-                                ShelfLifeDays = i.ShelfLifeDays
-                            })
-                    Locations =
-                        doc.Locations
-                        |> List.map(fun l ->
-                            {
-                                LocationId = l.LocationId
-                                LocationName = l.LocationName
-                                LocationType = l.LocationType
-                                TimeZoneId = l.TimeZoneId
-                                LifecycleState = l.LifecycleState
-                            })
-                    Customers =
-                        doc.Customers
-                        |> List.map(fun c ->
-                            {
-                                CustomerId = c.CustomerId
-                                CustomerName = c.CustomerName
-                                CustomerClass = c.CustomerClass
-                                LifecycleState = c.LifecycleState
-                            })
-                    Suppliers =
-                        doc.Suppliers
-                        |> List.map(fun s ->
-                            {
-                                SupplierId = s.SupplierId
-                                SupplierName = s.SupplierName
-                                LifecycleState = s.LifecycleState
-                            })
-                    ResourceGroups =
-                        doc.ResourceGroups
-                        |> List.map(fun rg ->
-                            {
-                                ResourceGroupId = rg.ResourceGroupId
-                                ResourceGroupName = rg.ResourceGroupName
-                                ResourceGroupTypeId = rg.ResourceGroupTypeId
-                                CalendarId = rg.CalendarId
-                                LifecycleState = rg.LifecycleState
-                            })
-                    StandardResources =
-                        doc.StandardResources
-                        |> List.map(fun sr ->
-                            {
-                                StandardResourceId = sr.StandardResourceId
-                                StandardResourceName = sr.StandardResourceName
-                                CapabilityDescription = sr.CapabilityDescription
-                                ResourceTypeId = sr.ResourceTypeId
-                                ReferenceCapacity = mapCap sr.ReferenceCapacity
-                                CalendarId = sr.CalendarId
-                                LifecycleState = sr.LifecycleState
-                            })
-                    Resources =
-                        doc.Resources
-                        |> List.map(fun r ->
-                            {
-                                ResourceId = r.ResourceId
-                                ResourceName = r.ResourceName
-                                LocationId = r.LocationId
-                                ResourceGroupId = r.ResourceGroupId
-                                StandardResourceId = r.StandardResourceId
-                                CalendarId = r.CalendarId
-                                AssignedCapacity = mapCap r.AssignedCapacity
-                                LifecycleState = r.LifecycleState
-                            })
-                    Lanes =
-                        doc.TransportationLanes
-                        |> List.map(fun ln ->
-                            {
-                                LaneId = ln.LaneId
-                                LaneName = ln.LaneName
-                                Origin = ln.Origin
-                                Destination = ln.Destination
-                                LifecycleState = ln.LifecycleState
-                            })
-                    Networks =
-                        doc.Networks
-                        |> List.map(fun n ->
-                            {
-                                NetworkId = n.NetworkId
-                                NetworkName = n.NetworkName
-                                ParticipatingLocations = n.ParticipatingLocations
-                                TransportationLanes = n.TransportationLanes
-                                LifecycleState = n.LifecycleState
-                            })
-                    PlanningScopes =
-                        doc.PlanningScopes
-                        |> List.map(fun ps ->
-                            {
-                                PlanningScopeId = ps.PlanningScopeId
-                                ScopeName = ps.ScopeName
-                                BoundaryStatement = ps.BoundaryStatement
-                                LifecycleState = ps.LifecycleState
-                            })
-                    Boms = bomSnapshots
-                    SourceReliabilities = doc.SourceReliabilities
+                    Catalog = doc
                 }
-
-            let itemsDto: MasterDataItemRefDto list =
-                doc.Items
-                |> List.map(fun i ->
-                    {
-                        ItemId = i.ItemId
-                        ItemName = i.ItemName
-                        UnitOfMeasureId = i.UnitOfMeasureId
-                        LifecycleState = i.LifecycleState
-                        StandardCogs = i.StandardCogs
-                        ListPrice = i.ListPrice
-                        ShelfLifeDays = i.ShelfLifeDays
-                    })
 
             let bomsDto: MasterDataBomEdgeDto list =
                 doc.Boms
@@ -1318,30 +964,19 @@ let bootstrap
                     b.Lines
                     |> List.map(fun l ->
                         {
-                            BomVersionId = b.BomVersionId
+                            BomVersionId = b.Id
                             LineId = l.LineId
-                            ParentItem = b.ParentItem
-                            ComponentItem = l.ComponentItem
+                            ParentItem = b.ParentItemId
+                            ComponentItem = l.ComponentItemId
                             QuantityPerParent = l.QuantityPerParent
                         }))
-
-            let lanesDto: MasterDataLaneRefDto list =
-                doc.TransportationLanes
-                |> List.map(fun ln ->
-                    {
-                        LaneId = ln.LaneId
-                        LaneName = ln.LaneName
-                        Origin = ln.Origin
-                        Destination = ln.Destination
-                        LifecycleState = ln.LifecycleState
-                    })
 
             let api: MasterDataModuleApi =
                 {
                     GetSummary = fun () -> Task.FromResult summary
-                    GetItems = fun () -> Task.FromResult itemsDto
+                    GetItems = fun () -> Task.FromResult doc.Items
                     GetBomEdges = fun () -> Task.FromResult bomsDto
-                    GetLanes = fun () -> Task.FromResult lanesDto
+                    GetLanes = fun () -> Task.FromResult doc.TransportationLanes
                     GetSourceReliability =
                         fun source ->
                             match Lookups.trySourceReliability doc.SourceReliabilities source with

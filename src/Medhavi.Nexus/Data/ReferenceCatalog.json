@@ -1,205 +1,205 @@
 {
   "UnitOfMeasures": [
-    { "UnitId": "EA", "UnitName": "Each", "UnitClassification": "Count", "AdoptionState": "Admitted" }
+    { "Id": "EA", "Name": "Each", "UnitClassification": "Count", "State": "Admitted" }
   ],
   "TimeZones": [
-    { "TimeZoneId": "Europe/Berlin", "DisplayName": "Central European Time", "UtcOffset": "+01:00" }
+    { "Id": "Europe/Berlin", "DisplayName": "Central European Time", "UtcOffset": "+01:00" }
   ],
   "VocabularyEntries": [
-    { "CategoryId": "ResourceGroupType", "EntryId": "RG-TYPE-ASSEMBLY", "EntryName": "Assembly Resource Group", "LifecycleState": "Active" },
-    { "CategoryId": "ResourceGroupType", "EntryId": "RG-TYPE-PACKAGING", "EntryName": "Packaging Resource Group", "LifecycleState": "Active" },
-    { "CategoryId": "ResourceType", "EntryId": "RESOURCE-TYPE-ASSEMBLY-LINE", "EntryName": "Assembly Line", "LifecycleState": "Active" },
-    { "CategoryId": "ResourceType", "EntryId": "RESOURCE-TYPE-PACKAGING-LINE", "EntryName": "Packaging Line", "LifecycleState": "Active" },
-    { "CategoryId": "CapacityMeasure", "EntryId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "EntryName": "Units per Shift", "LifecycleState": "Active" }
+    { "CategoryId": "ResourceGroupType", "Id": "RG-TYPE-ASSEMBLY", "Name": "Assembly Resource Group", "State": "Active" },
+    { "CategoryId": "ResourceGroupType", "Id": "RG-TYPE-PACKAGING", "Name": "Packaging Resource Group", "State": "Active" },
+    { "CategoryId": "ResourceType", "Id": "RESOURCE-TYPE-ASSEMBLY-LINE", "Name": "Assembly Line", "State": "Active" },
+    { "CategoryId": "ResourceType", "Id": "RESOURCE-TYPE-PACKAGING-LINE", "Name": "Packaging Line", "State": "Active" },
+    { "CategoryId": "CapacityMeasure", "Id": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "Name": "Units per Shift", "State": "Active" }
   ],
   "Calendars": [
-    { "CalendarId": "CAL-MUNICH-PLANT", "CalendarName": "Munich Plant Production Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-MUNICH-24X5", "VersionNumber": 1, "AdoptionState": "Active" },
-    { "CalendarId": "CAL-FRANKFURT-DC", "CalendarName": "Frankfurt Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-FRANKFURT-24X7", "VersionNumber": 1, "AdoptionState": "Active" },
-    { "CalendarId": "CAL-VIENNA-HUB", "CalendarName": "Vienna Hub Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-VIENNA-24X7", "VersionNumber": 1, "AdoptionState": "Active" }
+    { "Id": "CAL-MUNICH-PLANT", "Name": "Munich Plant Production Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-MUNICH-24X5", "VersionNumber": 1, "State": "Active" },
+    { "Id": "CAL-FRANKFURT-DC", "Name": "Frankfurt Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-FRANKFURT-24X7", "VersionNumber": 1, "State": "Active" },
+    { "Id": "CAL-VIENNA-HUB", "Name": "Vienna Hub Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-VIENNA-24X7", "VersionNumber": 1, "State": "Active" }
   ],
   "PlanningPeriods": [],
   "Items": [
-    { "ItemId": "Drive-1TB", "ItemName": "1 TB Drive", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 120.0, "ListPrice": 195.0, "ShelfLifeDays": 730 },
-    { "ItemId": "Drive-500GB", "ItemName": "500 GB Drive", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 75.0, "ListPrice": 115.0, "ShelfLifeDays": 730 },
-    { "ItemId": "Drive-2TB", "ItemName": "2 TB Drive", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 185.0, "ListPrice": 295.0, "ShelfLifeDays": 730 },
-    { "ItemId": "Battery-Pro", "ItemName": "Professional Battery", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 250.0, "ListPrice": 390.0, "ShelfLifeDays": 365 },
-    { "ItemId": "Battery-Legacy", "ItemName": "Legacy Battery", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 190.0, "ListPrice": 290.0, "ShelfLifeDays": 365 },
-    { "ItemId": "PowerSupply-850W", "ItemName": "850 W Power Supply", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 50.0, "ListPrice": 85.0, "ShelfLifeDays": 730 },
-    { "ItemId": "StorageController", "ItemName": "Storage Controller", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 180.0, "ListPrice": 290.0, "ShelfLifeDays": 1095 },
-    { "ItemId": "MemoryModule-512G", "ItemName": "512 GB Memory Module", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 45.0, "ListPrice": 78.0, "ShelfLifeDays": 1095 },
-    { "ItemId": "LithiumCell-48V", "ItemName": "48 V Lithium Cell", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 35.0, "ListPrice": 62.0, "ShelfLifeDays": 365 },
-    { "ItemId": "SteelChassis", "ItemName": "Steel Chassis", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 28.0, "ListPrice": 48.0, "ShelfLifeDays": 1825 },
-    { "ItemId": "ControlBoard-V2", "ItemName": "Control Board V2", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 95.0, "ListPrice": 155.0, "ShelfLifeDays": 1095 },
-    { "ItemId": "SKU-AI-STORAGE-2TB", "ItemName": "AI Storage 2 TB", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 1200.0, "ListPrice": 1850.0, "ShelfLifeDays": 730 },
-    { "ItemId": "SKU-NVME-CONTROLLER", "ItemName": "NVMe Controller", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 180.0, "ListPrice": 290.0, "ShelfLifeDays": 1095 },
-    { "ItemId": "SKU-DRIVE-1TB", "ItemName": "SKU Drive 1 TB", "UnitOfMeasureId": "EA", "LifecycleState": "Active", "StandardCogs": 120.0, "ListPrice": 195.0, "ShelfLifeDays": 730 }
+    { "Id": "Drive-1TB", "EnterpriseBusinessIdentifier": null, "Name": "1 TB Drive", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 120.0, "ListPrice": 195.0, "ShelfLifeDays": 730, "State": "Active" },
+    { "Id": "Drive-500GB", "EnterpriseBusinessIdentifier": null, "Name": "500 GB Drive", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 75.0, "ListPrice": 115.0, "ShelfLifeDays": 730, "State": "Active" },
+    { "Id": "Drive-2TB", "EnterpriseBusinessIdentifier": null, "Name": "2 TB Drive", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 185.0, "ListPrice": 295.0, "ShelfLifeDays": 730, "State": "Active" },
+    { "Id": "Battery-Pro", "EnterpriseBusinessIdentifier": null, "Name": "Professional Battery", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 250.0, "ListPrice": 390.0, "ShelfLifeDays": 365, "State": "Active" },
+    { "Id": "Battery-Legacy", "EnterpriseBusinessIdentifier": null, "Name": "Legacy Battery", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 190.0, "ListPrice": 290.0, "ShelfLifeDays": 365, "State": "Active" },
+    { "Id": "PowerSupply-850W", "EnterpriseBusinessIdentifier": null, "Name": "850 W Power Supply", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 50.0, "ListPrice": 85.0, "ShelfLifeDays": 730, "State": "Active" },
+    { "Id": "StorageController", "EnterpriseBusinessIdentifier": null, "Name": "Storage Controller", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 180.0, "ListPrice": 290.0, "ShelfLifeDays": 1095, "State": "Active" },
+    { "Id": "MemoryModule-512G", "EnterpriseBusinessIdentifier": null, "Name": "512 GB Memory Module", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 45.0, "ListPrice": 78.0, "ShelfLifeDays": 1095, "State": "Active" },
+    { "Id": "LithiumCell-48V", "EnterpriseBusinessIdentifier": null, "Name": "48 V Lithium Cell", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 35.0, "ListPrice": 62.0, "ShelfLifeDays": 365, "State": "Active" },
+    { "Id": "SteelChassis", "EnterpriseBusinessIdentifier": null, "Name": "Steel Chassis", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 28.0, "ListPrice": 48.0, "ShelfLifeDays": 1825, "State": "Active" },
+    { "Id": "ControlBoard-V2", "EnterpriseBusinessIdentifier": null, "Name": "Control Board V2", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 95.0, "ListPrice": 155.0, "ShelfLifeDays": 1095, "State": "Active" },
+    { "Id": "SKU-AI-STORAGE-2TB", "EnterpriseBusinessIdentifier": null, "Name": "AI Storage 2 TB", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 1200.0, "ListPrice": 1850.0, "ShelfLifeDays": 730, "State": "Active" },
+    { "Id": "SKU-NVME-CONTROLLER", "EnterpriseBusinessIdentifier": null, "Name": "NVMe Controller", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 180.0, "ListPrice": 290.0, "ShelfLifeDays": 1095, "State": "Active" },
+    { "Id": "SKU-DRIVE-1TB", "EnterpriseBusinessIdentifier": null, "Name": "SKU Drive 1 TB", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 120.0, "ListPrice": 195.0, "ShelfLifeDays": 730, "State": "Active" }
   ],
   "Locations": [
-    { "LocationId": "FrankfurtDC", "LocationName": "Frankfurt Distribution Center", "LocationType": "DistributionCenter", "TimeZoneId": "Europe/Berlin", "LifecycleState": "Active" },
-    { "LocationId": "MunichPlant", "LocationName": "Munich Plant", "LocationType": "Plant", "TimeZoneId": "Europe/Berlin", "LifecycleState": "Active" },
-    { "LocationId": "ViennaHub", "LocationName": "Vienna Hub", "LocationType": "Warehouse", "TimeZoneId": "Europe/Berlin", "LifecycleState": "Active" }
+    { "Id": "FrankfurtDC", "Name": "Frankfurt Distribution Center", "LocationType": "DistributionCenter", "TimeZoneId": "Europe/Berlin", "State": "Active" },
+    { "Id": "MunichPlant", "Name": "Munich Plant", "LocationType": "Plant", "TimeZoneId": "Europe/Berlin", "State": "Active" },
+    { "Id": "ViennaHub", "Name": "Vienna Hub", "LocationType": "Warehouse", "TimeZoneId": "Europe/Berlin", "State": "Active" }
   ],
   "Customers": [
-    { "CustomerId": "TitanCloud", "CustomerName": "TitanCloud", "CustomerClass": "ClassA", "LifecycleState": "Active" },
-    { "CustomerId": "GlobalLogistics", "CustomerName": "GlobalLogistics", "CustomerClass": "ClassB", "LifecycleState": "Active" },
-    { "CustomerId": "NordicMfg", "CustomerName": "NordicMfg", "CustomerClass": "ClassC", "LifecycleState": "Active" },
-    { "CustomerId": "ApexData", "CustomerName": "ApexData", "CustomerClass": "ClassB", "LifecycleState": "Active" },
-    { "CustomerId": "CUST-ACME-CORP", "CustomerName": "Acme Corp", "CustomerClass": "ClassB", "LifecycleState": "Active" }
+    { "Id": "TitanCloud", "Name": "TitanCloud", "CustomerClass": "ClassA", "State": "Active" },
+    { "Id": "GlobalLogistics", "Name": "GlobalLogistics", "CustomerClass": "ClassB", "State": "Active" },
+    { "Id": "NordicMfg", "Name": "NordicMfg", "CustomerClass": "ClassC", "State": "Active" },
+    { "Id": "ApexData", "Name": "ApexData", "CustomerClass": "ClassB", "State": "Active" },
+    { "Id": "CUST-ACME-CORP", "Name": "Acme Corp", "CustomerClass": "ClassB", "State": "Active" }
   ],
   "Suppliers": [
-    { "SupplierId": "GlobalChips", "SupplierName": "GlobalChips", "LifecycleState": "Active" },
-    { "SupplierId": "NordicCells", "SupplierName": "NordicCells", "LifecycleState": "Active" },
-    { "SupplierId": "AcmeComponents", "SupplierName": "AcmeComponents", "LifecycleState": "Active" },
-    { "SupplierId": "PrecisionFab", "SupplierName": "PrecisionFab", "LifecycleState": "Active" }
+    { "Id": "GlobalChips", "Name": "GlobalChips", "State": "Active" },
+    { "Id": "NordicCells", "Name": "NordicCells", "State": "Active" },
+    { "Id": "AcmeComponents", "Name": "AcmeComponents", "State": "Active" },
+    { "Id": "PrecisionFab", "Name": "PrecisionFab", "State": "Active" }
   ],
   "ResourceGroups": [
-    { "ResourceGroupId": "RG-MUNICH-ASSEMBLY", "ResourceGroupName": "Munich Assembly", "ResourceGroupTypeId": "RG-TYPE-ASSEMBLY", "CalendarId": "CAL-MUNICH-PLANT", "LifecycleState": "Active" },
-    { "ResourceGroupId": "RG-MUNICH-PACKAGING", "ResourceGroupName": "Munich Packaging", "ResourceGroupTypeId": "RG-TYPE-PACKAGING", "CalendarId": "CAL-MUNICH-PLANT", "LifecycleState": "Active" }
+    { "Id": "RG-MUNICH-ASSEMBLY", "Name": "Munich Assembly", "ResourceGroupTypeId": "RG-TYPE-ASSEMBLY", "CalendarId": "CAL-MUNICH-PLANT", "State": "Active" },
+    { "Id": "RG-MUNICH-PACKAGING", "Name": "Munich Packaging", "ResourceGroupTypeId": "RG-TYPE-PACKAGING", "CalendarId": "CAL-MUNICH-PLANT", "State": "Active" }
   ],
   "StandardResources": [
     {
-      "StandardResourceId": "SR-ASSEMBLY-LINE",
-      "StandardResourceName": "Assembly Line Standard",
+      "Id": "SR-ASSEMBLY-LINE",
+      "Name": "Assembly Line Standard",
       "CapabilityDescription": "Electronic component assembly",
       "ResourceTypeId": "RESOURCE-TYPE-ASSEMBLY-LINE",
       "ReferenceCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 400.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 },
       "CalendarId": "CAL-MUNICH-PLANT",
-      "LifecycleState": "Active"
+      "State": "Active"
     },
     {
-      "StandardResourceId": "SR-PACKAGING-LINE",
-      "StandardResourceName": "Packaging Line Standard",
+      "Id": "SR-PACKAGING-LINE",
+      "Name": "Packaging Line Standard",
       "CapabilityDescription": "Finished-goods packaging",
       "ResourceTypeId": "RESOURCE-TYPE-PACKAGING-LINE",
       "ReferenceCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 600.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 },
       "CalendarId": "CAL-MUNICH-PLANT",
-      "LifecycleState": "Active"
+      "State": "Active"
     }
   ],
   "Resources": [
     {
-      "ResourceId": "AssemblyLine-1",
-      "ResourceName": "Assembly Line 1",
+      "Id": "AssemblyLine-1",
+      "Name": "Assembly Line 1",
       "LocationId": "MunichPlant",
       "ResourceGroupId": "RG-MUNICH-ASSEMBLY",
       "StandardResourceId": "SR-ASSEMBLY-LINE",
       "CalendarId": "CAL-MUNICH-PLANT",
       "AssignedCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 400.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 },
-      "LifecycleState": "Active"
+      "State": "Active"
     },
     {
-      "ResourceId": "TestingCell-1",
-      "ResourceName": "Testing Cell 1",
+      "Id": "TestingCell-1",
+      "Name": "Testing Cell 1",
       "LocationId": "MunichPlant",
       "ResourceGroupId": null,
       "StandardResourceId": null,
       "CalendarId": "CAL-MUNICH-PLANT",
       "AssignedCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 224.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 },
-      "LifecycleState": "Active"
+      "State": "Active"
     },
     {
-      "ResourceId": "PackagingLine-1",
-      "ResourceName": "Packaging Line 1",
+      "Id": "PackagingLine-1",
+      "Name": "Packaging Line 1",
       "LocationId": "MunichPlant",
       "ResourceGroupId": "RG-MUNICH-PACKAGING",
       "StandardResourceId": "SR-PACKAGING-LINE",
       "CalendarId": "CAL-MUNICH-PLANT",
       "AssignedCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 600.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 },
-      "LifecycleState": "Active"
+      "State": "Active"
     },
     {
-      "ResourceId": "PLANT-MACH-01",
-      "ResourceName": "Plant Machine 01",
+      "Id": "PLANT-MACH-01",
+      "Name": "Plant Machine 01",
       "LocationId": "MunichPlant",
       "ResourceGroupId": null,
       "StandardResourceId": null,
       "CalendarId": "CAL-MUNICH-PLANT",
       "AssignedCapacity": { "CapacityMeasureId": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "OutputQuantity": 240.0, "UnitOfMeasureId": "EA", "TimePeriodMinutes": 480.0 },
-      "LifecycleState": "Active"
+      "State": "Active"
     }
   ],
   "TransportationLanes": [
-    { "LaneId": "Lane-Frankfurt-Vienna", "LaneName": "Frankfurt Distribution Center to Vienna Hub", "Origin": "FrankfurtDC", "Destination": "ViennaHub", "LifecycleState": "Active" },
-    { "LaneId": "Lane-Munich-Frankfurt", "LaneName": "Munich Plant to Frankfurt Distribution Center", "Origin": "MunichPlant", "Destination": "FrankfurtDC", "LifecycleState": "Active" },
-    { "LaneId": "Lane-Munich-Vienna", "LaneName": "Munich Plant to Vienna Hub", "Origin": "MunichPlant", "Destination": "ViennaHub", "LifecycleState": "Active" },
-    { "LaneId": "Lane-Vienna-Frankfurt", "LaneName": "Vienna Hub to Frankfurt Distribution Center", "Origin": "ViennaHub", "Destination": "FrankfurtDC", "LifecycleState": "Active" }
+    { "Id": "Lane-Frankfurt-Vienna", "Name": "Frankfurt Distribution Center to Vienna Hub", "OriginLocationId": "FrankfurtDC", "DestinationLocationId": "ViennaHub", "State": "Active" },
+    { "Id": "Lane-Munich-Frankfurt", "Name": "Munich Plant to Frankfurt Distribution Center", "OriginLocationId": "MunichPlant", "DestinationLocationId": "FrankfurtDC", "State": "Active" },
+    { "Id": "Lane-Munich-Vienna", "Name": "Munich Plant to Vienna Hub", "OriginLocationId": "MunichPlant", "DestinationLocationId": "ViennaHub", "State": "Active" },
+    { "Id": "Lane-Vienna-Frankfurt", "Name": "Vienna Hub to Frankfurt Distribution Center", "OriginLocationId": "ViennaHub", "DestinationLocationId": "FrankfurtDC", "State": "Active" }
   ],
   "Networks": [
     {
-      "NetworkId": "NET-CENTRAL-EUROPE",
-      "NetworkName": "Central Europe Supply Network",
-      "ParticipatingLocations": [ "MunichPlant", "FrankfurtDC", "ViennaHub" ],
-      "TransportationLanes": [ "Lane-Frankfurt-Vienna", "Lane-Munich-Frankfurt", "Lane-Munich-Vienna", "Lane-Vienna-Frankfurt" ],
-      "LifecycleState": "Active"
+      "Id": "NET-CENTRAL-EUROPE",
+      "Name": "Central Europe Supply Network",
+      "ParticipatingLocationIds": [ "MunichPlant", "FrankfurtDC", "ViennaHub" ],
+      "TransportationLaneIds": [ "Lane-Frankfurt-Vienna", "Lane-Munich-Frankfurt", "Lane-Munich-Vienna", "Lane-Vienna-Frankfurt" ],
+      "State": "Active"
     }
   ],
   "PlanningScopes": [
     {
-      "PlanningScopeId": "GlobalSupplyChain",
-      "ScopeName": "Global Supply Chain",
+      "Id": "GlobalSupplyChain",
+      "Name": "Global Supply Chain",
       "BoundaryStatement": "Enterprise planning scope covering Central Europe network",
-      "LifecycleState": "Active"
+      "State": "Active"
     }
   ],
   "Boms": [
     {
-      "BomVersionId": "BOM-Battery-Pro-V1",
-      "ParentItem": "Battery-Pro",
+      "Id": "BOM-Battery-Pro-V1",
+      "ParentItemId": "Battery-Pro",
       "VersionNumber": 1,
       "EffectiveDate": "2026-11-01T00:00:00Z",
       "EndDate": null,
-      "LifecycleState": "Active",
+      "State": "Active",
       "Lines": [
-        { "LineId": "BOM-Battery-Pro-V1-010", "SequenceNumber": 10, "ComponentItem": "PowerSupply-850W", "QuantityPerParent": 1.0 },
-        { "LineId": "BOM-Battery-Pro-V1-020", "SequenceNumber": 20, "ComponentItem": "LithiumCell-48V", "QuantityPerParent": 4.0 }
+        { "LineId": "BOM-Battery-Pro-V1-010", "SequenceNumber": 10, "ComponentItemId": "PowerSupply-850W", "QuantityPerParent": 1.0 },
+        { "LineId": "BOM-Battery-Pro-V1-020", "SequenceNumber": 20, "ComponentItemId": "LithiumCell-48V", "QuantityPerParent": 4.0 }
       ]
     },
     {
-      "BomVersionId": "BOM-Drive-1TB-V1",
-      "ParentItem": "Drive-1TB",
+      "Id": "BOM-Drive-1TB-V1",
+      "ParentItemId": "Drive-1TB",
       "VersionNumber": 1,
       "EffectiveDate": "2026-11-01T00:00:00Z",
       "EndDate": null,
-      "LifecycleState": "Active",
+      "State": "Active",
       "Lines": [
-        { "LineId": "BOM-Drive-1TB-V1-010", "SequenceNumber": 10, "ComponentItem": "StorageController", "QuantityPerParent": 1.0 },
-        { "LineId": "BOM-Drive-1TB-V1-020", "SequenceNumber": 20, "ComponentItem": "MemoryModule-512G", "QuantityPerParent": 2.0 },
-        { "LineId": "BOM-Drive-1TB-V1-030", "SequenceNumber": 30, "ComponentItem": "SteelChassis", "QuantityPerParent": 1.0 }
+        { "LineId": "BOM-Drive-1TB-V1-010", "SequenceNumber": 10, "ComponentItemId": "StorageController", "QuantityPerParent": 1.0 },
+        { "LineId": "BOM-Drive-1TB-V1-020", "SequenceNumber": 20, "ComponentItemId": "MemoryModule-512G", "QuantityPerParent": 2.0 },
+        { "LineId": "BOM-Drive-1TB-V1-030", "SequenceNumber": 30, "ComponentItemId": "SteelChassis", "QuantityPerParent": 1.0 }
       ]
     },
     {
-      "BomVersionId": "BOM-Drive-500GB-V1",
-      "ParentItem": "Drive-500GB",
+      "Id": "BOM-Drive-500GB-V1",
+      "ParentItemId": "Drive-500GB",
       "VersionNumber": 1,
       "EffectiveDate": "2026-11-01T00:00:00Z",
       "EndDate": null,
-      "LifecycleState": "Active",
+      "State": "Active",
       "Lines": [
-        { "LineId": "BOM-Drive-500GB-V1-010", "SequenceNumber": 10, "ComponentItem": "StorageController", "QuantityPerParent": 1.0 },
-        { "LineId": "BOM-Drive-500GB-V1-020", "SequenceNumber": 20, "ComponentItem": "SteelChassis", "QuantityPerParent": 1.0 }
+        { "LineId": "BOM-Drive-500GB-V1-010", "SequenceNumber": 10, "ComponentItemId": "StorageController", "QuantityPerParent": 1.0 },
+        { "LineId": "BOM-Drive-500GB-V1-020", "SequenceNumber": 20, "ComponentItemId": "SteelChassis", "QuantityPerParent": 1.0 }
       ]
     },
     {
-      "BomVersionId": "BOM-SKU-AI-STORAGE-2TB-V1",
-      "ParentItem": "SKU-AI-STORAGE-2TB",
+      "Id": "BOM-SKU-AI-STORAGE-2TB-V1",
+      "ParentItemId": "SKU-AI-STORAGE-2TB",
       "VersionNumber": 1,
       "EffectiveDate": "2026-11-01T00:00:00Z",
       "EndDate": null,
-      "LifecycleState": "Active",
+      "State": "Active",
       "Lines": [
-        { "LineId": "BOM-SKU-AI-STORAGE-2TB-V1-010", "SequenceNumber": 10, "ComponentItem": "SKU-NVME-CONTROLLER", "QuantityPerParent": 2.0 },
-        { "LineId": "BOM-SKU-AI-STORAGE-2TB-V1-020", "SequenceNumber": 20, "ComponentItem": "SKU-DRIVE-1TB", "QuantityPerParent": 2.0 }
+        { "LineId": "BOM-SKU-AI-STORAGE-2TB-V1-010", "SequenceNumber": 10, "ComponentItemId": "SKU-NVME-CONTROLLER", "QuantityPerParent": 2.0 },
+        { "LineId": "BOM-SKU-AI-STORAGE-2TB-V1-020", "SequenceNumber": 20, "ComponentItemId": "SKU-DRIVE-1TB", "QuantityPerParent": 2.0 }
       ]
     },
     {
-      "BomVersionId": "BOM-SKU-DRIVE-1TB-V1",
-      "ParentItem": "SKU-DRIVE-1TB",
+      "Id": "BOM-SKU-DRIVE-1TB-V1",
+      "ParentItemId": "SKU-DRIVE-1TB",
       "VersionNumber": 1,
       "EffectiveDate": "2026-11-01T00:00:00Z",
       "EndDate": null,
-      "LifecycleState": "Active",
+      "State": "Active",
       "Lines": [
-        { "LineId": "BOM-SKU-DRIVE-1TB-V1-010", "SequenceNumber": 10, "ComponentItem": "Drive-1TB", "QuantityPerParent": 1.0 }
+        { "LineId": "BOM-SKU-DRIVE-1TB-V1-010", "SequenceNumber": 10, "ComponentItemId": "Drive-1TB", "QuantityPerParent": 1.0 }
       ]
     }
   ],

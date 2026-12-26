@@ -19,18 +19,7 @@ type CoreModuleApi =
         EnterprisePicture: ApiPair<EnterprisePictureApi, EnterprisePictureQueries>
     }
 
-/// Read-only flat reference catalog summary exposed by Medhavi.MasterData.Module.bootstrap (BN-M-001 v2).
-type MasterDataItemRefDto =
-    {
-        ItemId: string
-        ItemName: string
-        UnitOfMeasureId: string
-        LifecycleState: string
-        StandardCogs: decimal
-        ListPrice: decimal
-        ShelfLifeDays: int
-    }
-
+/// Read-only flat reference catalog views exposed by Medhavi.MasterData.Module.bootstrap (BN-M-001 v3).
 type MasterDataBomEdgeDto =
     {
         BomVersionId: string
@@ -38,15 +27,6 @@ type MasterDataBomEdgeDto =
         ParentItem: string
         ComponentItem: string
         QuantityPerParent: decimal
-    }
-
-type MasterDataLaneRefDto =
-    {
-        LaneId: string
-        LaneName: string option
-        Origin: string
-        Destination: string
-        LifecycleState: string
     }
 
 type MasterDataCatalogSummaryDto =
@@ -70,9 +50,9 @@ type MasterDataCatalogSummaryDto =
 type MasterDataModuleApi =
     {
         GetSummary: unit -> System.Threading.Tasks.Task<MasterDataCatalogSummaryDto>
-        GetItems: unit -> System.Threading.Tasks.Task<MasterDataItemRefDto list>
+        GetItems: unit -> System.Threading.Tasks.Task<Item list>
         GetBomEdges: unit -> System.Threading.Tasks.Task<MasterDataBomEdgeDto list>
-        GetLanes: unit -> System.Threading.Tasks.Task<MasterDataLaneRefDto list>
+        GetLanes: unit -> System.Threading.Tasks.Task<TransportationLane list>
         GetSourceReliability: string -> System.Threading.Tasks.Task<Result<decimal, ApiError>>
     }
 

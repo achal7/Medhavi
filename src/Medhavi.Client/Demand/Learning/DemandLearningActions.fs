@@ -49,7 +49,7 @@ let deriveLearnings: ActionHandler =
                             PeriodEnd = q.EvaluationPeriodEnd
                             Wape = q.LatestMetrics.Wape
                             ForecastBias = q.LatestMetrics.ForecastBias
-                            TrackingSignal = q.LatestMetrics.TrackingSignal //|> Option.defaultValue 0.0m
+                            TrackingSignal = q.LatestMetrics.TrackingSignal
                             ForecastAccuracy = q.LatestMetrics.ForecastAccuracy
                             CompletenessScore = q.LatestMetrics.CompletenessScore
                         })

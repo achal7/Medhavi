@@ -11,6 +11,8 @@
     <Compile Include="Client.fs" />
     <Compile Include="Traceability.fs" />
 
+    <Compile Include="SemanticModel\TimeZone.fs" />
+    <Compile Include="SemanticModel\VocabularyEntry.fs" />
     <Compile Include="SemanticModel\UnitOfMeasure.fs" />
     <Compile Include="SemanticModel\Item.fs" />
     <Compile Include="SemanticModel\Location.fs" />
@@ -26,6 +28,7 @@
     <Compile Include="SemanticModel\TransportationLane.fs" />
     <Compile Include="SemanticModel\Network.fs" />
     <Compile Include="SemanticModel\BillOfMaterials.fs" />
+    <Compile Include="SemanticModel\MasterDataCatalog.fs" />
     <Compile Include="SemanticModel\Demand.fs" />
     <Compile Include="SemanticModel\Exception.fs" />
     <Compile Include="SemanticModel\ItemTransition.fs" />

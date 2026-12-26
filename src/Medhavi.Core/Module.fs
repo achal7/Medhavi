@@ -217,21 +217,38 @@ let bootstrap
                 | Ok(Some snap) ->
                     let target = ItemId.value itemId
 
-                    match snap.Items |> List.tryFind(fun i -> i.ItemId = target) with
+                    match snap.Catalog.Items |> List.tryFind(fun i -> i.Id = target) with
                     | None -> return Ok None
                     | Some itemSnap ->
+                        let itemTypeRes =
+                            match itemSnap.ItemType with
+                            | None -> Ok None
+                            | Some rawType -> VocabularyEntryId.create rawType |> Result.map Some
+
+                        let itemRolesRes =
+                            itemSnap.ItemRoles
+                            |> List.fold
+                                (fun accRes rawRole ->
+                                    match accRes with
+                                    | Error e -> Error e
+                                    | Ok acc -> VocabularyEntryId.create rawRole |> Result.map(fun r -> r :: acc))
+                                (Ok [])
+                            |> Result.map List.rev
+
                         match
                             UnitOfMeasureId.create itemSnap.UnitOfMeasureId,
-                            ReferenceLifecycle.fromString itemSnap.LifecycleState
+                            itemTypeRes,
+                            itemRolesRes,
+                            ReferenceLifecycle.fromString itemSnap.State
                         with
-                        | Ok uomId, Ok state ->
+                        | Ok uomId, Ok itemTypeOpt, Ok itemRoles, Ok state ->
                             let item: Item =
                                 {
                                     ItemIdentifier = itemId
-                                    EnterpriseBusinessIdentifier = None
-                                    ItemName = itemSnap.ItemName
-                                    ItemType = None
-                                    ItemRoles = []
+                                    EnterpriseBusinessIdentifier = itemSnap.EnterpriseBusinessIdentifier
+                                    ItemName = itemSnap.Name
+                                    ItemType = itemTypeOpt
+                                    ItemRoles = itemRoles
                                     UnitOfMeasure = uomId
                                     LifecycleState = state
                                 }
@@ -245,8 +262,10 @@ let bootstrap
                                             InfrastructureError.Serialization $"BN-M-001 invalid Item '{target}': {err}"
                                         )
                                     )
-                        | Error err, _
-                        | _, Error err ->
+                        | Error err, _, _, _
+                        | _, Error err, _, _
+                        | _, _, Error err, _
+                        | _, _, _, Error err ->
                             return
                                 Error(
                                     ApplicationError.Infrastructure(

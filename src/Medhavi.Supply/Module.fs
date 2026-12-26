@@ -930,24 +930,24 @@ let bootstrap
             }
 
         let ensureItemInMd (snap: MasterDataCatalogPublishedNotification) (itemKey: string) =
-            match snap.Items |> List.tryFind(fun i -> i.ItemId = itemKey) with
+            match snap.Catalog.Items |> List.tryFind(fun i -> i.Id = itemKey) with
             | Some item -> Ok item
             | None -> Error(ApplicationError.Domain(DomainError.notFound("Item", itemKey)))
 
         let ensureLocationInMd (snap: MasterDataCatalogPublishedNotification) (locKey: string) =
-            if snap.Locations |> List.exists(fun l -> l.LocationId = locKey) then
+            if snap.Catalog.Locations |> List.exists(fun l -> l.Id = locKey) then
                 Ok()
             else
                 Error(ApplicationError.Domain(DomainError.notFound("Location", locKey)))
 
         let ensureSupplierInMd (snap: MasterDataCatalogPublishedNotification) (supKey: string) =
-            if snap.Suppliers |> List.exists(fun s -> s.SupplierId = supKey) then
+            if snap.Catalog.Suppliers |> List.exists(fun s -> s.Id = supKey) then
                 Ok()
             else
                 Error(ApplicationError.Domain(DomainError.notFound("Supplier", supKey)))
 
         let ensureResourceInMd (snap: MasterDataCatalogPublishedNotification) (resKey: string) =
-            if snap.Resources |> List.exists(fun r -> r.ResourceId = resKey) then
+            if snap.Catalog.Resources |> List.exists(fun r -> r.Id = resKey) then
                 Ok()
             else
                 Error(ApplicationError.Domain(DomainError.notFound("PhysicalResource", resKey)))
@@ -982,19 +982,19 @@ let bootstrap
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Items |> List.exists(fun i -> i.ItemId = ItemId.value id)
+                            return snap.Catalog.Items |> List.exists(fun i -> i.Id = ItemId.value id)
                         }
                 LocationExists =
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Locations |> List.exists(fun l -> l.LocationId = LocationId.value id)
+                            return snap.Catalog.Locations |> List.exists(fun l -> l.Id = LocationId.value id)
                         }
                 SupplierExists =
                     fun id ->
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Suppliers |> List.exists(fun s -> s.SupplierId = SupplierId.value id)
+                            return snap.Catalog.Suppliers |> List.exists(fun s -> s.Id = SupplierId.value id)
                         }
                 SourceReliability =
                     fun src ->
@@ -1002,7 +1002,7 @@ let bootstrap
                             match! getMasterData() with
                             | Error err -> return Error err
                             | Ok(Some snap) ->
-                                match Map.tryFind src snap.SourceReliabilities with
+                                match Map.tryFind src snap.Catalog.SourceReliabilities with
                                 | Some score -> return Ok score
                                 | None ->
                                     return
@@ -1024,8 +1024,8 @@ let bootstrap
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
 
                             return
-                                snap.PlanningScopes
-                                |> List.exists(fun s -> s.PlanningScopeId = PlanningScopeId.value id)
+                                snap.Catalog.PlanningScopes
+                                |> List.exists(fun s -> s.Id = PlanningScopeId.value id)
                         }
                 ForecastHorizonExists = fun _ -> unratifiedPort "ForecastHorizonExists" "O2 MasterData ratification"
                 EvaluationPeriodExists = fun _ -> unratifiedPort "EvaluationPeriodExists" "O2 MasterData ratification"
@@ -1134,11 +1134,11 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let parentKey = ItemId.value itemId
-                            let! (_: MasterDataItemSnapshot) = ensureItemInMd snap parentKey |> TaskResult.ofResult
+                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap parentKey |> TaskResult.ofResult
 
                             let activeBoms =
-                                snap.Boms
-                                |> List.filter(fun b -> b.ParentItem = parentKey && b.LifecycleState = "Active")
+                                snap.Catalog.Boms
+                                |> List.filter(fun b -> b.ParentItemId = parentKey && b.State = "Active")
 
                             match activeBoms with
                             | [] -> return []
@@ -1158,21 +1158,21 @@ let bootstrap
                                             match accRes with
                                             | Error e -> Error e
                                             | Ok acc ->
-                                                match ensureItemInMd snap line.ComponentItem with
+                                                match ensureItemInMd snap line.ComponentItemId with
                                                 | Error e -> Error e
                                                 | Ok _ ->
-                                                    match ItemId.create line.ComponentItem with
+                                                    match ItemId.create line.ComponentItemId with
                                                     | Error e ->
                                                         Error(
                                                             ApplicationError.Infrastructure(
                                                                 InfrastructureError.Serialization
-                                                                    $"BN-M-001 BOM '{bom.BomVersionId}' invalid ComponentItem '{line.ComponentItem}': {e}"
+                                                                    $"BN-M-001 BOM '{bom.Id}' invalid ComponentItemId '{line.ComponentItemId}': {e}"
                                                             )
                                                         )
                                                     | Ok compId ->
                                                         match
                                                             Map.tryFind
-                                                                (parentKey, line.ComponentItem)
+                                                                (parentKey, line.ComponentItemId)
                                                                 opParams.BomEdges
                                                         with
                                                         | None ->
@@ -1180,7 +1180,7 @@ let bootstrap
                                                                 ApplicationError.Domain(
                                                                     DomainError.notFound(
                                                                         "SupplyOperationalParameters.BomEdge",
-                                                                        $"{parentKey}->{line.ComponentItem}"
+                                                                        $"{parentKey}->{line.ComponentItemId}"
                                                                     )
                                                                 )
                                                             )
@@ -1215,7 +1215,7 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let itemKey = ItemId.value itemId
-                            let! (_: MasterDataItemSnapshot) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
 
                             let! (allocs: SourcingAllocationFact list) =
                                 opParams.Suppliers
@@ -1256,7 +1256,7 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let itemKey = ItemId.value itemId
-                            let! (_: MasterDataItemSnapshot) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
                             let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
                             return opItem.LeadTimeDays
                         }
@@ -1265,7 +1265,7 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let itemKey = ItemId.value itemId
-                            let! (_: MasterDataItemSnapshot) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
                             do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
                             let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
                             return opItem.SafetyStockQty
@@ -1311,7 +1311,7 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let itemKey = ItemId.value itemId
-                            let! (_: MasterDataItemSnapshot) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
                             do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
                             let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
 
@@ -1351,7 +1351,7 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let itemKey = ItemId.value id
-                            let! (item: MasterDataItemSnapshot) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                            let! (item: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
                             let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
 
                             return
@@ -1386,19 +1386,19 @@ let bootstrap
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
 
                             let! (ids: PhysicalResourceId list) =
-                                snap.Resources
+                                snap.Catalog.Resources
                                 |> List.fold
                                     (fun accRes r ->
                                         match accRes with
                                         | Error e -> Error e
                                         | Ok acc ->
-                                            match PhysicalResourceId.create r.ResourceId with
+                                            match PhysicalResourceId.create r.Id with
                                             | Ok id -> Ok(id :: acc)
                                             | Error e ->
                                                 Error(
                                                     ApplicationError.Infrastructure(
                                                         InfrastructureError.Serialization
-                                                            $"BN-M-001 contained invalid PhysicalResourceId '{r.ResourceId}': {e}"
+                                                            $"BN-M-001 contained invalid PhysicalResourceId '{r.Id}': {e}"
                                                     )
                                                 ))
                                     (Ok [])
@@ -1462,7 +1462,7 @@ let bootstrap
                                 let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
 
                                 let costLookup =
-                                    snap.Items |> List.map(fun i -> (i.ItemId, i.StandardCogs)) |> Map.ofList
+                                    snap.Catalog.Items |> List.map(fun i -> (i.Id, i.StandardCogs)) |> Map.ofList
 
                                 let! (totalQty, totalVal) =
                                     active
@@ -1504,19 +1504,19 @@ let bootstrap
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
 
                             let! (ids: SupplierId list) =
-                                snap.Suppliers
+                                snap.Catalog.Suppliers
                                 |> List.fold
                                     (fun accRes s ->
                                         match accRes with
                                         | Error e -> Error e
                                         | Ok acc ->
-                                            match SupplierId.create s.SupplierId with
+                                            match SupplierId.create s.Id with
                                             | Ok id -> Ok(id :: acc)
                                             | Error e ->
                                                 Error(
                                                     ApplicationError.Infrastructure(
                                                         InfrastructureError.Serialization
-                                                            $"BN-M-001 contained invalid SupplierId '{s.SupplierId}': {e}"
+                                                            $"BN-M-001 contained invalid SupplierId '{s.Id}': {e}"
                                                     )
                                                 ))
                                     (Ok [])
@@ -1530,7 +1530,7 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let itemKey = ItemId.value itemId
-                            let! (mdItem: MasterDataItemSnapshot) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                            let! (mdItem: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
                             do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
                             let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
 
@@ -1551,7 +1551,7 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                             let itemKey = ItemId.value itemId
-                            let! (_: MasterDataItemSnapshot) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
                             do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
 
                             let! (candidates: SupplierCandidateFact list) =
@@ -1668,35 +1668,35 @@ let bootstrap
                         taskResult {
                             let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
 
-                            let! (_: MasterDataItemSnapshot) =
+                            let! (_: Medhavi.Contracts.SemanticModel.Item) =
                                 ensureItemInMd snap (ItemId.value itemId) |> TaskResult.ofResult
 
                             let destKey = LocationId.value destinationLocation
                             do! ensureLocationInMd snap destKey |> TaskResult.ofResult
 
                             let! (lanes: CandidateLaneFact list) =
-                                snap.Lanes
-                                |> List.filter(fun l -> l.LifecycleState = "Active" && l.Destination = destKey)
+                                snap.Catalog.TransportationLanes
+                                |> List.filter(fun l -> l.State = "Active" && l.DestinationLocationId = destKey)
                                 |> List.fold
                                     (fun accRes ln ->
                                         match accRes with
                                         | Error e -> Error e
                                         | Ok acc ->
-                                            match Map.tryFind ln.LaneId opParams.Lanes with
+                                            match Map.tryFind ln.Id opParams.Lanes with
                                             | None ->
                                                 Error(
                                                     ApplicationError.Domain(
                                                         DomainError.notFound(
                                                             "SupplyOperationalParameters.Lane",
-                                                            ln.LaneId
+                                                            ln.Id
                                                         )
                                                     )
                                                 )
                                             | Some opLane ->
                                                 match
-                                                    TransportationLaneId.create ln.LaneId,
-                                                    LocationId.create ln.Origin,
-                                                    LocationId.create ln.Destination
+                                                    TransportationLaneId.create ln.Id,
+                                                    LocationId.create ln.OriginLocationId,
+                                                    LocationId.create ln.DestinationLocationId
                                                 with
                                                 | Ok laneId, Ok srcLoc, Ok dstLoc ->
                                                     Ok(
@@ -1716,7 +1716,7 @@ let bootstrap
                                                     Error(
                                                         ApplicationError.Infrastructure(
                                                             InfrastructureError.Serialization
-                                                                $"BN-M-001 invalid lane '{ln.LaneId}': {e}"
+                                                                $"BN-M-001 invalid lane '{ln.Id}': {e}"
                                                         )
                                                     ))
                                     (Ok [])

@@ -10,11 +10,14 @@ open Medhavi.Contracts
 // ---------- DTO ----------
 // Traceability: SE-C-033 Calendar read-side DTO
 type Calendar =
-    { Id: string
-      Name: string
-      TimeZoneId: string
-      IntervalsCount: int
-      State: string }
+    {
+        Id: string
+        Name: string
+        TimeZoneId: string
+        CalendarDefinitionReference: string
+        VersionNumber: int
+        State: string
+    }
 
 type CalendarIntervalDto =
     { StartIso: string

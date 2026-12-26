@@ -237,11 +237,11 @@ let private runAsync (args: string array) : Task<int> =
 
                     printfn "========================================================="
                     printfn "  Medhavi APS Server Starting"
-                    printfn "  Port:        %d" nexusConfig.Server.Port
-                    printfn "  Theme:       %s" nexusConfig.Radzen.Theme
-                    printfn "  Seed:        %b" nexusConfig.Seed.Enabled
-                    printfn "  Dashboard:   http://localhost:%d" nexusConfig.Server.Port
-                    printfn "  Health:      http://localhost:%d/health" nexusConfig.Server.Port
+                    printfn $"  Port:        %d{nexusConfig.Server.Port}"
+                    printfn $"  Theme:       %s{nexusConfig.Radzen.Theme}"
+                    printfn $"  Seed:        %b{nexusConfig.Seed.Enabled}"
+                    printfn $"  Dashboard:   http://localhost:%d{nexusConfig.Server.Port}"
+                    printfn $"  Health:      http://localhost:%d{nexusConfig.Server.Port}/health"
                     printfn "========================================================="
 
                     do! app.RunAsync()

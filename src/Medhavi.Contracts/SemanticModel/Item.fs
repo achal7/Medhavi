@@ -15,13 +15,18 @@ type ItemType =
 
 // ---------- DTO ----------
 type Item =
-    { Id: string
-      EnterpriseBusinessIdentifier: string option
-      Name: string
-      ItemType: ItemType
-      ItemRoles: string list
-      UnitOfMeasureId: string
-      State: string }
+    {
+        Id: string
+        EnterpriseBusinessIdentifier: string option
+        Name: string
+        ItemType: string option
+        ItemRoles: string list
+        UnitOfMeasureId: string
+        StandardCogs: decimal
+        ListPrice: decimal
+        ShelfLifeDays: int
+        State: string
+    }
 
 // ---------- Command Payloads ----------
 type CreateItemReq =

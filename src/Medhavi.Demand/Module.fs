@@ -441,8 +441,8 @@ let bootstrap
 
                     let exists =
                         match entityType with
-                        | "Item" -> snap.Items |> List.exists(fun i -> i.ItemId = entityId)
-                        | _ -> snap.Customers |> List.exists(fun c -> c.CustomerId = entityId)
+                        | "Item" -> snap.Catalog.Items |> List.exists(fun i -> i.Id = entityId)
+                        | _ -> snap.Catalog.Customers |> List.exists(fun c -> c.Id = entityId)
 
                     if not exists then
                         return! TaskResult.fail(ApplicationError.Domain(DomainError.notFound(entityType, entityId)))
@@ -458,21 +458,21 @@ let bootstrap
                         taskResult {
                             let! snap = requireMd()
                             let key = ItemId.value id
-                            return snap.Items |> List.exists(fun i -> i.ItemId = key)
+                            return snap.Catalog.Items |> List.exists(fun i -> i.Id = key)
                         }
                 IsLocationExists =
                     fun id ->
                         taskResult {
                             let! snap = requireMd()
                             let key = LocationId.value id
-                            return snap.Locations |> List.exists(fun l -> l.LocationId = key)
+                            return snap.Catalog.Locations |> List.exists(fun l -> l.Id = key)
                         }
                 IsPlanningScopeExists =
                     fun id ->
                         taskResult {
                             let! snap = requireMd()
                             let key = PlanningScopeId.value id
-                            return snap.PlanningScopes |> List.exists(fun s -> s.PlanningScopeId = key)
+                            return snap.Catalog.PlanningScopes |> List.exists(fun s -> s.Id = key)
                         }
                 SourceReliability =
                     fun src ->
@@ -480,7 +480,7 @@ let bootstrap
                             match! getMasterData() with
                             | Error err -> return Error err
                             | Ok(Some snap) ->
-                                match Map.tryFind src snap.SourceReliabilities with
+                                match Map.tryFind src snap.Catalog.SourceReliabilities with
                                 | Some score -> return Ok score
                                 | None ->
                                     return
@@ -499,7 +499,7 @@ let bootstrap
                 GetHistoricalObservations =
                     fun scopeId lookbackWindow asOf ->
                         // Note: SE-D-001 DemandObservation is enterprise-wide (has no PlanningScopeId);
-                        // validate scope exists in BN-M-001 v2 and filter strictly to Accepted observations within [asOf - lookbackWindow, asOf].
+                        // validate scope exists in BN-M-001 v3 and filter strictly to Accepted observations within [asOf - lookbackWindow, asOf].
                         taskResult {
                             if lookbackWindow <= TimeSpan.Zero then
                                 return!
@@ -511,7 +511,7 @@ let bootstrap
                                 let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
                                 let scopeKey = PlanningScopeId.value scopeId
 
-                                if not(snap.PlanningScopes |> List.exists(fun s -> s.PlanningScopeId = scopeKey)) then
+                                if not(snap.Catalog.PlanningScopes |> List.exists(fun s -> s.Id = scopeKey)) then
                                     return!
                                         TaskResult.fail(
                                             ApplicationError.Domain(DomainError.notFound("PlanningScope", scopeKey))

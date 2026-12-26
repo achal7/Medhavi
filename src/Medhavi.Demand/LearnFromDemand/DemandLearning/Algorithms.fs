@@ -139,41 +139,51 @@ let analyseOverrideEffectiveness
                     + " units."
 
                 let opportunity: ImprovementOpportunity =
-                    { OpportunityId = "opp-override-limit-" + plannerId.ToLowerInvariant()
-                      TargetCapability = "ForecastDemand"
-                      TargetPolicyId = "PO-D-022"
-                      ProposedParameterChange =
-                        "Reduce manual override deviation limits from +-50% to +-25% for Planner '" + plannerId + "'"
-                      ExpectedBenefit =
-                        "Expected accuracy recovery of " + avgAccuracyLoss.ToString("N2") + " units per cycle"
-                      InterventionConfidence = policy.InterventionConfidenceHigh }
+                    {
+                        OpportunityId = "opp-override-limit-" + plannerId.ToLowerInvariant()
+                        TargetCapability = "ForecastDemand"
+                        TargetPolicyId = "PO-D-022"
+                        ProposedParameterChange =
+                            "Reduce manual override deviation limits from +-50% to +-25% for Planner '"
+                            + plannerId
+                            + "'"
+                        ExpectedBenefit =
+                            "Expected accuracy recovery of " + avgAccuracyLoss.ToString("N2") + " units per cycle"
+                        InterventionConfidence = policy.InterventionConfidenceHigh
+                    }
 
                 let evidenceRefs =
                     ovs
                     |> List.map(fun o ->
-                        { ArtifactType = "PlannerOverride"
-                          ArtifactId = o.PublicationId
-                          PeriodStart = o.OverriddenAt
-                          PeriodEnd = o.OverriddenAt
-                          SummaryStatistics =
-                            [ "OriginalValue", o.OriginalValue
-                              "OverrideValue", o.OverrideValue
-                              match o.ActualValue with
-                              | Some act -> "ActualValue", act
-                              | None -> () ]
-                            |> Map.ofList })
+                        {
+                            ArtifactType = "PlannerOverride"
+                            ArtifactId = o.PublicationId
+                            PeriodStart = o.OverriddenAt
+                            PeriodEnd = o.OverriddenAt
+                            SummaryStatistics =
+                                [
+                                    "OriginalValue", o.OriginalValue
+                                    "OverrideValue", o.OverrideValue
+                                    match o.ActualValue with
+                                    | Some act -> "ActualValue", act
+                                    | None -> ()
+                                ]
+                                |> Map.ofList
+                        })
 
                 Some
-                    { Id = learningId
-                      Scope = scope
-                      LearningType = LearningType.OverrideEffectiveness
-                      LearningStatement = statement
-                      PatternConfidence = confidence
-                      InterventionConfidence = policy.InterventionConfidenceHigh
-                      SupportingEvidence = evidenceRefs
-                      ImprovementOpportunities = [ opportunity ]
-                      PolicyVersion = "PO-D-048:v" + (string policy.Version)
-                      CreatedAt = timestamp }
+                    {
+                        Id = learningId
+                        Scope = scope
+                        LearningType = LearningType.OverrideEffectiveness
+                        LearningStatement = statement
+                        PatternConfidence = confidence
+                        InterventionConfidence = policy.InterventionConfidenceHigh
+                        SupportingEvidence = evidenceRefs
+                        ImprovementOpportunities = [ opportunity ]
+                        PolicyVersion = "PO-D-048:v" + (string policy.Version)
+                        CreatedAt = timestamp
+                    }
             else
                 None)
 
@@ -233,38 +243,46 @@ let analyseBiasPatterns
                 + " consecutive periods."
 
             let opportunity: ImprovementOpportunity =
-                { OpportunityId = "opp-bias-recalibration"
-                  TargetCapability = "ForecastDemand"
-                  TargetPolicyId = "PO-D-017"
-                  ProposedParameterChange = "Recalibrate trend smoothing parameter beta or apply damped trend model"
-                  ExpectedBenefit = "Expected bias reduction towards 0 (from " + avgBias.ToString("F2") + ")"
-                  InterventionConfidence = policy.InterventionConfidenceMedium }
+                {
+                    OpportunityId = "opp-bias-recalibration"
+                    TargetCapability = "ForecastDemand"
+                    TargetPolicyId = "PO-D-017"
+                    ProposedParameterChange = "Recalibrate trend smoothing parameter beta or apply damped trend model"
+                    ExpectedBenefit = "Expected bias reduction towards 0 (from " + avgBias.ToString("F2") + ")"
+                    InterventionConfidence = policy.InterventionConfidenceMedium
+                }
 
             let evidenceRefs =
                 sortedAssessments
                 |> List.map(fun a ->
-                    { ArtifactType = "ForecastQualityAssessment"
-                      ArtifactId = PlanningScopeId.value a.Scope
-                      PeriodStart = a.PeriodStart
-                      PeriodEnd = a.PeriodEnd
-                      SummaryStatistics =
-                        [ "Wape", a.Wape
-                          "ForecastBias", a.ForecastBias
-                          match a.TrackingSignal with
-                          | Some ts -> yield "TrackingSignal", ts
-                          | None -> () ]
-                        |> Map.ofList })
+                    {
+                        ArtifactType = "ForecastQualityAssessment"
+                        ArtifactId = PlanningScopeId.value a.Scope
+                        PeriodStart = a.PeriodStart
+                        PeriodEnd = a.PeriodEnd
+                        SummaryStatistics =
+                            ("Wape", a.Wape)
+                            :: ("ForecastBias", a.ForecastBias)
+                            :: (match a.TrackingSignal with
+                                | Some ts -> [ ("TrackingSignal", ts) ]
+                                | None -> [])
+                            |> Map.ofList
+                    })
 
-            [ { Id = learningId
-                Scope = scope
-                LearningType = LearningType.ForecastBiasPattern
-                LearningStatement = statement
-                PatternConfidence = confidence
-                InterventionConfidence = policy.InterventionConfidenceMedium
-                SupportingEvidence = evidenceRefs
-                ImprovementOpportunities = [ opportunity ]
-                PolicyVersion = "PO-D-048:v" + (string policy.Version)
-                CreatedAt = timestamp } ]
+            [
+                {
+                    Id = learningId
+                    Scope = scope
+                    LearningType = LearningType.ForecastBiasPattern
+                    LearningStatement = statement
+                    PatternConfidence = confidence
+                    InterventionConfidence = policy.InterventionConfidenceMedium
+                    SupportingEvidence = evidenceRefs
+                    ImprovementOpportunities = [ opportunity ]
+                    PolicyVersion = "PO-D-048:v" + (string policy.Version)
+                    CreatedAt = timestamp
+                }
+            ]
         else
             []
 
@@ -309,32 +327,40 @@ let analyseModelDegradation
                 + "%)."
 
             let opportunity: ImprovementOpportunity =
-                { OpportunityId = "opp-model-recompetition"
-                  TargetCapability = "ForecastDemand"
-                  TargetPolicyId = "PO-D-017"
-                  ProposedParameterChange = "Trigger champion model re-competition and feature re-selection"
-                  ExpectedBenefit = "Expected WAPE recovery of at least " + totalDegradation.ToString("N1") + "%"
-                  InterventionConfidence = policy.InterventionConfidenceHigh }
+                {
+                    OpportunityId = "opp-model-recompetition"
+                    TargetCapability = "ForecastDemand"
+                    TargetPolicyId = "PO-D-017"
+                    ProposedParameterChange = "Trigger champion model re-competition and feature re-selection"
+                    ExpectedBenefit = "Expected WAPE recovery of at least " + totalDegradation.ToString("N1") + "%"
+                    InterventionConfidence = policy.InterventionConfidenceHigh
+                }
 
             let evidenceRefs =
                 sortedAssessments
                 |> List.map(fun a ->
-                    { ArtifactType = "ForecastQualityAssessment"
-                      ArtifactId = PlanningScopeId.value a.Scope
-                      PeriodStart = a.PeriodStart
-                      PeriodEnd = a.PeriodEnd
-                      SummaryStatistics = [ "Wape", a.Wape; "ForecastAccuracy", a.ForecastAccuracy ] |> Map.ofList })
+                    {
+                        ArtifactType = "ForecastQualityAssessment"
+                        ArtifactId = PlanningScopeId.value a.Scope
+                        PeriodStart = a.PeriodStart
+                        PeriodEnd = a.PeriodEnd
+                        SummaryStatistics = [ "Wape", a.Wape; "ForecastAccuracy", a.ForecastAccuracy ] |> Map.ofList
+                    })
 
-            [ { Id = learningId
-                Scope = scope
-                LearningType = LearningType.ModelPerformanceDegradation
-                LearningStatement = statement
-                PatternConfidence = policy.PatternConfidenceHigh
-                InterventionConfidence = policy.InterventionConfidenceHigh
-                SupportingEvidence = evidenceRefs
-                ImprovementOpportunities = [ opportunity ]
-                PolicyVersion = "PO-D-048:v" + (string policy.Version)
-                CreatedAt = timestamp } ]
+            [
+                {
+                    Id = learningId
+                    Scope = scope
+                    LearningType = LearningType.ModelPerformanceDegradation
+                    LearningStatement = statement
+                    PatternConfidence = policy.PatternConfidenceHigh
+                    InterventionConfidence = policy.InterventionConfidenceHigh
+                    SupportingEvidence = evidenceRefs
+                    ImprovementOpportunities = [ opportunity ]
+                    PolicyVersion = "PO-D-048:v" + (string policy.Version)
+                    CreatedAt = timestamp
+                }
+            ]
         else
             []
 
@@ -398,38 +424,44 @@ let analysePolicyAndClassificationEffectiveness
                     + " post-change periods)."
 
                 let opportunity: ImprovementOpportunity =
-                    { OpportunityId = "opp-ratify-classification-" + change.EntityId.ToLowerInvariant()
-                      TargetCapability = "ClassifyDemand"
-                      TargetPolicyId = "PO-D-037"
-                      ProposedParameterChange =
-                        "Ratify '"
-                        + change.NewClassification
-                        + "' classification policy threshold for "
-                        + change.EntityType
-                        + " category"
-                      ExpectedBenefit = "Maintains sustained +" + lift.ToString("N1") + "% WAPE accuracy lift"
-                      InterventionConfidence = policy.InterventionConfidenceHigh }
+                    {
+                        OpportunityId = "opp-ratify-classification-" + change.EntityId.ToLowerInvariant()
+                        TargetCapability = "ClassifyDemand"
+                        TargetPolicyId = "PO-D-037"
+                        ProposedParameterChange =
+                            "Ratify '"
+                            + change.NewClassification
+                            + "' classification policy threshold for "
+                            + change.EntityType
+                            + " category"
+                        ExpectedBenefit = "Maintains sustained +" + lift.ToString("N1") + "% WAPE accuracy lift"
+                        InterventionConfidence = policy.InterventionConfidenceHigh
+                    }
 
                 let evidenceRefs =
                     (beforeQuality @ afterQuality)
                     |> List.map(fun q ->
-                        { ArtifactType = "ForecastQualityAssessment"
-                          ArtifactId = PlanningScopeId.value q.Scope
-                          PeriodStart = q.PeriodStart
-                          PeriodEnd = q.PeriodEnd
-                          SummaryStatistics = [ "Wape", q.Wape ] |> Map.ofList })
+                        {
+                            ArtifactType = "ForecastQualityAssessment"
+                            ArtifactId = PlanningScopeId.value q.Scope
+                            PeriodStart = q.PeriodStart
+                            PeriodEnd = q.PeriodEnd
+                            SummaryStatistics = [ "Wape", q.Wape ] |> Map.ofList
+                        })
 
                 Some
-                    { Id = learningId
-                      Scope = scope
-                      LearningType = LearningType.ClassificationImpact
-                      LearningStatement = statement
-                      PatternConfidence = policy.PatternConfidenceHigh
-                      InterventionConfidence = policy.InterventionConfidenceHigh
-                      SupportingEvidence = evidenceRefs
-                      ImprovementOpportunities = [ opportunity ]
-                      PolicyVersion = "PO-D-048:v" + (string policy.Version)
-                      CreatedAt = timestamp }
+                    {
+                        Id = learningId
+                        Scope = scope
+                        LearningType = LearningType.ClassificationImpact
+                        LearningStatement = statement
+                        PatternConfidence = policy.PatternConfidenceHigh
+                        InterventionConfidence = policy.InterventionConfidenceHigh
+                        SupportingEvidence = evidenceRefs
+                        ImprovementOpportunities = [ opportunity ]
+                        PolicyVersion = "PO-D-048:v" + (string policy.Version)
+                        CreatedAt = timestamp
+                    }
             else
                 None)
 
@@ -467,35 +499,41 @@ let analyseRecurringExceptionPatterns
                 + "' exception alerts within the evaluation horizon, indicating chronic demand instability."
 
             let opportunity: ImprovementOpportunity =
-                { OpportunityId = "opp-buffer-recalibration-" + entityId.ToLowerInvariant()
-                  TargetCapability = "PrioritizeDemand"
-                  TargetPolicyId = "PO-D-044"
-                  ProposedParameterChange =
-                    "Adjust safety stock and exception tolerance buffer for " + entityType + " '" + entityId + "'"
-                  ExpectedBenefit = "Reduces operational exception frequency and stockout risk"
-                  InterventionConfidence = policy.InterventionConfidenceMedium }
+                {
+                    OpportunityId = "opp-buffer-recalibration-" + entityId.ToLowerInvariant()
+                    TargetCapability = "PrioritizeDemand"
+                    TargetPolicyId = "PO-D-044"
+                    ProposedParameterChange =
+                        "Adjust safety stock and exception tolerance buffer for " + entityType + " '" + entityId + "'"
+                    ExpectedBenefit = "Reduces operational exception frequency and stockout risk"
+                    InterventionConfidence = policy.InterventionConfidenceMedium
+                }
 
             let evidenceRefs =
                 cluster
                 |> List.map(fun e ->
-                    { ArtifactType = "DemandExceptionEvidence"
-                      ArtifactId = entityType + ":" + entityId
-                      PeriodStart = e.DetectedAt
-                      PeriodEnd = e.DetectedAt
-                      SummaryStatistics =
-                        [ "MetricValue", e.MetricValue; "ThresholdValue", e.ThresholdValue ] |> Map.ofList })
+                    {
+                        ArtifactType = "DemandExceptionEvidence"
+                        ArtifactId = entityType + ":" + entityId
+                        PeriodStart = e.DetectedAt
+                        PeriodEnd = e.DetectedAt
+                        SummaryStatistics =
+                            [ "MetricValue", e.MetricValue; "ThresholdValue", e.ThresholdValue ] |> Map.ofList
+                    })
 
             Some
-                { Id = learningId
-                  Scope = scope
-                  LearningType = LearningType.RecurringExceptionPattern
-                  LearningStatement = statement
-                  PatternConfidence = policy.PatternConfidenceMedium
-                  InterventionConfidence = policy.InterventionConfidenceMedium
-                  SupportingEvidence = evidenceRefs
-                  ImprovementOpportunities = [ opportunity ]
-                  PolicyVersion = "PO-D-048:v" + (string policy.Version)
-                  CreatedAt = timestamp }
+                {
+                    Id = learningId
+                    Scope = scope
+                    LearningType = LearningType.RecurringExceptionPattern
+                    LearningStatement = statement
+                    PatternConfidence = policy.PatternConfidenceMedium
+                    InterventionConfidence = policy.InterventionConfidenceMedium
+                    SupportingEvidence = evidenceRefs
+                    ImprovementOpportunities = [ opportunity ]
+                    PolicyVersion = "PO-D-048:v" + (string policy.Version)
+                    CreatedAt = timestamp
+                }
         else
             None)
 

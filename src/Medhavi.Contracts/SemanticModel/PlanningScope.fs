@@ -8,10 +8,12 @@ open System.Threading.Tasks
 open Medhavi.Contracts
 
 type PlanningScope =
-    { Id: string
-      Name: string
-      BoundaryDefinition: string
-      State: string }
+    {
+        Id: string
+        Name: string
+        BoundaryStatement: string option
+        State: string
+    }
 
 type CreatePlanningScopeReq =
     { Id: string

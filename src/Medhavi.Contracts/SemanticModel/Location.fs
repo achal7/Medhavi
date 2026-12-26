@@ -22,11 +22,13 @@ type LocationType =
 
 // ---------- DTO ----------
 type Location =
-    { Id: string
-      Name: string
-      LocationType: LocationType
-      TimeZoneId: string
-      State: string }
+    {
+        Id: string
+        Name: string
+        LocationType: string
+        TimeZoneId: string
+        State: string
+    }
 
 // ---------- Command Payloads ----------
 type CreateLocationReq =

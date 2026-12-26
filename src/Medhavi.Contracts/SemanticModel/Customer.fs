@@ -19,7 +19,7 @@ type Customer =
     {
         Id: string
         Name: string
-        CustomerClass: CustomerClass
+        CustomerClass: string
         State: string
     }
 
