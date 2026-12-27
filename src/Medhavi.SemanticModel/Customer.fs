@@ -14,12 +14,17 @@ type CustomerClass =
     | ClassC
     | ClassD
 
-    static member fromString(cvalue: string) =
-        match cvalue.ToLower() with
-        | "classa" -> ClassA
-        | "classb" -> ClassB
-        | "classc" -> ClassC
-        | _ -> ClassD
+module CustomerClass =
+    let fromString (raw: string) : Result<CustomerClass, SemanticValidationError> =
+        Invariants.parseEnum
+            "CustomerClass"
+            [
+                "ClassA", ClassA
+                "ClassB", ClassB
+                "ClassC", ClassC
+                "ClassD", ClassD
+            ]
+            raw
 
 /// SE-C-003 Customer
 type Customer =

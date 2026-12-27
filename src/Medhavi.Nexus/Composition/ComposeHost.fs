@@ -96,7 +96,7 @@ let composeAll
         let promiseCfg = config.Modules.Promise
 
         let! (masterDataMod: HostedModule<MasterDataModuleApi>) =
-            Medhavi.MasterData.Module.bootstrap masterDataCfg platform.Environment
+            Medhavi.MasterData.Module.bootstrap masterDataCfg platform.Environment ct
 
         let! (coreMod: HostedModule<CoreModuleApi>) =
             task {

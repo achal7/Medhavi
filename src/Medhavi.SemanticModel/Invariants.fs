@@ -8,6 +8,16 @@ let createStringId (ctor: string -> 'Id) (fieldName: string) (value: string) : R
     else
         Ok(ctor value)
 
+let parseEnum<'T> (objectName: string) (table: (string * 'T) list) (raw: string) : Result<'T, SemanticValidationError> =
+    if isNull raw then
+        Error(InvariantViolation(objectName, $"{objectName} cannot be null."))
+    else
+        let trimmed = raw.Trim()
+
+        match table |> List.tryFind(fun (label, _) -> String.Equals(label, trimmed, StringComparison.OrdinalIgnoreCase)) with
+        | Some(_, value) -> Ok value
+        | None -> Error(InvariantViolation(objectName, $"Unrecognized {objectName} '{trimmed}'."))
+
 let firstError (checks: Result<unit, SemanticValidationError> list) : Result<unit, SemanticValidationError> =
     checks
     |> List.tryPick (function

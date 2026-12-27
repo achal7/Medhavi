@@ -14,6 +14,16 @@ type AdoptionState =
     | Retired
 
 module AdoptionState =
+    let fromString (raw: string) : Result<AdoptionState, SemanticValidationError> =
+        Invariants.parseEnum
+            "AdoptionState"
+            [
+                "Admitted", Admitted
+                "Deprecated", Deprecated
+                "Retired", Retired
+            ]
+            raw
+
     let validateTransition (fromState: AdoptionState) (toState: AdoptionState) : Result<unit, SemanticValidationError> =
         match fromState, toState with
         | AdoptionState.Admitted, AdoptionState.Deprecated

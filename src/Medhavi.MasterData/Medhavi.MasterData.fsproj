@@ -14,8 +14,20 @@
   </ItemGroup>
 
     <ItemGroup>
+      <Compile Include="ArsIdentifiers.fs" />
+      <Compile Include="Types.fs" />
       <Compile Include="Lookups.fs" />
       <Compile Include="QueryPorts.fs" />
+      <Compile Include="Snapshot\Model.fs" />
+      <Compile Include="Snapshot\Policies.fs" />
+      <Compile Include="Snapshot\Algorithms.fs" />
+      <Compile Include="Snapshot\Rules.fs" />
+      <Compile Include="Snapshot\Decisions.fs" />
+      <Compile Include="Snapshot\Behaviors.fs" />
+      <Compile Include="Snapshot\Projections.fs" />
+      <Compile Include="Snapshot\ACL.fs" />
+      <Compile Include="Snapshot\Capabilities.fs" />
+      <Compile Include="Snapshot\Workflows.fs" />
       <Compile Include="Module.fs" />
     </ItemGroup>
 

@@ -8,12 +8,15 @@ type ReferenceLifecycleState =
 
 module ReferenceLifecycle =
 
-    let fromString (state: string) =
-        match state.ToLower() with
-        | "active" -> Ok Active
-        | "inactive" -> Ok Inactive
-        | "retired" -> Ok Retired
-        | _ -> Error(InvariantViolation("ReferenceLifecycle", $"Invalid lifecycle state: {state}"))
+    let fromString (state: string) : Result<ReferenceLifecycleState, SemanticValidationError> =
+        Invariants.parseEnum
+            "ReferenceLifecycle"
+            [
+                "Active", Active
+                "Inactive", Inactive
+                "Retired", Retired
+            ]
+            state
 
     let validateTransition
         (fromState: ReferenceLifecycleState)

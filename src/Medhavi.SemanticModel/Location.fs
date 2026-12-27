@@ -13,6 +13,16 @@ type LocationLifecycleState =
     | Closed
 
 module LocationLifecycleState =
+    let fromString (raw: string) : Result<LocationLifecycleState, SemanticValidationError> =
+        Invariants.parseEnum
+            "LocationLifecycleState"
+            [
+                "Active", Active
+                "Inactive", Inactive
+                "Closed", Closed
+            ]
+            raw
+
     let validateTransition
         (fromState: LocationLifecycleState)
         (toState: LocationLifecycleState)
@@ -36,6 +46,24 @@ type LocationType =
     | Depot
     | Terminal
     | Other
+
+module LocationType =
+    let fromString (raw: string) : Result<LocationType, SemanticValidationError> =
+        Invariants.parseEnum
+            "LocationType"
+            [
+                "Plant", Plant
+                "DistributionCenter", DistributionCenter
+                "Warehouse", Warehouse
+                "Store", Store
+                "CustomerSite", CustomerSite
+                "SupplierSite", SupplierSite
+                "Port", Port
+                "Depot", Depot
+                "Terminal", Terminal
+                "Other", Other
+            ]
+            raw
 
 /// SE-C-002 Location
 type Location =

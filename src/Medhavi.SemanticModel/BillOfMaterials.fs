@@ -20,6 +20,17 @@ type BomLifecycleState =
     | Archived
 
 module BomLifecycleState =
+    let fromString (raw: string) : Result<BomLifecycleState, SemanticValidationError> =
+        Invariants.parseEnum
+            "BomLifecycleState"
+            [
+                "Draft", Draft
+                "Active", Active
+                "Superseded", Superseded
+                "Archived", Archived
+            ]
+            raw
+
     let validateTransition
         (fromState: BomLifecycleState)
         (toState: BomLifecycleState)

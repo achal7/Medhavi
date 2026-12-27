@@ -19,6 +19,16 @@ type CalendarAdoptionState =
     | Retired
 
 module CalendarAdoptionState =
+    let fromString (raw: string) : Result<CalendarAdoptionState, SemanticValidationError> =
+        Invariants.parseEnum
+            "CalendarAdoptionState"
+            [
+                "Active", Active
+                "Superseded", Superseded
+                "Retired", Retired
+            ]
+            raw
+
     let validateTransition
         (fromState: CalendarAdoptionState)
         (toState: CalendarAdoptionState)

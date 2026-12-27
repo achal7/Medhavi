@@ -13,6 +13,16 @@ type GovernedCatalogState =
     | Retired
 
 module GovernedCatalogState =
+    let fromString (raw: string) : Result<GovernedCatalogState, SemanticValidationError> =
+        Invariants.parseEnum
+            "GovernedCatalogState"
+            [
+                "Active", Active
+                "Deprecated", Deprecated
+                "Retired", Retired
+            ]
+            raw
+
     let validateTransition
         (fromState: GovernedCatalogState)
         (toState: GovernedCatalogState)
