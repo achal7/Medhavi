@@ -1,5 +1,3 @@
-/// Opaque Bounded-Context Hosting Boundary for Medhavi.MasterData (Domain Code M, O2 ratified).
-/// Thin shell delegating validation, materiality, event-sourcing, and outbox publication to Snapshot/*.
 module Medhavi.MasterData.Module
 
 open System
@@ -21,7 +19,8 @@ let bootstrap
     : TaskResult<HostedModule<MasterDataModuleApi>, StartupError> =
     taskResult {
         if String.IsNullOrWhiteSpace config.CatalogDocumentKey then
-            return! TaskResult.fail(StartupError.InvalidConfiguration(moduleName, "CatalogDocumentKey cannot be empty."))
+            return!
+                TaskResult.fail(StartupError.InvalidConfiguration(moduleName, "CatalogDocumentKey cannot be empty."))
         else
             let dataSource = Capabilities.createReadOnlyDocSource platform.ReadOnlyDocs config.CatalogDocumentKey
 

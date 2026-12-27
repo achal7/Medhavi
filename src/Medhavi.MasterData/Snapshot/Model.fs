@@ -1,5 +1,4 @@
 /// Owned aggregate state machine for MasterDataCatalogSnapshot (CA-M-003, EV-M-003..005).
-/// Pure domain model — NO Medhavi.Contracts references.
 module Medhavi.MasterData.Snapshot.Model
 
 open Medhavi.SemanticModel
@@ -21,8 +20,7 @@ type SnapshotState =
     | Superseded of metadata: SnapshotMetadata
     | Rejected of version: CatalogVersion * errors: CatalogValidationError list * rejectedAt: Timestamp
 
-type SnapshotCommand =
-    | ValidateAndPublishCatalog of input: CatalogData * occurredAt: Timestamp
+type SnapshotCommand = ValidateAndPublishCatalog of input: CatalogData * occurredAt: Timestamp
 
 /// Enterprise Events owned by MasterDataCatalogSnapshot (EV-M-003, EV-M-004, EV-M-005).
 type SnapshotEvent =
@@ -31,10 +29,7 @@ type SnapshotEvent =
         fingerprint: ContentFingerprint *
         entityCounts: CatalogEntityCounts *
         occurredAt: Timestamp
-    | CatalogSnapshotRejected of
-        version: CatalogVersion *
-        errors: CatalogValidationError list *
-        occurredAt: Timestamp
+    | CatalogSnapshotRejected of version: CatalogVersion * errors: CatalogValidationError list * occurredAt: Timestamp
     | CatalogSnapshotPublished of
         version: CatalogVersion *
         superseded: CatalogVersion option *
@@ -65,7 +60,16 @@ let evolve (evt: SnapshotEvent) (state: SnapshotState option) : SnapshotState op
             | Some(Published meta) -> Some meta.Version
             | _ -> None
 
-        Some(Validated { Version = version; Fingerprint = fingerprint; EntityCounts = counts; OccurredAt = occurredAt; SupersededVersion = prev })
+        Some(
+            Validated
+                {
+                    Version = version
+                    Fingerprint = fingerprint
+                    EntityCounts = counts
+                    OccurredAt = occurredAt
+                    SupersededVersion = prev
+                }
+        )
     | CatalogSnapshotRejected(version, errors, occurredAt) -> Some(Rejected(version, errors, occurredAt))
     | CatalogSnapshotPublished(version, superseded, fingerprint, occurredAt) ->
         let counts =
@@ -75,7 +79,15 @@ let evolve (evt: SnapshotEvent) (state: SnapshotState option) : SnapshotState op
             | Some(Superseded meta) -> meta.EntityCounts
             | _ -> CatalogEntityCounts.empty
 
-        Some(Published { Version = version; Fingerprint = fingerprint; EntityCounts = counts; OccurredAt = occurredAt; SupersededVersion = superseded })
+        Some(
+            Published
+                {
+                    Version = version
+                    Fingerprint = fingerprint
+                    EntityCounts = counts
+                    OccurredAt = occurredAt
+                    SupersededVersion = superseded
+                }
+        )
 
-let replay (events: SnapshotEvent list) : SnapshotState option =
-    events |> List.fold (fun st evt -> evolve evt st) None
+let replay (events: SnapshotEvent list) : SnapshotState option = events |> List.fold (fun st evt -> evolve evt st) None

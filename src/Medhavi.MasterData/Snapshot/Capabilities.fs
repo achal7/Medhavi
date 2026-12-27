@@ -1,5 +1,3 @@
-/// Boundary capability records, hoisted codecs, replaceable ReferenceDataSource port (BO-M-004),
-/// and MasterDataModuleApi construction. Medhavi.Contracts is allowed here per Implementation Rules.md §1 / §3.9.
 module Medhavi.MasterData.Snapshot.Capabilities
 
 open System
@@ -34,8 +32,7 @@ let catalogCodec: Codec<MasterDataCatalog> = Medhavi.Foundation.Codec.json<Maste
 let notificationCodec: Codec<MasterDataCatalogPublishedNotification> =
     Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>
 
-let snapshotEventCodec: Codec<PersistedSnapshotEventDto> =
-    Medhavi.Foundation.Codec.json<PersistedSnapshotEventDto>
+let snapshotEventCodec: Codec<PersistedSnapshotEventDto> = Medhavi.Foundation.Codec.json<PersistedSnapshotEventDto>
 
 let createApi (view: CatalogReadView) : MasterDataModuleApi =
     {
@@ -50,7 +47,12 @@ let createApi (view: CatalogReadView) : MasterDataModuleApi =
                 | Error _ -> Task.FromResult(Error(ApiError.notFound "DataSource" source))
     }
 
-let createHealth (moduleName: string) (clock: unit -> DateTimeOffset) (summary: MasterDataCatalogSummaryDto) () : Task<ComponentHealth> =
+let createHealth
+    (moduleName: string)
+    (clock: unit -> DateTimeOffset)
+    (summary: MasterDataCatalogSummaryDto)
+    ()
+    : Task<ComponentHealth> =
     Task.FromResult(
         {
             ComponentName = moduleName

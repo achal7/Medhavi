@@ -1,5 +1,4 @@
 /// Governed MasterData Decisions (DE-M-001, DE-M-002, DE-M-003).
-/// Pure — NO Medhavi.Contracts references.
 module Medhavi.MasterData.Snapshot.Decisions
 
 open Medhavi.MasterData.Types

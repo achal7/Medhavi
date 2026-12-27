@@ -1,5 +1,4 @@
 /// Boundary projections for MasterDataCatalogSnapshot (DTOs, BN-M-001, and persisted event DTOs).
-/// Medhavi.Contracts is allowed here per Implementation Rules.md §1 / §3.8.
 module Medhavi.MasterData.Snapshot.Projections
 
 open System
@@ -95,12 +94,26 @@ let toPersistedDto (evt: SnapshotEvent) : Result<string * PersistedSnapshotEvent
     | CatalogSnapshotValidated(version, fingerprint, counts, occurredAt) ->
         Ok(
             ArsIdentifiers.Events.catalogSnapshotValidated.Id,
-            { EventKind = "Validated"; Version = CatalogVersion.value version; SupersededVersion = None; Fingerprint = ContentFingerprint.value fingerprint; EntityCounts = counts; OccurredAt = Timestamp.value occurredAt }
+            {
+                EventKind = "Validated"
+                Version = CatalogVersion.value version
+                SupersededVersion = None
+                Fingerprint = ContentFingerprint.value fingerprint
+                EntityCounts = counts
+                OccurredAt = Timestamp.value occurredAt
+            }
         )
     | CatalogSnapshotPublished(version, superseded, fingerprint, occurredAt) ->
         Ok(
             ArsIdentifiers.Events.catalogSnapshotPublished.Id,
-            { EventKind = "Published"; Version = CatalogVersion.value version; SupersededVersion = superseded |> Option.map CatalogVersion.value; Fingerprint = ContentFingerprint.value fingerprint; EntityCounts = CatalogEntityCounts.empty; OccurredAt = Timestamp.value occurredAt }
+            {
+                EventKind = "Published"
+                Version = CatalogVersion.value version
+                SupersededVersion = superseded |> Option.map CatalogVersion.value
+                Fingerprint = ContentFingerprint.value fingerprint
+                EntityCounts = CatalogEntityCounts.empty
+                OccurredAt = Timestamp.value occurredAt
+            }
         )
     | CatalogSnapshotRejected _ -> Error "CatalogSnapshotRejected (EV-M-004) is not persisted during startup."
 
@@ -116,5 +129,7 @@ let ofPersistedDto (dto: PersistedSnapshotEventDto) : Result<SnapshotEvent, stri
         | "Published" ->
             match dto.SupersededVersion with
             | None -> Ok(CatalogSnapshotPublished(version, None, fp, occurredAt))
-            | Some v -> CatalogVersion.create v |> Result.map(fun sup -> CatalogSnapshotPublished(version, Some sup, fp, occurredAt))
+            | Some v ->
+                CatalogVersion.create v
+                |> Result.map(fun sup -> CatalogSnapshotPublished(version, Some sup, fp, occurredAt))
         | other -> Error $"Unrecognized persisted SnapshotEvent kind '{other}'."

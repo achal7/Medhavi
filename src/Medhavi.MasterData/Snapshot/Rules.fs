@@ -1,5 +1,4 @@
 /// Pure validation rules for typed CatalogData (BR-M-001..008, PO-M-001) plus shared applicative
-/// helpers reused by ACL.fs. NO Medhavi.Contracts references.
 module Medhavi.MasterData.Snapshot.Rules
 
 open System
