@@ -3,10 +3,15 @@
 module Medhavi.Promise.EvaluateCTP.Algorithms
 
 open System
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Promise
 open Model
 open Policies
+
+let private addDays (ts: Timestamp) (days: float) (label: string) : Result<Timestamp, DomainError> =
+    Timestamp.create((Timestamp.value ts).AddDays days)
+    |> Result.mapError(fun err -> DomainError.validation $"{label}: {err}")
 
 let calculateCtpSchedule
     (policy: CapableToPromisePolicy)
@@ -14,7 +19,7 @@ let calculateCtpSchedule
     (capacitySlots: CapacitySlotFact list)
     (requestedQty: Quantity)
     (evaluationDate: Timestamp)
-    : bool * Timestamp * int * string list * string option =
+    : Result<bool * Timestamp * int * string list * string option, DomainError> =
 
     let qtyVal = Quantity.value requestedQty
 
@@ -35,33 +40,40 @@ let calculateCtpSchedule
         Math.Max(policy.MinShiftHoursPerJob, Math.Round(withBuffer, 2))
 
     // 3. Find earliest available capacity slot after component arrival
-    let compArrivalDate =
-        let arr = (Timestamp.value evaluationDate).AddDays(float maxComponentLeadDays)
-        Timestamp.create arr |> Result.defaultWith (fun _ -> evaluationDate)
+    match addDays evaluationDate (float maxComponentLeadDays) "ComponentArrivalDate" with
+    | Error err -> Error err
+    | Ok compArrivalDate ->
+        let eligibleSlots =
+            capacitySlots
+            |> List.filter (fun s ->
+                Timestamp.value s.ShiftEndDate > Timestamp.value compArrivalDate
+                && s.AvailableCapacityHours >= requiredHours)
+            |> List.sortBy (fun s -> Timestamp.value s.ShiftDate)
 
-    let eligibleSlots =
-        capacitySlots
-        |> List.filter (fun s ->
-            Timestamp.value s.ShiftDate >= Timestamp.value compArrivalDate
-            && s.AvailableCapacityHours >= requiredHours)
-        |> List.sortBy (fun s -> Timestamp.value s.ShiftDate)
+        match eligibleSlots with
+        | firstSlot :: _ ->
+            let startDt =
+                let slotStart = Timestamp.value firstSlot.ShiftDate
+                let arrivalDt = Timestamp.value compArrivalDate
+                if slotStart >= arrivalDt then slotStart else arrivalDt
 
-    match eligibleSlots with
-    | firstSlot :: _ ->
-        let finishDate =
-            let fin = (Timestamp.value firstSlot.ShiftDate).AddDays(1.0)
-            Timestamp.create fin |> Result.defaultWith (fun _ -> firstSlot.ShiftDate)
-        let totalLeadDays = maxComponentLeadDays + int (Math.Ceiling((Timestamp.value finishDate - Timestamp.value evaluationDate).TotalDays))
-        true, finishDate, totalLeadDays, componentStockouts, None
+            Timestamp.create(startDt.AddDays 1.0)
+            |> Result.mapError(fun err -> DomainError.validation $"ProductionFinishDate: {err}")
+            |> Result.map(fun finishDate ->
+                let totalLeadDays =
+                    maxComponentLeadDays
+                    + int (Math.Ceiling((Timestamp.value finishDate - Timestamp.value evaluationDate).TotalDays))
 
-    | [] ->
-        let bottleneck =
-            if capacitySlots.IsEmpty then Some "NoPlannedShifts"
-            else
-                let minAvail = capacitySlots |> List.minBy (fun s -> s.AvailableCapacityHours)
-                Some (PhysicalResourceId.value minAvail.Resource)
-        let fallbackFinish =
-            let fin = (Timestamp.value compArrivalDate).AddDays(14.0)
-            Timestamp.create fin |> Result.defaultWith (fun _ -> compArrivalDate)
-        false, fallbackFinish, maxComponentLeadDays + 14, ("CapacityDeficit" :: componentStockouts), bottleneck
+                true, finishDate, totalLeadDays, componentStockouts, None)
+
+        | [] ->
+            let bottleneck =
+                if capacitySlots.IsEmpty then Some "NoPlannedShifts"
+                else
+                    let minAvail = capacitySlots |> List.minBy (fun s -> s.AvailableCapacityHours)
+                    Some (PhysicalResourceId.value minAvail.Resource)
+
+            addDays compArrivalDate 14.0 "FallbackProductionFinishDate"
+            |> Result.map(fun fallbackFinish ->
+                false, fallbackFinish, maxComponentLeadDays + 14, ("CapacityDeficit" :: componentStockouts), bottleneck)
 

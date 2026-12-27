@@ -18,6 +18,7 @@ type SupplyDataRecordDto =
       Item: string
       Location: string
       SupplyType: string
+      RecordType: string
       Quantity: decimal
       UnitOfMeasure: string
       BatchIdentifier: string option
@@ -37,6 +38,7 @@ type ReceiveSupplyDataReq =
       Item: string
       Location: string
       SupplyType: string
+      RecordType: string
       Quantity: decimal
       UnitOfMeasure: string
       BatchIdentifier: string option

@@ -13,11 +13,16 @@
     { "CategoryId": "CapacityMeasure", "Id": "CAPACITY-MEASURE-UNITS-PER-SHIFT", "Name": "Units per Shift", "State": "Active" }
   ],
   "Calendars": [
-    { "Id": "CAL-MUNICH-PLANT", "Name": "Munich Plant Production Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-MUNICH-24X5", "VersionNumber": 1, "State": "Active" },
+    { "Id": "CAL-MUNICH-PLANT", "Name": "Munich Plant Production Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-MUNICH-8X5", "VersionNumber": 1, "State": "Active" },
     { "Id": "CAL-FRANKFURT-DC", "Name": "Frankfurt Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-FRANKFURT-24X7", "VersionNumber": 1, "State": "Active" },
     { "Id": "CAL-VIENNA-HUB", "Name": "Vienna Hub Distribution Calendar", "TimeZoneId": "Europe/Berlin", "CalendarDefinitionReference": "CALDEF-VIENNA-24X7", "VersionNumber": 1, "State": "Active" }
   ],
-  "PlanningPeriods": [],
+  "PlanningPeriods": [
+    { "Id": "P-2026-09", "Name": "September 2026", "State": "Admitted" },
+    { "Id": "P-2026-10", "Name": "October 2026", "State": "Admitted" },
+    { "Id": "P-2026-11", "Name": "November 2026", "State": "Admitted" },
+    { "Id": "P-2026-12", "Name": "December 2026", "State": "Admitted" }
+  ],
   "Items": [
     { "Id": "Drive-1TB", "EnterpriseBusinessIdentifier": null, "Name": "1 TB Drive", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 120.0, "ListPrice": 195.0, "ShelfLifeDays": 730, "State": "Active" },
     { "Id": "Drive-500GB", "EnterpriseBusinessIdentifier": null, "Name": "500 GB Drive", "ItemType": null, "ItemRoles": [], "UnitOfMeasureId": "EA", "StandardCogs": 75.0, "ListPrice": 115.0, "ShelfLifeDays": 730, "State": "Active" },

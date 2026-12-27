@@ -32,7 +32,11 @@ module Projection =
           DueDate = Timestamp.value o.DueDate
           AssignedResource = o.AssignedResource |> Option.map PhysicalResourceId.value
           AssignedSupplier = o.AssignedSupplier |> Option.map SupplierId.value
-          SourceLocation = o.SourceLocation |> Option.map LocationId.value }
+          SourceLocation = o.SourceLocation |> Option.map LocationId.value
+          ProductionPriority = o.ProductionPriority
+          DeploymentPriority = o.DeploymentPriority |> Option.map(fun dp -> $"%A{dp}")
+          IsExpedited = o.IsExpedited
+          DownstreamDependentJobsCount = o.DownstreamDependentJobsCount }
 
     let private mapShortfall (s: Model.ShortfallRecord) : ProjectedShortfallDto =
         { Item = ItemId.value s.Item

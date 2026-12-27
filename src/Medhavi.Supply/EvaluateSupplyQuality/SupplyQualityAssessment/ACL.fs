@@ -168,7 +168,6 @@ let toEvaluateCmd
     (req: EvaluateSupplyQualityReq)
     (prereqs: ScopePrerequisitesFact)
     (outcomes: DimensionalOutcomeFact list)
-    (evalContext: QualityEvaluationContextFact option)
     : Validation<EvaluateSupplyQualityCmd, DomainError> =
     (fun scopeId horizon periodId ->
         {
@@ -179,7 +178,6 @@ let toEvaluateCmd
             StrategicInvestmentNotes = req.StrategicInvestmentNotes
             Prerequisites = prereqs
             DimensionalOutcomes = outcomes
-            EvaluationContext = evalContext
             Timestamp = Timestamp.now()
         })
     <!> validatePlanningScopeId req.PlanningScopeId

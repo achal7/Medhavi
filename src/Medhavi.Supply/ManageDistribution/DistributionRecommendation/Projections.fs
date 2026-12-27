@@ -68,6 +68,7 @@ module Projection =
         let reqId = DistributionRequirementId.value recAgg.RequirementReference
         { RecommendationId = sprintf "%s#v%d" reqId recAgg.VersionNumber
           RequirementReference = reqId
+          PlanningScopeId = PlanningScopeId.value recAgg.PlanningScopeId
           VersionNumber = recAgg.VersionNumber
           LifecycleState = mapLifecycleState recAgg.LifecycleState
           ItemId = ItemId.value recAgg.Item
@@ -95,6 +96,30 @@ module Projection =
           DecisionEvidenceReferences = recAgg.DecisionEvidenceReferences
           CreatedTimestamp = Timestamp.value recAgg.CreatedTimestamp
           SupersededVersionId = recAgg.SupersededByVersion |> Option.map (fun v -> $"%s{reqId}#v%d{v}") }
+
+    /// Projects active distribution recommendation to read-only fact for DistributionPlan baseline composition (AB-S-071)
+    let toActiveRecommendationFact (recAgg: DistributionRecommendationAggregate) : ActiveDistributionRecommendationFact =
+        { RequirementId = recAgg.RequirementReference
+          VersionNumber = recAgg.VersionNumber
+          ItemId = recAgg.Item
+          DestinationLocation = recAgg.DestinationLocation
+          RequiredQuantity = recAgg.RequiredQuantity
+          RequiredArrivalDate = recAgg.RequiredDeliveryDate
+          SourceLocations = recAgg.SourceLocations |> List.map (fun s -> (s.Location, s.Quantity, s.DepartureTiming))
+          LanesUsed = recAgg.LanesUsed |> List.map (fun l -> (l.Lane, l.TransitTimeHours, l.LaneCapacityUtilization))
+          DepartureTiming = recAgg.DepartureTiming
+          ExpectedArrivalTiming = recAgg.ExpectedArrivalTiming
+          Strategy = recAgg.Strategy
+          AlternativeStrategy = recAgg.AlternativeStrategy
+          Feasibility = recAgg.Feasibility.Overall
+          Confidence = recAgg.Confidence.Overall
+          StabilityScore = recAgg.Stability.StabilityScore
+          StabilityChangeCount = recAgg.Stability.ChangeCount
+          HasFeasibilityViolations =
+            recAgg.FeasibilityConstraints
+            |> List.exists (fun c -> c.ConstraintType = "Hard" || c.ConstraintType = "Violation")
+          HasFeasibilityConditions =
+            recAgg.Feasibility.Overall = DistributionFeasibility.ConditionallyFeasible }
 
     let seedFromAggregates (aggregates: DistributionRecommendationAggregate list) : Projection =
         aggregates

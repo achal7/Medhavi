@@ -160,17 +160,580 @@ type private PromiseMdMsg =
     | PrMdTryGet of AsyncReplyChannel<MasterDataCatalogPublishedNotification option>
     | PrMdStop of AsyncReplyChannel<unit>
 
+type private NetworkCapacityState =
+    {
+        Positions: Map<string, CapacityPositionChangedNotification>
+        SeenEventIds: Set<string>
+        PoisonError: ApplicationError option
+        Hydrated: bool
+    }
+
+type private NetworkCapacityMsg =
+    | NetCapSet of string * CapacityPositionChangedNotification
+    | NetCapPoison of ApplicationError
+    | NetCapMarkHydrated
+    | NetCapGetState of AsyncReplyChannel<NetworkCapacityState>
+    | NetCapStop of AsyncReplyChannel<unit>
+
+let private createLocalNetworkCapacityReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
+    let codec = Medhavi.Foundation.Codec.json<CapacityPositionChangedNotification>
+    let bnId = ArsIdentifiers.ExternalNotifications.capacityPositionAssessmentChanged.Id
+    let streamName = $"category-{bnId}"
+
+    let agent =
+        MailboxProcessor<NetworkCapacityMsg>.Start(fun inbox ->
+            let rec loop (state: NetworkCapacityState) =
+                async {
+                    match! inbox.Receive() with
+                    | NetCapStop ch ->
+                        ch.Reply()
+                        return ()
+                    | NetCapMarkHydrated -> return! loop { state with Hydrated = true }
+                    | NetCapPoison err ->
+                        let nextPoison =
+                            match state.PoisonError with
+                            | Some _ -> state.PoisonError
+                            | None -> Some err
+
+                        return! loop { state with PoisonError = nextPoison }
+                    | NetCapGetState ch ->
+                        ch.Reply state
+                        return! loop state
+                    | NetCapSet(eventId, notif) ->
+                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
+                            return! loop state
+                        else
+                            let nextPositions =
+                                match Map.tryFind notif.PhysicalResourceId state.Positions with
+                                | Some prev when prev.Timestamp > notif.Timestamp -> state.Positions
+                                | _ -> Map.add notif.PhysicalResourceId notif state.Positions
+
+                            let nextSeen =
+                                if String.IsNullOrWhiteSpace eventId then
+                                    state.SeenEventIds
+                                else
+                                    Set.add eventId state.SeenEventIds
+
+                            return!
+                                loop
+                                    { state with
+                                        Positions = nextPositions
+                                        SeenEventIds = nextSeen
+                                    }
+                }
+
+            loop
+                {
+                    Positions = Map.empty
+                    SeenEventIds = Set.empty
+                    PoisonError = None
+                    Hydrated = false
+                })
+
+    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
+        if env.Envelope.EventType = bnId then
+            match codec.Decode env.Envelope.DataJson with
+            | Ok notif ->
+                agent.Post(NetCapSet(EventId.toString env.Envelope.EventId, notif))
+                Ok()
+            | Error err ->
+                let appErr =
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Serialization $"BN-S-030 event '{EventId.toString env.Envelope.EventId}': {err}"
+                    )
+
+                agent.Post(NetCapPoison appErr)
+                Error appErr
+        else
+            Ok()
+
+    let _sub =
+        runtime.RegisterDeferredSubscription
+            "Promise.NetworkCapacity"
+            (SubscriptionMode.Stream streamName)
+            (fun env -> Task.FromResult(applyEnv env))
+
+    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply NetCapStop |> Async.StartAsTask)
+
+    fun (resourceId: PhysicalResourceId) (startTs: Timestamp) (endTs: Timestamp) ->
+        taskResult {
+            let! (state: NetworkCapacityState) =
+                agent.PostAndAsyncReply NetCapGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+            let! (effectiveState: NetworkCapacityState) =
+                match state.PoisonError with
+                | Some err -> TaskResult.fail err
+                | None when state.Hydrated -> TaskResult.return' state
+                | None ->
+                    taskResult {
+                        let! (events: EnvelopedEvent list) =
+                            platform.EventTransport.ReadStream streamName None None CancellationToken.None
+                            |> TaskResult.mapError ApplicationError.Infrastructure
+
+                        do!
+                            events
+                            |> List.fold
+                                (fun acc ev ->
+                                    match acc with
+                                    | Error e -> Error e
+                                    | Ok() -> applyEnv ev)
+                                (Ok())
+                            |> TaskResult.ofResult
+
+                        agent.Post NetCapMarkHydrated
+
+                        let! refreshed =
+                            agent.PostAndAsyncReply NetCapGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+                        match refreshed.PoisonError with
+                        | Some err -> return! TaskResult.fail err
+                        | None -> return refreshed
+                    }
+
+            let resKey = PhysicalResourceId.value resourceId
+            let winStart = Timestamp.value startTs
+            let winEnd = Timestamp.value endTs
+
+            match Map.tryFind resKey effectiveState.Positions with
+            | Some pos when pos.IsActive ->
+                let! (slots: CapacitySlotFact list) =
+                    pos.Buckets
+                    |> List.filter(fun b -> b.EndTime > winStart && b.StartTime <= winEnd)
+                    |> List.fold
+                        (fun accRes b ->
+                            match accRes with
+                            | Error e -> Error e
+                            | Ok acc ->
+                                match Timestamp.create b.StartTime, Timestamp.create b.EndTime with
+                                | Ok shiftTs, Ok shiftEndTs ->
+                                    Ok(
+                                        {
+                                            Resource = resourceId
+                                            ShiftDate = shiftTs
+                                            ShiftEndDate = shiftEndTs
+                                            TotalPlannedCapacityHours = b.TotalPlannedCapacityHours
+                                            AlreadyReservedHours = b.AlreadyReservedHours
+                                            AvailableCapacityHours = b.AvailableCapacityHours
+                                        }
+                                        :: acc
+                                    )
+                                | Error e, _
+                                | _, Error e ->
+                                    Error(
+                                        ApplicationError.Infrastructure(
+                                            InfrastructureError.Serialization
+                                                $"BN-S-030 invalid bucket timestamp for '{resKey}': {e}"
+                                        )
+                                    ))
+                        (Ok [])
+                    |> Result.map List.rev
+                    |> TaskResult.ofResult
+
+                return slots
+            | _ -> return []
+        }
+
+type private DisruptionSignalState =
+    {
+        Signals: Map<string, SupplyChangeAssessmentUpdatedNotification>
+        SeenEventIds: Set<string>
+        PoisonError: ApplicationError option
+        Hydrated: bool
+    }
+
+type private DisruptionSignalMsg =
+    | DisSigSet of string * string * SupplyChangeAssessmentUpdatedNotification
+    | DisSigPoison of ApplicationError
+    | DisSigMarkHydrated
+    | DisSigGetState of AsyncReplyChannel<DisruptionSignalState>
+    | DisSigStop of AsyncReplyChannel<unit>
+
+let private tryMapDisruptionType (entityType: string) (changeType: string) : PromiseDisruptionType option =
+    match changeType with
+    | "QuantityIncrease"
+    | "DeliveryExpedite"
+    | "CapacityIncrease"
+    | "PriceChange"
+    | "RegulatoryChange" -> None
+    | "CapacityReduction" -> Some PromiseDisruptionType.WorkCenterCapacityBreakdown
+    | "QuantityReduction"
+    | "DeliveryDelay"
+    | "Disruption"
+    | "QualityIssue" ->
+        match entityType with
+        | "PhysicalResource" -> Some PromiseDisruptionType.WorkCenterCapacityBreakdown
+        | "TransportationLane" -> Some PromiseDisruptionType.LogisticsTransitBottleneck
+        | _ -> Some PromiseDisruptionType.InboundSupplyShortfall
+    | _ -> None
+
+let private mapDisruptionSeverity (changeState: string) (materiality: string) : PromiseRiskTier =
+    match changeState, materiality with
+    | "Confirmed", "MaterialToPlanning" -> PromiseRiskTier.Critical
+    | "Corroborated", "MaterialToPlanning" -> PromiseRiskTier.High
+    | "Observed", "MaterialToPlanning" -> PromiseRiskTier.Medium
+    | _ -> PromiseRiskTier.Low
+
+let private createLocalDisruptionSignalReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
+    let codec = Medhavi.Foundation.Codec.json<SupplyChangeAssessmentUpdatedNotification>
+    let bnId = ArsIdentifiers.ExternalNotifications.supplyChangeAssessmentUpdated.Id
+    let streamName = $"category-{bnId}"
+
+    let agent =
+        MailboxProcessor<DisruptionSignalMsg>.Start(fun inbox ->
+            let rec loop (state: DisruptionSignalState) =
+                async {
+                    match! inbox.Receive() with
+                    | DisSigStop ch ->
+                        ch.Reply()
+                        return ()
+                    | DisSigMarkHydrated -> return! loop { state with Hydrated = true }
+                    | DisSigPoison err ->
+                        let nextPoison =
+                            match state.PoisonError with
+                            | Some _ -> state.PoisonError
+                            | None -> Some err
+
+                        return! loop { state with PoisonError = nextPoison }
+                    | DisSigGetState ch ->
+                        ch.Reply state
+                        return! loop state
+                    | DisSigSet(eventId, aggId, notif) ->
+                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
+                            return! loop state
+                        else
+                            let nextSignals =
+                                match Map.tryFind aggId state.Signals with
+                                | Some prev when prev.Timestamp > notif.Timestamp -> state.Signals
+                                | _ -> Map.add aggId notif state.Signals
+
+                            let nextSeen =
+                                if String.IsNullOrWhiteSpace eventId then
+                                    state.SeenEventIds
+                                else
+                                    Set.add eventId state.SeenEventIds
+
+                            return!
+                                loop
+                                    { state with
+                                        Signals = nextSignals
+                                        SeenEventIds = nextSeen
+                                    }
+                }
+
+            loop
+                {
+                    Signals = Map.empty
+                    SeenEventIds = Set.empty
+                    PoisonError = None
+                    Hydrated = false
+                })
+
+    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
+        if env.Envelope.EventType = bnId then
+            match codec.Decode env.Envelope.DataJson with
+            | Ok notif ->
+                agent.Post(DisSigSet(EventId.toString env.Envelope.EventId, env.Envelope.AggregateId, notif))
+                Ok()
+            | Error err ->
+                let appErr =
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Serialization $"BN-S-080 event '{EventId.toString env.Envelope.EventId}': {err}"
+                    )
+
+                agent.Post(DisSigPoison appErr)
+                Error appErr
+        else
+            Ok()
+
+    let _sub =
+        runtime.RegisterDeferredSubscription
+            "Promise.DisruptionSignals"
+            (SubscriptionMode.Stream streamName)
+            (fun env -> Task.FromResult(applyEnv env))
+
+    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply DisSigStop |> Async.StartAsTask)
+
+    fun (scopeId: PlanningScopeId) ->
+        taskResult {
+            let! (state: DisruptionSignalState) =
+                agent.PostAndAsyncReply DisSigGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+            let! (effectiveState: DisruptionSignalState) =
+                match state.PoisonError with
+                | Some err -> TaskResult.fail err
+                | None when state.Hydrated -> TaskResult.return' state
+                | None ->
+                    taskResult {
+                        let! (events: EnvelopedEvent list) =
+                            platform.EventTransport.ReadStream streamName None None CancellationToken.None
+                            |> TaskResult.mapError ApplicationError.Infrastructure
+
+                        do!
+                            events
+                            |> List.fold
+                                (fun acc ev ->
+                                    match acc with
+                                    | Error e -> Error e
+                                    | Ok() -> applyEnv ev)
+                                (Ok())
+                            |> TaskResult.ofResult
+
+                        agent.Post DisSigMarkHydrated
+
+                        let! refreshed =
+                            agent.PostAndAsyncReply DisSigGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+                        match refreshed.PoisonError with
+                        | Some err -> return! TaskResult.fail err
+                        | None -> return refreshed
+                    }
+
+            let! (signals: SupplyDisruptionSignalFact list) =
+                effectiveState.Signals
+                |> Map.toList
+                |> List.choose(fun (aggId, n) ->
+                    if n.PlanningScopeId = scopeId && n.IsActive && n.ChangeState <> "Resolved" then
+                        tryMapDisruptionType n.SupplyEntityType n.ChangeType
+                        |> Option.map(fun disType -> (aggId, n, disType))
+                    else
+                        None)
+                |> List.fold
+                    (fun accRes (aggId, n, disType) ->
+                        match accRes with
+                        | Error e -> Error e
+                        | Ok acc ->
+                            let affectedItemRes =
+                                if n.SupplyEntityType = "Item" then
+                                    ItemId.create n.SupplyEntityIdentifier |> Result.map Some |> Result.mapError string
+                                else
+                                    Ok None
+
+                            let affectedLocRes =
+                                if n.SupplyEntityType = "Location" then
+                                    LocationId.create n.SupplyEntityIdentifier
+                                    |> Result.map Some
+                                    |> Result.mapError string
+                                else
+                                    Ok None
+
+                            match affectedItemRes, affectedLocRes, Timestamp.create n.DetectionTime with
+                            | Ok itemOpt, Ok locOpt, Ok detTs ->
+                                Ok(
+                                    {
+                                        SignalId = aggId
+                                        DisruptionType = disType
+                                        AffectedItem = itemOpt
+                                        AffectedLocation = locOpt
+                                        EstimatedDelayDays = n.DaysVariance
+                                        Severity = mapDisruptionSeverity n.ChangeState n.Materiality
+                                        DetectedAt = detTs
+                                    }
+                                    :: acc
+                                )
+                            | Error e, _, _
+                            | _, Error e, _ ->
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization $"BN-S-080 invalid entity ID for '{aggId}': {e}"
+                                    )
+                                )
+                            | _, _, Error e ->
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization $"BN-S-080 invalid DetectionTime for '{aggId}': {e}"
+                                    )
+                                ))
+                    (Ok [])
+                |> Result.map List.rev
+                |> TaskResult.ofResult
+
+            return signals
+        }
+
+type private NetworkInventoryState =
+    {
+        Positions: Map<string * string, InventoryPositionAssessmentChangedNotification>
+        SeenEventIds: Set<string>
+        PoisonError: ApplicationError option
+        Hydrated: bool
+    }
+
+type private NetworkInventoryMsg =
+    | NetInvSet of string * InventoryPositionAssessmentChangedNotification
+    | NetInvPoison of ApplicationError
+    | NetInvMarkHydrated
+    | NetInvGetState of AsyncReplyChannel<NetworkInventoryState>
+    | NetInvStop of AsyncReplyChannel<unit>
+
+let private createLocalNetworkInventoryReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
+    let codec = Medhavi.Foundation.Codec.json<InventoryPositionAssessmentChangedNotification>
+    let bnId = ArsIdentifiers.ExternalNotifications.inventoryPositionAssessmentChanged.Id
+    let streamName = $"category-{bnId}"
+
+    let agent =
+        MailboxProcessor<NetworkInventoryMsg>.Start(fun inbox ->
+            let rec loop (state: NetworkInventoryState) =
+                async {
+                    match! inbox.Receive() with
+                    | NetInvStop ch ->
+                        ch.Reply()
+                        return ()
+                    | NetInvMarkHydrated -> return! loop { state with Hydrated = true }
+                    | NetInvPoison err ->
+                        let nextPoison =
+                            match state.PoisonError with
+                            | Some _ -> state.PoisonError
+                            | None -> Some err
+
+                        return! loop { state with PoisonError = nextPoison }
+                    | NetInvGetState ch ->
+                        ch.Reply state
+                        return! loop state
+                    | NetInvSet(eventId, notif) ->
+                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
+                            return! loop state
+                        else
+                            let key = (notif.ItemId, notif.LocationId)
+
+                            let nextPositions =
+                                match Map.tryFind key state.Positions with
+                                | Some prev when prev.ChangeTimestamp > notif.ChangeTimestamp -> state.Positions
+                                | _ -> Map.add key notif state.Positions
+
+                            let nextSeen =
+                                if String.IsNullOrWhiteSpace eventId then
+                                    state.SeenEventIds
+                                else
+                                    Set.add eventId state.SeenEventIds
+
+                            return!
+                                loop
+                                    { state with
+                                        Positions = nextPositions
+                                        SeenEventIds = nextSeen
+                                    }
+                }
+
+            loop
+                {
+                    Positions = Map.empty
+                    SeenEventIds = Set.empty
+                    PoisonError = None
+                    Hydrated = false
+                })
+
+    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
+        if env.Envelope.EventType = bnId then
+            match codec.Decode env.Envelope.DataJson with
+            | Ok notif ->
+                agent.Post(NetInvSet(EventId.toString env.Envelope.EventId, notif))
+                Ok()
+            | Error err ->
+                let appErr =
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Serialization $"BN-S-020 event '{EventId.toString env.Envelope.EventId}': {err}"
+                    )
+
+                agent.Post(NetInvPoison appErr)
+                Error appErr
+        else
+            Ok()
+
+    let _sub =
+        runtime.RegisterDeferredSubscription
+            "Promise.NetworkInventory"
+            (SubscriptionMode.Stream streamName)
+            (fun env -> Task.FromResult(applyEnv env))
+
+    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply NetInvStop |> Async.StartAsTask)
+
+    fun (itemId: ItemId) ->
+        taskResult {
+            let! (state: NetworkInventoryState) =
+                agent.PostAndAsyncReply NetInvGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+            let! (effectiveState: NetworkInventoryState) =
+                match state.PoisonError with
+                | Some err -> TaskResult.fail err
+                | None when state.Hydrated -> TaskResult.return' state
+                | None ->
+                    taskResult {
+                        let! (events: EnvelopedEvent list) =
+                            platform.EventTransport.ReadStream streamName None None CancellationToken.None
+                            |> TaskResult.mapError ApplicationError.Infrastructure
+
+                        do!
+                            events
+                            |> List.fold
+                                (fun acc ev ->
+                                    match acc with
+                                    | Error e -> Error e
+                                    | Ok() -> applyEnv ev)
+                                (Ok())
+                            |> TaskResult.ofResult
+
+                        agent.Post NetInvMarkHydrated
+
+                        let! refreshed =
+                            agent.PostAndAsyncReply NetInvGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+                        match refreshed.PoisonError with
+                        | Some err -> return! TaskResult.fail err
+                        | None -> return refreshed
+                    }
+
+            let itemKey = ItemId.value itemId
+
+            let! (facts: NetworkInventoryFact list) =
+                effectiveState.Positions
+                |> Map.toList
+                |> List.choose(fun (_, p) -> if p.ItemId = itemKey && p.IsActive then Some p else None)
+                |> List.fold
+                    (fun accRes p ->
+                        match accRes with
+                        | Error e -> Error e
+                        | Ok acc ->
+                            match LocationId.create p.LocationId, Quantity.create p.AvailableQuantity with
+                            | Ok locId, Ok availQty ->
+                                Ok(
+                                    {
+                                        Location = locId
+                                        Item = itemId
+                                        AvailableQuantity = availQty
+                                        // SE-S-030 aggregates per (Item, Location); batch/lot breakdown is unavailable here.
+                                        BatchOrLotNumber = None
+                                    }
+                                    :: acc
+                                )
+                            | Error e, _
+                            | _, Error e ->
+                                Error(
+                                    ApplicationError.Infrastructure(
+                                        InfrastructureError.Serialization
+                                            $"BN-S-020 invalid position for '{p.ItemId}@{p.LocationId}': {e}"
+                                    )
+                                ))
+                    (Ok [])
+                |> Result.map List.rev
+                |> TaskResult.ofResult
+
+            return facts
+        }
+
 type private ItemPriorityState =
     {
         Priorities: Map<string, PlanningPriorityChangedNotification>
         AbcSegments: Map<string, PlanningClassificationChangedNotification>
         XyzSegments: Map<string, PlanningClassificationChangedNotification>
+        SeenEventIds: Set<string>
+        PoisonError: ApplicationError option
         Hydrated: bool
     }
 
 type private ItemPriorityMsg =
-    | IpSetPriority of PlanningPriorityChangedNotification
-    | IpSetClassification of PlanningClassificationChangedNotification
+    | IpSetPriority of string * PlanningPriorityChangedNotification
+    | IpSetClassification of string * PlanningClassificationChangedNotification
+    | IpPoison of ApplicationError
     | IpMarkHydrated
     | IpGetState of AsyncReplyChannel<ItemPriorityState>
     | IpStop of AsyncReplyChannel<unit>
@@ -184,6 +747,8 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
             Priorities = Map.empty
             AbcSegments = Map.empty
             XyzSegments = Map.empty
+            SeenEventIds = Set.empty
+            PoisonError = None
             Hydrated = false
         }
 
@@ -196,42 +761,78 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
                         ch.Reply()
                         return ()
                     | IpMarkHydrated -> return! loop { state with Hydrated = true }
+                    | IpPoison err ->
+                        let nextPoison =
+                            match state.PoisonError with
+                            | Some _ -> state.PoisonError
+                            | None -> Some err
+
+                        return! loop { state with PoisonError = nextPoison }
                     | IpGetState ch ->
                         ch.Reply state
                         return! loop state
-                    | IpSetPriority notif ->
-                        if notif.EntityType <> "Item" then
+                    | IpSetPriority(eventId, notif) ->
+                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
                             return! loop state
                         else
-                            let nextPriorities =
-                                match Map.tryFind notif.EntityId state.Priorities with
-                                | Some prev when prev.Timestamp > notif.Timestamp -> state.Priorities
-                                | _ -> Map.add notif.EntityId notif state.Priorities
+                            let nextSeen =
+                                if String.IsNullOrWhiteSpace eventId then
+                                    state.SeenEventIds
+                                else
+                                    Set.add eventId state.SeenEventIds
 
-                            return!
-                                loop
-                                    { state with
-                                        Priorities = nextPriorities
-                                    }
-                    | IpSetClassification notif ->
-                        if notif.EntityType <> "Item" then
+                            if notif.EntityType <> "Item" then
+                                return! loop { state with SeenEventIds = nextSeen }
+                            else
+                                let nextPriorities =
+                                    match Map.tryFind notif.EntityId state.Priorities with
+                                    | Some prev when prev.Timestamp > notif.Timestamp -> state.Priorities
+                                    | _ -> Map.add notif.EntityId notif state.Priorities
+
+                                return!
+                                    loop
+                                        { state with
+                                            Priorities = nextPriorities
+                                            SeenEventIds = nextSeen
+                                        }
+                    | IpSetClassification(eventId, notif) ->
+                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
                             return! loop state
-                        elif notif.ClassificationType = "ABC" then
-                            let nextAbc =
-                                match Map.tryFind notif.EntityId state.AbcSegments with
-                                | Some prev when prev.Timestamp > notif.Timestamp -> state.AbcSegments
-                                | _ -> Map.add notif.EntityId notif state.AbcSegments
-
-                            return! loop { state with AbcSegments = nextAbc }
-                        elif notif.ClassificationType = "XYZ" then
-                            let nextXyz =
-                                match Map.tryFind notif.EntityId state.XyzSegments with
-                                | Some prev when prev.Timestamp > notif.Timestamp -> state.XyzSegments
-                                | _ -> Map.add notif.EntityId notif state.XyzSegments
-
-                            return! loop { state with XyzSegments = nextXyz }
                         else
-                            return! loop state
+                            let nextSeen =
+                                if String.IsNullOrWhiteSpace eventId then
+                                    state.SeenEventIds
+                                else
+                                    Set.add eventId state.SeenEventIds
+
+                            if notif.EntityType <> "Item" then
+                                return! loop { state with SeenEventIds = nextSeen }
+                            elif notif.ClassificationType = "ABC" then
+                                let nextAbc =
+                                    match Map.tryFind notif.EntityId state.AbcSegments with
+                                    | Some prev when prev.Timestamp > notif.Timestamp -> state.AbcSegments
+                                    | _ -> Map.add notif.EntityId notif state.AbcSegments
+
+                                return!
+                                    loop
+                                        { state with
+                                            AbcSegments = nextAbc
+                                            SeenEventIds = nextSeen
+                                        }
+                            elif notif.ClassificationType = "XYZ" then
+                                let nextXyz =
+                                    match Map.tryFind notif.EntityId state.XyzSegments with
+                                    | Some prev when prev.Timestamp > notif.Timestamp -> state.XyzSegments
+                                    | _ -> Map.add notif.EntityId notif state.XyzSegments
+
+                                return!
+                                    loop
+                                        { state with
+                                            XyzSegments = nextXyz
+                                            SeenEventIds = nextSeen
+                                        }
+                            else
+                                return! loop { state with SeenEventIds = nextSeen }
                 }
 
             loop initialState)
@@ -240,15 +841,29 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
         if env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.planningPriorityChanged.Id then
             match priorityCodec.Decode env.Envelope.DataJson with
             | Ok notif ->
-                agent.Post(IpSetPriority notif)
+                agent.Post(IpSetPriority(EventId.toString env.Envelope.EventId, notif))
                 Ok()
-            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-020: {err}"))
+            | Error err ->
+                let appErr =
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Serialization $"BN-D-020 event '{EventId.toString env.Envelope.EventId}': {err}"
+                    )
+
+                agent.Post(IpPoison appErr)
+                Error appErr
         elif env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.planningClassificationChanged.Id then
             match classCodec.Decode env.Envelope.DataJson with
             | Ok notif ->
-                agent.Post(IpSetClassification notif)
+                agent.Post(IpSetClassification(EventId.toString env.Envelope.EventId, notif))
                 Ok()
-            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-D-017: {err}"))
+            | Error err ->
+                let appErr =
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Serialization $"BN-D-017 event '{EventId.toString env.Envelope.EventId}': {err}"
+                    )
+
+                agent.Post(IpPoison appErr)
+                Error appErr
         else
             Ok()
 
@@ -264,9 +879,10 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
                 agent.PostAndAsyncReply IpGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
 
             let! (effectiveState: ItemPriorityState) =
-                if state.Hydrated then
-                    TaskResult.return' state
-                else
+                match state.PoisonError with
+                | Some err -> TaskResult.fail err
+                | None when state.Hydrated -> TaskResult.return' state
+                | None ->
                     taskResult {
                         let! (events: EnvelopedEvent list) =
                             platform.EventTransport.ReadAll None None CancellationToken.None
@@ -283,7 +899,13 @@ let private createLocalItemPriorityReader (runtime: ModuleRuntime.ModuleRuntime)
                             |> TaskResult.ofResult
 
                         agent.Post IpMarkHydrated
-                        return! agent.PostAndAsyncReply IpGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+                        let! refreshed =
+                            agent.PostAndAsyncReply IpGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
+
+                        match refreshed.PoisonError with
+                        | Some err -> return! TaskResult.fail err
+                        | None -> return refreshed
                     }
 
             let key = ItemId.value itemId
@@ -450,18 +1072,11 @@ let bootstrap
         let traceCodec = Medhavi.Foundation.Codec.json<DecisionTrace>
         let getMasterData = createLocalMasterDataReader runtime platform
         let getItemPlanningPriority = createLocalItemPriorityReader runtime platform
+        let getNetworkInventoryFacts = createLocalNetworkInventoryReader runtime platform
+        let getCapacitySlotFacts = createLocalNetworkCapacityReader runtime platform
+        let getActiveDisruptionSignals = createLocalDisruptionSignalReader runtime platform
 
         let mapAppStartup (_cap: string) (err: ApplicationError) = StartupError.InfrastructureFailure("Promise", err)
-
-        let unratifiedPort (portName: string) (blocker: string) : TaskResult<'T, ApplicationError> =
-            TaskResult.fail(
-                ApplicationError.Infrastructure(
-                    InfrastructureError.UnratifiedDependency(
-                        portName,
-                        $"Requires ratified upstream provider ({blocker}); refusing fabricated default."
-                    )
-                )
-            )
 
         let requireMd () =
             task {
@@ -611,12 +1226,8 @@ let bootstrap
                                     MaxPenaltyCapPct = p.MaxPenaltyCapPct
                                 })
                         )
-                GetNetworkInventoryFacts =
-                    fun _ -> unratifiedPort "GetNetworkInventoryFacts" "Supply/Inventory BN-* local read model"
-                GetInboundReplenishmentFacts =
-                    fun _ _ -> unratifiedPort "GetInboundReplenishmentFacts" "Supply BN-* replenishment read model"
-                GetCapacitySlotFacts =
-                    fun _ _ _ -> unratifiedPort "GetCapacitySlotFacts" "Supply ManageCapacity BN-* read model"
+                GetNetworkInventoryFacts = getNetworkInventoryFacts
+                GetCapacitySlotFacts = getCapacitySlotFacts
                 GetBomComponentFacts =
                     fun itemId ->
                         taskResult {
@@ -749,8 +1360,7 @@ let bootstrap
                                         ListPrice = i.ListPrice
                                     })
                         }
-                GetActiveDisruptionSignals =
-                    fun _ -> unratifiedPort "GetActiveDisruptionSignals" "Supply BN-* disruption signal read model"
+                GetActiveDisruptionSignals = getActiveDisruptionSignals
                 GetItemPlanningPriority = getItemPlanningPriority
                 GetCommitmentSummary =
                     fun commitmentId ->
@@ -768,6 +1378,11 @@ let bootstrap
                                             {
                                                 CommitmentId = c.CommitmentId
                                                 CommittedDeliveryDate = rev.CommittedDeliveryDate
+                                                DestinationLocation = c.DestinationLocation
+                                                OriginLocations =
+                                                    rev.SourcingLegs
+                                                    |> List.map(fun l -> l.OriginLocation)
+                                                    |> List.distinct
                                             }
                                     )
                                 | None ->

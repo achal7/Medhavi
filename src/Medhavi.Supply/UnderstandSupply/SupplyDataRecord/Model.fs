@@ -15,6 +15,7 @@ type SupplyDataRecord =
       Item: ItemId
       Location: LocationId
       SupplyType: SupplyType
+      RecordType: SupplyRecordType
       Quantity: Quantity
       UnitOfMeasure: UnitOfMeasureId
       BatchIdentifier: string option
@@ -34,6 +35,7 @@ type ReceiveRecordCmd =
       Item: ItemId
       Location: LocationId
       SupplyType: SupplyType
+      RecordType: SupplyRecordType
       Quantity: Quantity
       UnitOfMeasure: UnitOfMeasureId
       BatchIdentifier: string option

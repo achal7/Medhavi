@@ -78,7 +78,7 @@ let publishPlan: ActionHandler =
         task {
             let apis = ctx.Domain.Supply.ProcureMaterials.ProcureMaterialsApis
             let req: PublishProcurementPlanReq =
-                { PlanningScopeId = "PS-GLOBAL-SUPPLY-CHAIN"
+                { PlanningScopeId = "GlobalSupplyChain"
                   PlanningCycleId = "CYCLE-2026-W37"
                   PublicationAuthority = "AUTOMATED-APS"
                   PublicationTimestamp = DateTimeOffset.UtcNow }

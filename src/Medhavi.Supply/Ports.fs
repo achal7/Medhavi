@@ -61,6 +61,8 @@ type GetDemandForecastPort = PlanningScopeId -> ForecastHorizonId -> TaskResult<
 type GetBomComponentsPort = ItemId -> TaskResult<BomComponentFact list, ApplicationError>
 type GetResourceCapacityPort = PhysicalResourceId -> int -> TaskResult<decimal, ApplicationError>
 type GetSourcingAllocationsPort = ItemId -> TaskResult<SourcingAllocationFact list, ApplicationError>
+type GetItemResourceRoutingsPort = unit -> TaskResult<Map<ItemId, PhysicalResourceId * int>, ApplicationError>
+type GetNetworkLanesPort = unit -> TaskResult<(LocationId * LocationId) list, ApplicationError>
 type GetLeadTimeDaysPort = ItemId -> TaskResult<int, ApplicationError>
 type GetSafetyStockBufferPort = ItemId -> LocationId -> TaskResult<decimal, ApplicationError>
 type EvaluationPeriodExistsPort = EvaluationPeriodId -> TaskResult<bool, ApplicationError>
@@ -181,7 +183,8 @@ type PlannedProductionRequirementFact =
       Quantity: decimal
       DueDate: Timestamp
       MaterialAvailableDate: Timestamp
-      ProductionPriority: int }
+      ProductionPriority: int
+      DownstreamDependentJobsCount: int }
 
 type ResourceAvailabilityFact =
     { ResourceId: PhysicalResourceId
@@ -308,11 +311,6 @@ type DimensionalOutcomeFact =
       SourceReliability: decimal
       EvidenceReferences: string list }
 
-type QualityEvaluationContextFact =
-    { IsForceMajeure: bool
-      StrategicInvestmentAnnotation: string option
-      ContextNotes: string option }
-
 type ScopePrerequisitesFact =
     { HasPublishedSupplyPlan: bool
       HasInventoryHealthAssessment: bool
@@ -322,7 +320,6 @@ type ScopePrerequisitesFact =
 
 type GetScopePrerequisitesPort = PlanningScopeId -> PlanningHorizon -> EvaluationPeriodId -> TaskResult<ScopePrerequisitesFact, ApplicationError>
 type GetDimensionalOutcomesForScopePort = PlanningScopeId -> PlanningHorizon -> EvaluationPeriodId -> TaskResult<DimensionalOutcomeFact list, ApplicationError>
-type GetQualityEvaluationContextPort = PlanningScopeId -> EvaluationPeriodId -> TaskResult<QualityEvaluationContextFact option, ApplicationError>
 
 // ---------- Exception Domain Facts & Ports (CA-S-011) ----------
 
@@ -386,6 +383,7 @@ type PlanTriggerVersionsFact =
       EnterprisePictureVersion: int64 option }
 
 type GetPlanTriggerVersionsPort = PlanningScopeId -> TaskResult<PlanTriggerVersionsFact, ApplicationError>
+type GetLatestPublishedSupplyPlanVersionPort = PlanningScopeId -> TaskResult<int option, ApplicationError>
 
 /// Clean Supply Domain Query Ports (Zero Notification Ports; all events dispatched via Envelope Store)
 type SupplyPorts =
@@ -400,9 +398,12 @@ type SupplyPorts =
       GetSupplyChangeAssessments: GetSupplyChangeAssessmentsPort
       GetDemandForecast: GetDemandForecastPort
       GetPlanTriggerVersions: GetPlanTriggerVersionsPort
+      GetLatestPublishedSupplyPlanVersion: GetLatestPublishedSupplyPlanVersionPort
       GetBomComponents: GetBomComponentsPort
       GetResourceCapacity: GetResourceCapacityPort
       GetSourcingAllocations: GetSourcingAllocationsPort
+      GetItemResourceRoutings: GetItemResourceRoutingsPort
+      GetNetworkLanes: GetNetworkLanesPort
       GetLeadTimeDays: GetLeadTimeDaysPort
       GetSafetyStockBuffer: GetSafetyStockBufferPort
       GetItemLocationInventory: GetItemLocationInventoryPort
@@ -436,7 +437,6 @@ type SupplyPorts =
       GetCorroboratingSignalsCount: GetCorroboratingSignalsCountPort
       GetScopePrerequisites: GetScopePrerequisitesPort
       GetDimensionalOutcomesForScope: GetDimensionalOutcomesForScopePort
-      GetQualityEvaluationContext: GetQualityEvaluationContextPort
       GetScopeExceptionPrerequisites: GetScopeExceptionPrerequisitesPort
       GetSupplyChangeEvidence: GetSupplyChangeEvidencePort
       GetQualityEvidence: GetQualityEvidencePort

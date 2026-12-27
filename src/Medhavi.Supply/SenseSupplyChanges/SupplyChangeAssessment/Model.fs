@@ -109,6 +109,7 @@ type BaselineEntityFact =
 type SupplyChangeAssessmentAggregate =
     {
         AssessmentId: SupplyChangeAssessmentId
+        PlanningScopeId: PlanningScopeId
         MonitoredEntityType: SupplyEntityType
         MonitoredEntityId: string
         ChangeType: ChangeType
@@ -126,6 +127,7 @@ type SupplyChangeAssessmentAggregate =
         QuantityVariancePercent: decimal
         ThreatenedObjectives: string list
         CorrelatedChangeIds: SupplyChangeAssessmentId list
+        StoppageConfirmed: bool
         History: AssessmentChangeEvent list
         LifecycleState: SupplyChangeLifecycleState
         CreatedTimestamp: Timestamp
@@ -136,6 +138,7 @@ type SupplyChangeAssessmentAggregate =
 type AssessSupplyChangeCmd =
     {
         AssessmentId: SupplyChangeAssessmentId
+        PlanningScopeId: PlanningScopeId
         MonitoredEntityType: SupplyEntityType
         MonitoredEntityId: string
         ChangeType: ChangeType
@@ -145,6 +148,7 @@ type AssessSupplyChangeCmd =
         Classification: ChangeClassification
         ExpectedDuration: TimeSpan option
         CorrelatedChangeIds: SupplyChangeAssessmentId list
+        StoppageConfirmed: bool
         Timestamp: Timestamp
     }
 

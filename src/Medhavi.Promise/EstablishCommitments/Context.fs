@@ -90,11 +90,24 @@ module Context =
             // 4. Instantiate Parent Capability API
             let apis = Capabilities.create commitmentAggApi explanationAggApi
 
-            // 5. Commitment workflow detached (Q6b Option A): no-op subscription tracked in Documents/Unratified_Dependencies_And_Backlog.md.
+            // 5. Commitment notification workflow remains detached (Q6b Option A);
+            //    dedicated allocation snapshot emitter feeds Supply S36 (GetItemLocationInventory) after EV-P-* commits.
+            let workflowDeps: EstablishCommitmentsWorkflowDependencies =
+                { CommitmentCodec = Medhavi.Foundation.Codec.json
+                  ExplanationCodec = Medhavi.Foundation.Codec.json
+                  Subscribe = commitmentDeps.Subscribe
+                  DispatchEnvelope = commitmentDeps.DispatchEnvelope
+                  Apis = apis
+                  DefaultScopeId = defaultScopeId }
+
+            let! allocSub: IDisposable =
+                createAllocationSnapshotEmitterWorkflow workflowDeps CancellationToken.None
+
             // 6. Combine lifecycle disposables
             let dispose () =
                 commitmentQueryCtx.Dispose ()
                 explanationQueryCtx.Dispose ()
+                allocSub.Dispose ()
 
             return
                 { Commands = apis

@@ -12,6 +12,7 @@
     <Compile Include="Notifications\Demand.fs" />
     <Compile Include="Notifications\Supply.fs" />
     <Compile Include="Notifications\Inventory.fs" />
+    <Compile Include="Notifications\Promise.fs" />
     <Compile Include="Notifications\Scenario.fs" />
   </ItemGroup>
 

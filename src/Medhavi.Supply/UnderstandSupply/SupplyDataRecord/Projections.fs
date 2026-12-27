@@ -13,6 +13,7 @@ module Projection =
           Item = ItemId.value recrd.Item
           Location = LocationId.value recrd.Location
           SupplyType = $"%A{recrd.SupplyType}"
+          RecordType = $"%A{recrd.RecordType}"
           Quantity = Quantity.value recrd.Quantity
           UnitOfMeasure = UnitOfMeasureId.value recrd.UnitOfMeasure
           BatchIdentifier = recrd.BatchIdentifier

@@ -9,6 +9,7 @@ open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Contracts.Promise
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Promise
 open Medhavi.Promise.ReserveInventory.TemporaryReservation.Model
 
@@ -43,44 +44,99 @@ let createReservationWorkflow
     (deps: ReserveInventoryWorkflowDependencies)
     (ct: CancellationToken)
     : TaskResult<IDisposable, ApplicationError> =
+    let emitAllocationSnapshot
+        (token: TemporaryReservationId)
+        (occurrence: int64)
+        (ts: DateTimeOffset)
+        (lines: InventoryAllocationLine list)
+        =
+        let sourceId = TemporaryReservationId.value token
+
+        let snapshot: InventoryAllocationSnapshot =
+            {
+                SourceKind = InventoryAllocationSnapshotContract.sourceTemporaryReservation
+                SourceId = sourceId
+                OccurrenceNumber = occurrence
+                EventTimestamp = ts
+                Lines = lines
+            }
+
+        dispatchNotification
+            deps.DispatchEnvelope
+            InventoryAllocationSnapshotContract.eventType
+            ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
+            ArsIdentifiers.SemanticObjects.temporaryReservation.Id
+            sourceId
+            snapshot
+
     let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
         task {
             if
-                envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldConfirmed.Id
+                envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldCreated.Id
+                || envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldConfirmed.Id
+                || envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldReleased.Id
                 || envelope.EventType = ArsIdentifiers.EnterpriseEvents.temporaryHoldExpired.Id
             then
                 match Medhavi.Foundation.Codec.json<TemporaryReservationEvent>.Decode envelope.DataJson with
+                | Ok(TemporaryHoldCreated res) ->
+                    let lines =
+                        match res.LifecycleState with
+                        | Active ->
+                            res.InventoryHolds
+                            |> List.map(fun h ->
+                                {
+                                    Item = h.Item
+                                    Location = h.Location
+                                    Quantity = h.ReservedQuantity
+                                })
+                        | Confirmed
+                        | Released
+                        | Expired -> []
+
+                    return!
+                        emitAllocationSnapshot
+                            res.ReservationToken
+                            envelope.OccurrenceNumber
+                            envelope.CreatedUtc
+                            lines
+                | Ok(TemporaryHoldReleased(token, _, _, _)) ->
+                    return! emitAllocationSnapshot token envelope.OccurrenceNumber envelope.CreatedUtc []
                 | Ok(TemporaryHoldConfirmed(token, confirmTime, _)) ->
-                    let payload =
-                        {|
-                            ReservationToken = TemporaryReservationId.value token
-                            ConfirmedAt = confirmTime
-                        |}
+                    match! emitAllocationSnapshot token envelope.OccurrenceNumber envelope.CreatedUtc [] with
+                    | Error err -> return Error err
+                    | Ok() ->
+                        let payload =
+                            {|
+                                ReservationToken = TemporaryReservationId.value token
+                                ConfirmedAt = confirmTime
+                            |}
 
-                    return!
-                        dispatchNotification
-                            deps.DispatchEnvelope
-                            ArsIdentifiers.BusinessNotifications.temporaryReservationConfirmed.Id
-                            ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
-                            ArsIdentifiers.SemanticObjects.temporaryReservation.Id
-                            (TemporaryReservationId.value token)
-                            payload
+                        return!
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.temporaryReservationConfirmed.Id
+                                ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
+                                ArsIdentifiers.SemanticObjects.temporaryReservation.Id
+                                (TemporaryReservationId.value token)
+                                payload
                 | Ok(TemporaryHoldExpired(token, expirationTime, _)) ->
-                    let payload =
-                        {|
-                            ReservationToken = TemporaryReservationId.value token
-                            ExpiredAt = expirationTime
-                        |}
+                    match! emitAllocationSnapshot token envelope.OccurrenceNumber envelope.CreatedUtc [] with
+                    | Error err -> return Error err
+                    | Ok() ->
+                        let payload =
+                            {|
+                                ReservationToken = TemporaryReservationId.value token
+                                ExpiredAt = expirationTime
+                            |}
 
-                    return!
-                        dispatchNotification
-                            deps.DispatchEnvelope
-                            ArsIdentifiers.BusinessNotifications.temporaryReservationExpired.Id
-                            ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
-                            ArsIdentifiers.SemanticObjects.temporaryReservation.Id
-                            (TemporaryReservationId.value token)
-                            payload
-                | Ok _ -> return Ok()
+                        return!
+                            dispatchNotification
+                                deps.DispatchEnvelope
+                                ArsIdentifiers.BusinessNotifications.temporaryReservationExpired.Id
+                                ArsIdentifiers.Capabilities.reserveInventoryAndCapacityTemporarily.Id
+                                ArsIdentifiers.SemanticObjects.temporaryReservation.Id
+                                (TemporaryReservationId.value token)
+                                payload
                 | Error err ->
                     return
                         Error(

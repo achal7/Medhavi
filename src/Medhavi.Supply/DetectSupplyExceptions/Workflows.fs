@@ -8,6 +8,8 @@ open Medhavi.Common
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Contracts.Supply
+open Medhavi.SemanticModel
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
 open Medhavi.Supply.DetectSupplyExceptions.SupplyExceptionAssessment.Policies
@@ -25,22 +27,57 @@ let createSupplyChangeExceptionWorkflow
     : TaskResult<IDisposable, ApplicationError> =
     let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
         task {
-            let scopeId =
-                if String.IsNullOrWhiteSpace envelope.AggregateId then deps.DefaultScopeId
-                else envelope.AggregateId
+            let scopeRes =
+                if envelope.EventType = BusinessNotifications.supplyChangeAssessmentUpdatedNotification.Id then
+                    match Medhavi.Foundation.Codec.json<SupplyChangeAssessmentUpdatedNotification>.Decode envelope.DataJson with
+                    | Ok notif -> Ok(PlanningScopeId.value notif.PlanningScopeId)
+                    | Error err ->
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Serialization $"CA-S-011.BN-S-080:{envelope.EventId}: {err}"
+                            )
+                        )
+                elif envelope.EventType = EnterpriseEvents.supplyChangeAssessmentUpdated.Id then
+                    match
+                        Medhavi.Foundation.Codec.json<
+                            SenseSupplyChanges.SupplyChangeAssessment.Model.SupplyChangeEvent
+                         >
+                            .Decode
+                            envelope.DataJson
+                    with
+                    | Ok(SenseSupplyChanges.SupplyChangeAssessment.Model.SupplyChangeAssessmentCreated agg)
+                    | Ok(SenseSupplyChanges.SupplyChangeAssessment.Model.SupplyChangeAssessmentUpdated(agg, _))
+                    | Ok(SenseSupplyChanges.SupplyChangeAssessment.Model.SupplyChangeAssessmentArchived(agg, _)) ->
+                        Ok(PlanningScopeId.value agg.PlanningScopeId)
+                    | Error err ->
+                        Error(
+                            ApplicationError.Infrastructure(
+                                InfrastructureError.Serialization $"CA-S-011.EV-S-080:{envelope.EventId}: {err}"
+                            )
+                        )
+                else
+                    Error(
+                        ApplicationError.Infrastructure(
+                            InfrastructureError.Serialization
+                                $"CA-S-011: unexpected event type '{envelope.EventType}' on supply change exception workflow."
+                        )
+                    )
 
-            let req: EvaluateSupplyExceptionReq =
-                { GovernedPolicyReference = defaultPolicy.PolicyId
-                  ScopeEntityType = "PlanningScope"
-                  ScopeEntityId = scopeId
-                  PlanningScopeId = scopeId
-                  ExceptionType = "SupplyDisruption"
-                  TriggeringEvidence = [ sprintf "Supply change event %s" envelope.EventType ]
-                  EvaluationTimestamp = DateTimeOffset.UtcNow }
-
-            match! deps.Apis.Exceptions.EvaluateException req with
-            | Ok _ -> return Ok()
+            match scopeRes with
             | Error err -> return Error err
+            | Ok scopeId ->
+                let req: EvaluateSupplyExceptionReq =
+                    { GovernedPolicyReference = defaultPolicy.PolicyId
+                      ScopeEntityType = "PlanningScope"
+                      ScopeEntityId = scopeId
+                      PlanningScopeId = scopeId
+                      ExceptionType = "SupplyDisruption"
+                      TriggeringEvidence = [ sprintf "Supply change event %s" envelope.EventType ]
+                      EvaluationTimestamp = DateTimeOffset.UtcNow }
+
+                match! deps.Apis.Exceptions.EvaluateException req with
+                | Ok _ -> return Ok()
+                | Error err -> return Error err
         }
 
     let filter =

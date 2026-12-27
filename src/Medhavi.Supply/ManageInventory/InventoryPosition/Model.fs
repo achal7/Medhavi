@@ -23,6 +23,7 @@ type InventoryAssessmentChangeEvent =
 type InventoryPositionAssessment =
     { Item: ItemId
       Location: LocationId
+      PlanningScopeId: PlanningScopeId
       LifecycleState: PositionLifecycleState
       OnHandQuantity: Quantity
       AllocatedQuantity: Quantity
@@ -42,6 +43,7 @@ type InventoryPositionAssessment =
 type UpdateInventoryPositionCmd =
     { Item: ItemId
       Location: LocationId
+      PlanningScopeId: PlanningScopeId
       TriggeringEvidence: string list
       Timestamp: Timestamp }
 

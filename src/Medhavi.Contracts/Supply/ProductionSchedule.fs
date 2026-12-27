@@ -62,7 +62,8 @@ type ProductionActivityDto =
       SucceedingActivityId: string option
       CampaignId: string option
       Criticality: ScheduleCriticalityLevel
-      IsFrozen: bool }
+      IsFrozen: bool
+      DownstreamDependentJobsCount: int }
 
 type ChangeoverDetailDto =
     { ChangeoverId: string
@@ -78,6 +79,7 @@ type ProductionScheduleDto =
       ResourceId: string
       PlanningPeriodId: string
       ScheduleType: ScheduleType
+      PlanningScopeId: string
       VersionNumber: int
       LifecycleState: ScheduleLifecycleState
       Activities: ProductionActivityDto list
@@ -128,6 +130,7 @@ type PublishedProductionScheduleQueries = QueryService<PublishedProductionSchedu
 // API Request Records
 type CreateProductionScheduleReq =
     { ResourceId: string
+      PlanningScopeId: string
       PlanningPeriodId: string
       ScheduleType: ScheduleType
       Timestamp: DateTimeOffset }

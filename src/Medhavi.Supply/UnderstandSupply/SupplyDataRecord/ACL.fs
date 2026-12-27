@@ -16,6 +16,15 @@ let parseSupplyType (s: string) : Validation<SupplyType, DomainError> =
     | "suppliercommitment" -> Valid SupplyType.SupplierCommitment
     | other -> Invalid [ DomainError.validation $"Invalid SupplyType: '{other}'" ]
 
+let parseRecordType (s: string) : Validation<SupplyRecordType, DomainError> =
+    if System.String.IsNullOrWhiteSpace s then
+        Invalid [ DomainError.validation "RecordType cannot be empty (expected 'Absolute' or 'Delta')." ]
+    else
+        match s.Trim().ToLowerInvariant() with
+        | "absolute" -> Valid SupplyRecordType.Absolute
+        | "delta" -> Valid SupplyRecordType.Delta
+        | other -> Invalid [ DomainError.validation $"Invalid RecordType: '{other}' (expected 'Absolute' or 'Delta')." ]
+
 let private validateOptionalSupplier (sOpt: string option) : Validation<SupplierId option, DomainError> =
     match sOpt with
     | Some s when not (System.String.IsNullOrWhiteSpace s) ->
@@ -40,11 +49,12 @@ let toReceiveCmd (req: ReceiveSupplyDataReq) : Validation<ReceiveRecordCmd, Doma
         |> Result.mapError(fun e -> DomainError.validation $"Invalid UnitOfMeasure: {e}")
         |> fromResult
 
-    let create recId item loc stype qty uom batch order comm supp expected bizTime obsTime source =
+    let create recId item loc stype recType qty uom batch order comm supp expected bizTime obsTime source =
         { RecordId = recId
           Item = item
           Location = loc
           SupplyType = stype
+          RecordType = recType
           Quantity = qty
           UnitOfMeasure = uom
           BatchIdentifier = batch
@@ -60,6 +70,7 @@ let toReceiveCmd (req: ReceiveSupplyDataReq) : Validation<ReceiveRecordCmd, Doma
     <*> validateItemId req.Item
     <*> validateLocationId req.Location
     <*> parseSupplyType req.SupplyType
+    <*> parseRecordType req.RecordType
     <*> validateQty
     <*> validateUom
     <*> (Valid req.BatchIdentifier)

@@ -29,6 +29,7 @@ module Context =
         (policy: SupplyChangePolicyConfiguration)
         (publishKnowledge: KnowledgeRepresentation)
         (ports: SupplyPorts)
+        (defaultScopeId: string)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -64,7 +65,8 @@ module Context =
             let workflowDeps: SenseSupplyChangesWorkflowDependencies =
                 { Subscribe = deps.Subscribe
                   DispatchEnvelope = deps.DispatchEnvelope
-                  Apis = internalApis }
+                  Apis = internalApis
+                  DefaultScopeId = defaultScopeId }
 
             // Automatic fabricating sensing workflow detached (Batch 7a, same rule as Q6c); NotificationNode kept intact.
             // Tracked in Documents/Unratified_Dependencies_And_Backlog.md.

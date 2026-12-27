@@ -8,6 +8,27 @@ open Medhavi.Promise
 open Model
 open Policies
 
+/// Filters scope-level disruption signals to those affecting the promise's item and fulfillment locations.
+/// Signals without an AffectedItem or AffectedLocation remain applicable as network-wide risks.
+let filterRelevantSignals
+    (item: ItemId)
+    (relevantLocations: Set<LocationId>)
+    (disruptionSignals: SupplyDisruptionSignalFact list)
+    : SupplyDisruptionSignalFact list =
+    disruptionSignals
+    |> List.filter(fun s ->
+        let itemMatches =
+            match s.AffectedItem with
+            | None -> true
+            | Some i -> i = item
+
+        let locationMatches =
+            match s.AffectedLocation with
+            | None -> true
+            | Some loc -> Set.contains loc relevantLocations
+
+        itemMatches && locationMatches)
+
 let evaluateRiskMetrics
     (policy: PromiseRiskAssessmentPolicy)
     (committedDeliveryDate: Timestamp)
@@ -65,7 +86,7 @@ let evaluateRiskMetrics
             [ "Standard operational variability within baseline buffer" ]
         else
             disruptionSignals
-            |> List.map(fun s -> $"Signal %s{s.SignalId}: %%A{s.DisruptionType} (+%M{s.EstimatedDelayDays} days)")
+            |> List.map(fun s -> $"Signal %s{s.SignalId}: %A{s.DisruptionType} (+%M{s.EstimatedDelayDays} days)")
 
     let causalFactors =
         if disruptionSignals.IsEmpty then

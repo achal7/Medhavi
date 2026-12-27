@@ -42,7 +42,7 @@ let toAssessCmd
     (baseline: BaselineEntityFact)
     (corroboratingCount: int)
     : Validation<AssessSupplyChangeCmd, DomainError> =
-    (fun entityType changeType classification obsTs sigTs reqTs ->
+    (fun scopeId entityType changeType classification obsTs sigTs reqTs ->
         let signal: IncomingSupplySignal =
             { SignalId = req.SignalId
               EntityReference = req.MonitoredEntityId
@@ -56,6 +56,7 @@ let toAssessCmd
         let correlatedIds = req.CorrelatedChangeIds |> List.map SupplyChangeAssessmentId
 
         { AssessmentId = SupplyChangeAssessmentId req.AssessmentId
+          PlanningScopeId = scopeId
           MonitoredEntityType = entityType
           MonitoredEntityId = req.MonitoredEntityId
           ChangeType = changeType
@@ -65,8 +66,12 @@ let toAssessCmd
           Classification = classification
           ExpectedDuration = req.ExpectedDuration
           CorrelatedChangeIds = correlatedIds
+          StoppageConfirmed = req.StoppageConfirmed
           Timestamp = reqTs })
-    <!> (parseEntityType req.MonitoredEntityType |> fromResult)
+    <!> (PlanningScopeId.create req.PlanningScopeId
+         |> Result.mapError(fun e -> DomainError.validation $"Invalid PlanningScopeId: {e}")
+         |> fromResult)
+    <*> (parseEntityType req.MonitoredEntityType |> fromResult)
     <*> (parseChangeType req.ChangeType |> fromResult)
     <*> (parseClassification req.Classification |> fromResult)
     <*> validateTimestamp req.ObservedDate

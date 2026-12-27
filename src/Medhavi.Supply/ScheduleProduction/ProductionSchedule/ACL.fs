@@ -16,20 +16,26 @@ let mapScheduleType (t: Medhavi.Contracts.Supply.ScheduleType) : Medhavi.Supply.
     | Medhavi.Contracts.Supply.ScheduleType.Scenario -> Medhavi.Supply.ScheduleType.Scenario
 
 /// Inbound ACL: translates external request into domain CreateProductionScheduleCmd using Applicative validation.
-let toCreateCmd (req: CreateProductionScheduleReq) : Validation<CreateProductionScheduleCmd, DomainError> =
+let toCreateCmd
+    (sourceSupplyPlanVersion: int)
+    (schedulingPolicyVersion: int)
+    (req: CreateProductionScheduleReq)
+    : Validation<CreateProductionScheduleCmd, DomainError> =
     let schedType = mapScheduleType req.ScheduleType
 
-    let create rid pid ts =
+    let create rid scopeId pid ts =
         {
             ResourceId = rid
+            PlanningScopeId = scopeId
             PlanningPeriodId = pid
             ScheduleType = schedType
-            SourceSupplyPlanVersion = 1
-            SchedulingPolicyVersion = 1
+            SourceSupplyPlanVersion = sourceSupplyPlanVersion
+            SchedulingPolicyVersion = schedulingPolicyVersion
             Timestamp = ts
         }
 
     create <!> validatePhysicalResourceId req.ResourceId
+    <*> validatePlanningScopeId req.PlanningScopeId
     <*> validatePlanningPeriodId req.PlanningPeriodId
     <*> validateTimestamp req.Timestamp
 

@@ -39,8 +39,13 @@ let toInitiateCycleCmd (req: InitiateForecastCycleReq) : Validation<InitiateFore
             Invalid [ DomainError.validation "HorizonEnd must be strictly after HorizonStart" ]
 
     let create scope (hStart, hEnd) reason =
+        let startKey =
+            (Timestamp.value hStart)
+                .ToUniversalTime()
+                .ToString("yyyyMMddTHHmmssZ", System.Globalization.CultureInfo.InvariantCulture)
+
         let pubId =
-            ForecastPublicationId.create(sprintf "PUB-%s-%A" (PlanningScopeId.value scope) hStart)
+            ForecastPublicationId.create(sprintf "PUB-%s-%s" (PlanningScopeId.value scope) startKey)
             |> Result.defaultWith(fun e -> failwith $"Failed to create ForecastPublicationId: {e}")
 
         {

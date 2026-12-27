@@ -54,39 +54,42 @@ module Capabilities =
 
                 let! (pictureFacts: PictureSupplyFacts) = ports.GetPictureSupplyFacts cmd.PlanningScopeId
 
-                // Collate BOMs and Sourcing vectors for all demand items
+                // Transitively collate BOMs and sourcing vectors for all reachable items (with cycle guard)
+                let rec collateItems
+                    (pending: ItemId list)
+                    (visited: Set<ItemId>)
+                    (bomAcc: BomComponentFact list)
+                    (sourcingAcc: SourcingAllocationFact list)
+                    (leadAcc: (ItemId * int) list)
+                    : TaskResult<BomComponentFact list * SourcingAllocationFact list * Map<ItemId, int> * Set<ItemId>, ApplicationError> =
+                    match pending with
+                    | [] ->
+                        TaskResult.return'(bomAcc, sourcingAcc, Map.ofList leadAcc, visited)
+                    | item :: rest when Set.contains item visited ->
+                        collateItems rest visited bomAcc sourcingAcc leadAcc
+                    | item :: rest ->
+                        taskResult {
+                            let! (boms: BomComponentFact list) = ports.GetBomComponents item
+                            let! (sourcing: SourcingAllocationFact list) = ports.GetSourcingAllocations item
+                            let! (leadDays: int) = ports.GetLeadTimeDays item
+                            let childItems = boms |> List.map(fun b -> b.ComponentItem)
+
+                            return!
+                                collateItems
+                                    (childItems @ rest)
+                                    (Set.add item visited)
+                                    (boms @ bomAcc)
+                                    (sourcing @ sourcingAcc)
+                                    ((item, leadDays) :: leadAcc)
+                        }
+
                 let demandItems = forecastFacts |> List.map(fun f -> f.Item) |> List.distinct
 
-                let! (bomResults: Result<BomComponentFact list, ApplicationError> array) =
-                    demandItems |> List.map ports.GetBomComponents |> Task.WhenAll |> TaskResult.ofTaskValue
+                let! (allBoms, allSourcing, itemLeadTimeDays, reachableItems) =
+                    collateItems demandItems Set.empty [] [] []
 
-                let! (bomLists: BomComponentFact list list) =
-                    bomResults
-                    |> Array.fold
-                        (fun accRes itemRes ->
-                            match accRes, itemRes with
-                            | Error e, _ -> Error e
-                            | Ok _, Error e -> Error e
-                            | Ok acc, Ok items -> Ok(items :: acc))
-                        (Ok [])
-                    |> TaskResult.ofResult
-
-                let! (sourcingResults: Result<SourcingAllocationFact list, ApplicationError> array) =
-                    demandItems |> List.map ports.GetSourcingAllocations |> Task.WhenAll |> TaskResult.ofTaskValue
-
-                let! (sourcingLists: SourcingAllocationFact list list) =
-                    sourcingResults
-                    |> Array.fold
-                        (fun accRes itemRes ->
-                            match accRes, itemRes with
-                            | Error e, _ -> Error e
-                            | Ok _, Error e -> Error e
-                            | Ok acc, Ok items -> Ok(items :: acc))
-                        (Ok [])
-                    |> TaskResult.ofResult
-
-                let allBoms = bomLists |> List.concat
-                let allSourcing = sourcingLists |> List.concat
+                let! itemResourceRoutings = ports.GetItemResourceRoutings()
+                let! networkLanes = ports.GetNetworkLanes()
 
                 let initialOnHand =
                     pictureFacts.SupplyFacts
@@ -96,16 +99,14 @@ module Capabilities =
                     |> Map.ofList
 
                 let itemLocationKeys =
-                    let directPairs = forecastFacts |> List.map(fun f -> (f.Item, f.Location))
+                    let locations = forecastFacts |> List.map(fun f -> f.Location) |> List.distinct
 
-                    let componentPairs =
-                        forecastFacts
-                        |> List.collect(fun f ->
-                            allBoms
-                            |> List.filter(fun b -> b.ParentItem = f.Item)
-                            |> List.map(fun b -> (b.ComponentItem, f.Location)))
-
-                    (directPairs @ componentPairs) |> List.distinct
+                    [
+                        for f in forecastFacts -> (f.Item, f.Location)
+                        for item in reachableItems do
+                            for loc in locations -> (item, loc)
+                    ]
+                    |> List.distinct
 
                 let! safetyEntryResults =
                     itemLocationKeys
@@ -172,6 +173,9 @@ module Capabilities =
                         SafetyStockBuffers = safetyStockBuffers
                         BillOfMaterials = allBoms
                         SourcingAllocations = allSourcing
+                        ItemResourceRoutings = itemResourceRoutings
+                        NetworkLanes = networkLanes
+                        ItemLeadTimeDays = itemLeadTimeDays
                         ResourceCapacities = resourceCapacities
                         DefaultUnitOfMeasure = defaultUom
                         CurrentTimestamp = cmd.Timestamp

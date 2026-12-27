@@ -29,7 +29,23 @@ module Capabilities =
 
         let handleCreate (req: CreateProductionScheduleReq) : Task<Result<ProductionScheduleAggregate, ApplicationError>> =
             taskResult {
-                let! cmd: CreateProductionScheduleCmd = liftValidation (ACL.toCreateCmd req)
+                let! scopeId = liftValidation (validatePlanningScopeId req.PlanningScopeId)
+                do! requireEntityExists ports.PlanningScopeExists scopeId "PlanningScope" PlanningScopeId.value
+
+                let! (publishedPlanVerOpt: int option) = ports.GetLatestPublishedSupplyPlanVersion scopeId
+
+                let! sourceSupplyPlanVersion =
+                    match publishedPlanVerOpt with
+                    | Some ver -> TaskResult.return' ver
+                    | None ->
+                        TaskResult.fail(
+                            ApplicationError.Domain(
+                                DomainError.notFound("PublishedSupplyPlan", PlanningScopeId.value scopeId)
+                            )
+                        )
+
+                let! cmd: CreateProductionScheduleCmd =
+                    liftValidation (ACL.toCreateCmd sourceSupplyPlanVersion policy.PolicyVersion req)
 
                 let! (reqs: PlannedProductionRequirementFact list) = ports.GetPlannedProductionRequirements cmd.ResourceId cmd.PlanningPeriodId
                 let! (availOpt: ResourceAvailabilityFact option) = ports.GetResourceAvailabilityFacts cmd.ResourceId cmd.PlanningPeriodId

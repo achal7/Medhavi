@@ -18,6 +18,7 @@ let createRecommendation: ActionHandler =
 
             let req: CreateDistributionRecommendationReq =
                 { RequirementReference = reqRef
+                  PlanningScopeId = "GlobalSupplyChain"
                   Timestamp = DateTimeOffset.UtcNow }
 
             match! apis.Recommendation.Create req with
@@ -38,7 +39,7 @@ let publishPlan: ActionHandler =
         task {
             let apis = ctx.Domain.Supply.ManageDistribution.ManageDistributionApis
             let req: PublishDistributionPlanReq =
-                { PlanningScopeId = "PS-GLOBAL-SUPPLY-CHAIN"
+                { PlanningScopeId = "GlobalSupplyChain"
                   PlanningCycle = "CYCLE-2026-W37"
                   PublicationReason = PublicationReasonType.ScheduledCadence
                   Timestamp = DateTimeOffset.UtcNow }

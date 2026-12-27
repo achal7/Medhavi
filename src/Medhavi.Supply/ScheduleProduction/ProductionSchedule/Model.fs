@@ -84,7 +84,8 @@ type ProductionActivity =
       SucceedingActivityId: ActivityId option
       CampaignId: string option
       Criticality: ScheduleCriticality
-      IsFrozen: bool }
+      IsFrozen: bool
+      DownstreamDependentJobsCount: int }
 
 type ChangeoverDetail =
     { ChangeoverId: ChangeoverId
@@ -98,6 +99,7 @@ type ChangeoverDetail =
 /// SE-S-070 Aggregate Root
 type ProductionScheduleAggregate =
     { ResourceId: PhysicalResourceId
+      PlanningScopeId: PlanningScopeId
       PlanningPeriodId: PlanningPeriodId
       ScheduleType: ScheduleType
       VersionNumber: int
@@ -121,6 +123,7 @@ type ProductionScheduleAggregate =
 
 type CreateProductionScheduleCmd =
     { ResourceId: PhysicalResourceId
+      PlanningScopeId: PlanningScopeId
       PlanningPeriodId: PlanningPeriodId
       ScheduleType: ScheduleType
       SourceSupplyPlanVersion: int

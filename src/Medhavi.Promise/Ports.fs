@@ -39,21 +39,12 @@ type NetworkInventoryFact =
         BatchOrLotNumber: string option
     }
 
-/// Scheduled inbound replenishment purchase order or transfer
-type InboundReplenishmentFact =
-    {
-        SupplyId: string
-        Item: ItemId
-        DestinationLocation: LocationId
-        ReplenishmentQuantity: Quantity
-        ExpectedArrivalDate: Timestamp
-    }
-
 /// Work-center capacity slot fact for manufacturing CTP evaluation
 type CapacitySlotFact =
     {
         Resource: PhysicalResourceId
         ShiftDate: Timestamp
+        ShiftEndDate: Timestamp
         TotalPlannedCapacityHours: decimal
         AlreadyReservedHours: decimal
         AvailableCapacityHours: decimal
@@ -112,7 +103,6 @@ type ItemPlanningPriorityFact =
 
 type GetCustomerProfileFactPort = CustomerId -> TaskResult<CustomerProfileFact option, ApplicationError>
 type GetNetworkInventoryFactsPort = ItemId -> TaskResult<NetworkInventoryFact list, ApplicationError>
-type GetInboundReplenishmentFactsPort = ItemId -> LocationId -> TaskResult<InboundReplenishmentFact list, ApplicationError>
 type GetCapacitySlotFactsPort = PhysicalResourceId -> Timestamp -> Timestamp -> TaskResult<CapacitySlotFact list, ApplicationError>
 type GetBomComponentFactsPort = ItemId -> TaskResult<BomComponentFact list, ApplicationError>
 type GetTransportationLaneFactPort = LocationId -> LocationId -> TaskResult<TransportationLaneFact option, ApplicationError>
@@ -124,6 +114,8 @@ type CommitmentSummaryFact =
     {
         CommitmentId: OrderCommitmentId
         CommittedDeliveryDate: Timestamp
+        DestinationLocation: LocationId
+        OriginLocations: LocationId list
     }
 
 type GetCommitmentSummaryPort = OrderCommitmentId -> TaskResult<CommitmentSummaryFact option, ApplicationError>
@@ -141,7 +133,6 @@ type PromisePorts =
         SourceReliability: SourceReliabilityPort
         GetCustomerProfileFact: GetCustomerProfileFactPort
         GetNetworkInventoryFacts: GetNetworkInventoryFactsPort
-        GetInboundReplenishmentFacts: GetInboundReplenishmentFactsPort
         GetCapacitySlotFacts: GetCapacitySlotFactsPort
         GetBomComponentFacts: GetBomComponentFactsPort
         GetTransportationLaneFact: GetTransportationLaneFactPort

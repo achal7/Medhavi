@@ -104,6 +104,7 @@ type DistributionMovement =
 /// SE-S-080 Aggregate Root
 type DistributionRecommendationAggregate =
     { RequirementReference: DistributionRequirementId
+      PlanningScopeId: PlanningScopeId
       VersionNumber: int
       LifecycleState: DistributionRecommendationLifecycleState
       Item: ItemId
@@ -135,6 +136,7 @@ type DistributionRecommendationAggregate =
 /// Aggregate Commands
 type CreateRecommendationCmd =
     { RequirementId: DistributionRequirementId
+      PlanningScopeId: PlanningScopeId
       Timestamp: Timestamp }
 
 type WithdrawRecommendationCmd =

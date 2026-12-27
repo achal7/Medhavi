@@ -41,6 +41,7 @@ let receive: Decide<SupplyDataRecord, ReceiveRecordCmd, RecordEvent> =
                       Item = cmd.Item
                       Location = cmd.Location
                       SupplyType = cmd.SupplyType
+                      RecordType = cmd.RecordType
                       Quantity = cmd.Quantity
                       UnitOfMeasure = cmd.UnitOfMeasure
                       BatchIdentifier = cmd.BatchIdentifier

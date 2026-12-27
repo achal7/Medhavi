@@ -21,9 +21,9 @@ let recordLearning: ActionHandler =
                 match ctx.Payload with
                 | CustomParameters p ->
                     let st = match Map.tryFind "SubjectType" p with Some (StringValue s) -> s | _ -> "WorkCenter"
-                    let si = match Map.tryFind "SubjectId" p with Some (StringValue s) -> s | _ -> "WC-ASSEMBLY-LINE-01"
+                    let si = match Map.tryFind "SubjectId" p with Some (StringValue s) -> s | _ -> "AssemblyLine-1"
                     st, si
-                | _ -> "WorkCenter", "WC-ASSEMBLY-LINE-01"
+                | _ -> "WorkCenter", "AssemblyLine-1"
 
             let learningType =
                 match ctx.Payload with
@@ -36,7 +36,7 @@ let recordLearning: ActionHandler =
                   SubjectType = subjectType
                   SubjectId = subjectId
                   LearningType = learningType
-                  Scope = "PS-GLOBAL-SUPPLY-CHAIN"
+                  Scope = "GlobalSupplyChain"
                   TimeHorizonStart = DateTimeOffset.UtcNow.AddDays(-30.0)
                   TimeHorizonEnd = DateTimeOffset.UtcNow
                   PatternDescription = "Empirical cycle pattern derived from multi-period operational telemetry."

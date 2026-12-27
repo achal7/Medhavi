@@ -9,6 +9,7 @@ open Medhavi.Foundation.Execution.CommandCapabilities
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.Contracts.Supply
+open Medhavi.SemanticModel
 open Medhavi.Supply
 open Model
 open Policies
@@ -32,6 +33,13 @@ module Capabilities =
 
         let assess (req: AssessSupplyChangeReq) : Task<Result<SupplyChangeAssessmentAggregate, ApplicationError>> =
             taskResult {
+                let! (scopeId: PlanningScopeId) =
+                    PlanningScopeId.create req.PlanningScopeId
+                    |> Result.mapError(fun e -> ApplicationError.Validation [ ("PlanningScopeId", $"{e}") ])
+                    |> TaskResult.ofResult
+
+                do! requireEntityExists ports.PlanningScopeExists scopeId "PlanningScope" PlanningScopeId.value
+
                 let! baselineOpt: BaselineSupplyFact option = ports.GetBaselineSupplyFact req.MonitoredEntityId
 
                 let! baseFact: BaselineSupplyFact =

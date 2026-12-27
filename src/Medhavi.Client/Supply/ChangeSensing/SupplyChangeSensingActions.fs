@@ -20,6 +20,7 @@ let corroborate: ActionHandler =
                     let req: AssessSupplyChangeReq =
                         {
                             AssessmentId = dto.AssessmentId
+                            PlanningScopeId = dto.PlanningScopeId
                             MonitoredEntityType = dto.MonitoredEntityType
                             MonitoredEntityId = dto.MonitoredEntityId
                             ChangeType = dto.ChangeType
@@ -33,6 +34,7 @@ let corroborate: ActionHandler =
                             Classification = dto.ChangeClassification
                             ExpectedDuration = dto.ExpectedDuration
                             CorrelatedChangeIds = dto.CorrelatedChangeIds
+                            StoppageConfirmed = dto.StoppageConfirmed
                             Timestamp = DateTimeOffset.UtcNow
                         }
 

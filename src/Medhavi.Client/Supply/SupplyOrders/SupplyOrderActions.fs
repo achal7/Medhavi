@@ -12,7 +12,7 @@ let generatePlan: ActionHandler =
         task {
             let api = ctx.Domain.Supply.PlanSupply.SupplyPlanApi
             let req: GenerateSupplyPlanReq =
-                { PlanningScopeId = "PS-GLOBAL-SUPPLY-CHAIN"
+                { PlanningScopeId = "GlobalSupplyChain"
                   ForecastHorizonId = "HORIZON-90D"
                   SupplyUnderstandingVersion = 1
                   ForecastPublicationVersion = 1
@@ -41,7 +41,7 @@ let evaluatePlan: ActionHandler =
         task {
             let api = ctx.Domain.Supply.PlanSupply.SupplyPlanApi
             let req: EvaluateSupplyPlanReq =
-                { PlanningScopeId = "PS-GLOBAL-SUPPLY-CHAIN"
+                { PlanningScopeId = "GlobalSupplyChain"
                   ForecastHorizonId = "HORIZON-90D"
                   VersionNumber = 1 }
 
@@ -67,7 +67,7 @@ let publishPlan: ActionHandler =
         task {
             let api = ctx.Domain.Supply.PlanSupply.SupplyPlanApi
             let req: PublishSupplyPlanReq =
-                { PlanningScopeId = "PS-GLOBAL-SUPPLY-CHAIN"
+                { PlanningScopeId = "GlobalSupplyChain"
                   ForecastHorizonId = "HORIZON-90D"
                   VersionNumber = 1
                   IsOutCycle = false }

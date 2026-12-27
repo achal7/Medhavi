@@ -52,10 +52,10 @@ let determineInventoryPositionStatus (input: PositionDeterminationInput) : Posit
         else PolicyComplianceStatus.Conformant
 
     // 3. Multi-dimensional criteria evaluation with strict policy precedence
-    // Precedence 1: Obsolete
+    // Precedence 1: Obsolete (aligned with net unallocated available position including InTransit - Allocated)
     let isObsoleteByDemand =
         match input.RemainingLifetimeDemand with
-        | Some remDem when input.OnHand > remDem -> true
+        | Some remDem when available > remDem -> true
         | _ -> false
 
     let isObsoleteByShelfLife =

@@ -17,6 +17,7 @@ let addShift: ActionHandler =
                 let req: UpdateCapacityPositionReq =
                     {
                         PhysicalResourceId = resourceId
+                        PlanningScopeId = "GlobalSupplyChain"
                         TriggeringEvidence = [ "AUTHORIZE_WEEKEND_OVERTIME_8H" ]
                     }
 
@@ -46,6 +47,7 @@ let maintenance: ActionHandler =
                 let req: UpdateCapacityPositionReq =
                     {
                         PhysicalResourceId = resourceId
+                        PlanningScopeId = "GlobalSupplyChain"
                         TriggeringEvidence = [ "SCHEDULE_PREVENTATIVE_MAINTENANCE" ]
                     }
                 match! api.Update req with
@@ -74,6 +76,7 @@ let reallocate: ActionHandler =
                 let req: UpdateCapacityPositionReq =
                     {
                         PhysicalResourceId = resourceId
+                        PlanningScopeId = "GlobalSupplyChain"
                         TriggeringEvidence = [ "REALLOCATE_WORKLOAD_ALTERNATE_CELL" ]
                     }
                 match! api.Update req with

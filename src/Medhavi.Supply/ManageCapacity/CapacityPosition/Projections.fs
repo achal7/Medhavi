@@ -92,6 +92,7 @@ let mapToDto (a: CapacityPositionAssessment) : CapacityPositionAssessmentDto =
 
     let dto: CapacityPositionAssessmentDto =
         { PhysicalResourceId = PhysicalResourceId.value a.ResourceId
+          PlanningScopeId = PlanningScopeId.value a.PlanningScopeId
           LifecycleState = $"%A{a.LifecycleState}"
           AvailableCapacityHours = a.AvailableCapacityHours
           CurrentLoadHours = a.CurrentCommittedHours

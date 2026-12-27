@@ -75,6 +75,7 @@ type CapacityAssessmentChangeEventDto =
 
 type CapacityPositionAssessmentDto =
     { PhysicalResourceId: string
+      PlanningScopeId: string
       LifecycleState: string
       AvailableCapacityHours: decimal
       CurrentLoadHours: decimal
@@ -133,6 +134,7 @@ type CapacityHealthAssessmentDto =
 
 type UpdateCapacityPositionReq =
     { PhysicalResourceId: string
+      PlanningScopeId: string
       TriggeringEvidence: string list }
 
 type PublishCapacityHealthReq =
@@ -140,15 +142,7 @@ type PublishCapacityHealthReq =
       EvaluationPeriodId: string }
 
 // ---------- Business Notifications ----------
-
-/// BN-S-030: Capacity Position Assessment Changed Notification
-type CapacityPositionChangedNotification =
-    { PhysicalResourceId: string
-      NewUtilizationStatus: CapacityUtilizationStatus
-      NewConstraintStatus: CapacityConstraintStatus
-      NewBottleneckAssessment: BottleneckAssessmentStatus
-      ChangeSummary: string
-      Timestamp: DateTimeOffset }
+// BN-S-030 (CapacityPositionChangedNotification) unified in Medhavi.SharedKernel.BusinessNotifications.
 
 /// BN-S-031: Capacity Health Assessment Published Notification
 type CapacityHealthPublishedNotification =

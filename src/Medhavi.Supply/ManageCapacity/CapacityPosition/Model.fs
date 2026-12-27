@@ -52,6 +52,7 @@ type CapacityAssessmentChangeEvent =
 /// SE-S-040 Aggregate Root
 type CapacityPositionAssessment =
     { ResourceId: PhysicalResourceId
+      PlanningScopeId: PlanningScopeId
       LifecycleState: PositionLifecycleState
       ScheduledOperatingTimeHours: decimal
       TotalDowntimeHours: decimal
@@ -75,6 +76,7 @@ type CapacityPositionAssessment =
 
 type UpdateCapacityPositionCmd =
     { ResourceId: PhysicalResourceId
+      PlanningScopeId: PlanningScopeId
       TriggeringEvidence: string list
       Timestamp: Timestamp }
 

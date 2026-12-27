@@ -58,7 +58,8 @@ module Projection =
           SucceedingActivityId = a.SucceedingActivityId |> Option.map (fun (ActivityId id) -> id)
           CampaignId = a.CampaignId
           Criticality = mapCriticality a.Criticality
-          IsFrozen = a.IsFrozen }
+          IsFrozen = a.IsFrozen
+          DownstreamDependentJobsCount = a.DownstreamDependentJobsCount }
 
     let mapChangeoverToDto (c: ChangeoverDetail) : ChangeoverDetailDto =
         let (ChangeoverId chgIdStr) = c.ChangeoverId
@@ -86,6 +87,7 @@ module Projection =
           ResourceId = PhysicalResourceId.value schedule.ResourceId
           PlanningPeriodId = PlanningPeriodId.value schedule.PlanningPeriodId
           ScheduleType = mapScheduleType schedule.ScheduleType
+          PlanningScopeId = PlanningScopeId.value schedule.PlanningScopeId
           VersionNumber = schedule.VersionNumber
           LifecycleState = mapLifecycleState schedule.LifecycleState
           Activities = schedule.Activities |> List.map mapActivityToDto

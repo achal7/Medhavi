@@ -26,7 +26,7 @@ let private parseTargetKey (key: string) : string * int =
             | true, v -> v
             | _ -> 1
 
-        "PS-GLOBAL-SUPPLY-CHAIN", ver
+        "GlobalSupplyChain", ver
 
 let private resolveScopeId (ctx: ActionExecutionContext) (queries: EnterprisePictureQueries) : Task<string> =
     task {
@@ -42,7 +42,7 @@ let private resolveScopeId (ctx: ActionExecutionContext) (queries: EnterprisePic
 
                 match all with
                 | first :: _ -> return first.PlanningScopeId
-                | [] -> return "PS-GLOBAL-SUPPLY-CHAIN"
+                | [] -> return "GlobalSupplyChain"
     }
 
 /// Freezes and publishes an Enterprise Picture Version as the authoritative planning baseline.

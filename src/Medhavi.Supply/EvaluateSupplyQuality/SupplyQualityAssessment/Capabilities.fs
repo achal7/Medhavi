@@ -49,9 +49,8 @@ module Capabilities =
 
                 let! prereqs = ports.GetScopePrerequisites scopeId horizon periodId
                 let! outcomes = ports.GetDimensionalOutcomesForScope scopeId horizon periodId
-                let! evalCtx = ports.GetQualityEvaluationContext scopeId periodId
 
-                let! cmd = liftValidation(ACL.toEvaluateCmd req prereqs outcomes evalCtx)
+                let! cmd = liftValidation(ACL.toEvaluateCmd req prereqs outcomes)
 
                 let pipeline =
                     CommandPipeline.create

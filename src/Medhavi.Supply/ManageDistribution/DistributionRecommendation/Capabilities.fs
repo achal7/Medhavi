@@ -45,9 +45,8 @@ module Capabilities =
                     let! (inventoryPositions: Map<LocationId, decimal>) = ports.GetSourceInventoryPositions reqFact.Item sourceLocations
                     let! (dockCap: DockCapacityFact option) = ports.GetDockCapacity reqFact.DestinationLocation reqFact.RequiredArrivalDate
 
-                    let! scopeId = liftValidation (validatePlanningScopeId "ENTERPRISE")
-
-                    let! (isPlanPublished: bool) = ports.IsSupplyPlanPublished scopeId
+                    do! requireEntityExists ports.PlanningScopeExists cmd.PlanningScopeId "PlanningScope" PlanningScopeId.value
+                    let! (isPlanPublished: bool) = ports.IsSupplyPlanPublished cmd.PlanningScopeId
 
                     let decideFn = Behaviors.create policy candidateLanes inventoryPositions dockCap isPlanPublished reqFact
                     let pipeline = CommandPipeline.create repo (fun (c: CreateRecommendationCmd) -> c.RequirementId) decideFn deps

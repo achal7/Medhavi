@@ -32,6 +32,7 @@ let createDistributionRequirementWorkflow
             if not (String.IsNullOrWhiteSpace reqId) then
                 let req: CreateDistributionRecommendationReq =
                     { RequirementReference = reqId
+                      PlanningScopeId = deps.DefaultScopeId
                       Timestamp = DateTimeOffset.UtcNow }
 
                 match! deps.Apis.Recommendation.Create req with

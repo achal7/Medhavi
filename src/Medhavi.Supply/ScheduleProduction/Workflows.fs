@@ -34,6 +34,7 @@ module Workflows =
             task {
                 let req: CreateProductionScheduleReq =
                     { ResourceId = deps.DefaultResourceId
+                      PlanningScopeId = deps.DefaultPlanningScopeId
                       PlanningPeriodId = deps.DefaultPlanningPeriodId
                       ScheduleType = deps.DefaultScheduleType
                       Timestamp = envelope.CreatedUtc }

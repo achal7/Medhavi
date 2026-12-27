@@ -12,7 +12,7 @@ let realignPegging: ActionHandler =
         task {
             let api = ctx.Domain.Supply.ScheduleProduction.ScheduleProductionApis
             let req: PublishProductionScheduleReq =
-                { PlanningScopeId = "PS-GLOBAL-SUPPLY-CHAIN"
+                { PlanningScopeId = "GlobalSupplyChain"
                   PlanningPeriodId = "P-2026-09"
                   TriggerType = "PeggingRealignment"
                   Timestamp = DateTimeOffset.UtcNow }

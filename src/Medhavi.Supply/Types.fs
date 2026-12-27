@@ -9,6 +9,13 @@ type SupplyType =
     | Transfer
     | SupplierCommitment
 
+/// Governed record semantics (Supply Intelligence Specification §4.3.6, SE-S-010).
+/// Indicates whether a supply record replaces (Absolute) or adjusts (Delta) the current value.
+[<RequireQualifiedAccess>]
+type SupplyRecordType =
+    | Absolute
+    | Delta
+
 type SupplierCollaborationHealthState =
     | CriticallyDependent
     | Underperforming

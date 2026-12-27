@@ -2384,7 +2384,7 @@ let render (ctx: ComponentRenderContext) (dispatch: ComponentEvent -> unit) : No
                         attr.style "font-size: 11px; color: var(--rz-text-secondary-color);"
 
                         sprintf
-                            "Active Fleet: %d Work Centers · 3 Work Orders · 9 Planned Operations · Scope: PS-GLOBAL-SUPPLY-CHAIN"
+                            "Active Fleet: %d Work Centers · 3 Work Orders · 9 Planned Operations · Scope: GlobalSupplyChain"
                             schedules.Length
                     }
                 }

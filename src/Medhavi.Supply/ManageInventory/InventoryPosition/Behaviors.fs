@@ -31,6 +31,7 @@ let update
                 | None ->
                     { Item = cmd.Item
                       Location = cmd.Location
+                      PlanningScopeId = cmd.PlanningScopeId
                       LifecycleState = PositionLifecycleState.Active
                       OnHandQuantity = Quantity.zero
                       AllocatedQuantity = Quantity.zero
@@ -86,6 +87,7 @@ let update
 
             let updatedAssessment =
                 { currentAssessment with
+                    PlanningScopeId = cmd.PlanningScopeId
                     OnHandQuantity = onHandQty
                     AllocatedQuantity = allocQty
                     InTransitQuantity = inTransitQty

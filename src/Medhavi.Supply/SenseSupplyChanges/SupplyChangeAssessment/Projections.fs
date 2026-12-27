@@ -28,6 +28,7 @@ module Projection =
     /// Pure mapping from domain aggregate to DTO
     let mapToDto (agg: SupplyChangeAssessmentAggregate) : SupplyChangeAssessmentDto =
         { AssessmentId = SupplyChangeAssessmentId.value agg.AssessmentId
+          PlanningScopeId = PlanningScopeId.value agg.PlanningScopeId
           MonitoredEntityType = $"%A{agg.MonitoredEntityType}"
           MonitoredEntityId = agg.MonitoredEntityId
           ChangeType = $"%A{agg.ChangeType}"
@@ -45,6 +46,7 @@ module Projection =
           QuantityVariancePercent = agg.QuantityVariancePercent
           ThreatenedObjectives = agg.ThreatenedObjectives
           CorrelatedChangeIds = agg.CorrelatedChangeIds |> List.map SupplyChangeAssessmentId.value
+          StoppageConfirmed = agg.StoppageConfirmed
           History = agg.History |> List.map mapChangeEvent
           LifecycleState = $"%A{agg.LifecycleState}"
           CreatedTimestamp = Timestamp.value agg.CreatedTimestamp

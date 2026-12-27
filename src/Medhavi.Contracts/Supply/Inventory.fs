@@ -31,6 +31,7 @@ type InventoryAssessmentChangeEventDto =
 type InventoryPositionAssessmentDto =
     { ItemId: string
       LocationId: string
+      PlanningScopeId: string
       LifecycleState: string
       OnHandQuantity: decimal
       AllocatedQuantity: decimal
@@ -98,6 +99,7 @@ type InventoryHealthAssessmentDto =
 type UpdateInventoryPositionReq =
     { ItemId: string
       LocationId: string
+      PlanningScopeId: string
       TriggeringEvidence: string list }
 
 type UpdateInventoryPolicyReq =

@@ -70,19 +70,40 @@ module Capabilities =
                 let! itemCost = ports.GetItemCostFact cmd.Item
                 let! planningPriority = ports.GetItemPlanningPriority cmd.Item
 
-                let customerTier = customerProfile |> Option.map (fun p -> p.CustomerTier) |> Option.defaultValue "Tier 3"
-                let penaltyRate = customerProfile |> Option.map (fun p -> p.DailyPenaltyRatePct) |> Option.defaultValue 0.0m
-                let standardCogs = itemCost |> Option.map (fun c -> c.StandardCogs) |> Option.defaultValue 0.0m
-                let itemCriticalityOpt =
-                    planningPriority
-                    |> Option.map (fun pp ->
-                        if pp.PriorityScore > 0m then pp.PriorityScore
-                        else
-                            match pp.PriorityTier.Trim().ToLowerInvariant() with
-                            | "critical" -> 100.0m
-                            | "high" -> 85.0m
-                            | "medium" -> 55.0m
-                            | _ -> 30.0m)
+                let! (customerTier, penaltyRate) =
+                    match customerProfile with
+                    | Some p -> TaskResult.return' (p.CustomerTier, p.DailyPenaltyRatePct)
+                    | None ->
+                        TaskResult.fail(
+                            ApplicationError.Domain(
+                                DomainError.notFound("CustomerProfile", CustomerId.value cmd.CustomerId)
+                            )
+                        )
+
+                let! standardCogs =
+                    match itemCost with
+                    | Some c -> TaskResult.return' c.StandardCogs
+                    | None ->
+                        TaskResult.fail(
+                            ApplicationError.Domain(DomainError.notFound("ItemCost", ItemId.value cmd.Item))
+                        )
+
+                let! itemCriticalityOpt =
+                    match planningPriority with
+                    | None -> TaskResult.return' None
+                    | Some pp when pp.PriorityScore > 0m -> TaskResult.return' (Some pp.PriorityScore)
+                    | Some pp ->
+                        match pp.PriorityTier.Trim().ToLowerInvariant() with
+                        | "critical" -> TaskResult.return' (Some 100.0m)
+                        | "high" -> TaskResult.return' (Some 85.0m)
+                        | "medium" -> TaskResult.return' (Some 55.0m)
+                        | "low" -> TaskResult.return' (Some 30.0m)
+                        | other ->
+                            TaskResult.fail(
+                                ApplicationError.Domain(
+                                    DomainError.validation $"Unrecognized PriorityTier '{other}' for item '{ItemId.value cmd.Item}'."
+                                )
+                            )
 
                 let priorityResult =
                     Behaviors.calculatePriority

@@ -73,6 +73,7 @@ let assess
                     let newAggregate: SupplyChangeAssessmentAggregate =
                         {
                             AssessmentId = cmd.AssessmentId
+                            PlanningScopeId = cmd.PlanningScopeId
                             MonitoredEntityType = cmd.MonitoredEntityType
                             MonitoredEntityId = cmd.MonitoredEntityId
                             ChangeType = cmd.ChangeType
@@ -90,6 +91,7 @@ let assess
                             QuantityVariancePercent = evalResult.QuantityVariancePercent
                             ThreatenedObjectives = evalResult.ThreatenedObjectives
                             CorrelatedChangeIds = cmd.CorrelatedChangeIds
+                            StoppageConfirmed = cmd.StoppageConfirmed
                             History = []
                             LifecycleState = SupplyChangeLifecycleState.Active
                             CreatedTimestamp = cmd.Timestamp
@@ -141,6 +143,7 @@ let assess
                             QuantityVariancePercent = evalResult.QuantityVariancePercent
                             ThreatenedObjectives = evalResult.ThreatenedObjectives
                             CorrelatedChangeIds = cmd.CorrelatedChangeIds
+                            StoppageConfirmed = cmd.StoppageConfirmed
                             History = changeEvent :: existing.History
                             UpdatedTimestamp = cmd.Timestamp
                         }

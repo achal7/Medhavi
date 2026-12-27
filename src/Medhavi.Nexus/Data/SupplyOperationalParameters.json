@@ -1,19 +1,19 @@
 {
   "Items": [
-    { "ItemId": "Drive-1TB", "LeadTimeDays": 7, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 50.0, "RemainingLifetimeDemand": 6000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "Drive-500GB", "LeadTimeDays": 7, "LeadTimeStdDevDays": 1.2, "SafetyStockQty": 40.0, "RemainingLifetimeDemand": 3500.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "Drive-2TB", "LeadTimeDays": 9, "LeadTimeStdDevDays": 1.8, "SafetyStockQty": 45.0, "RemainingLifetimeDemand": 4500.0, "Moq": 40.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 8.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "Battery-Pro", "LeadTimeDays": 14, "LeadTimeStdDevDays": 2.5, "SafetyStockQty": 60.0, "RemainingLifetimeDemand": 5000.0, "Moq": 25.0, "PackagingMultiple": 5.0, "PurchasingLeadTimeDays": 10.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "Battery-Legacy", "LeadTimeDays": 12, "LeadTimeStdDevDays": 2.0, "SafetyStockQty": 30.0, "RemainingLifetimeDemand": 1200.0, "Moq": 20.0, "PackagingMultiple": 5.0, "PurchasingLeadTimeDays": 9.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "PowerSupply-850W", "LeadTimeDays": 10, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 75.0, "RemainingLifetimeDemand": 5500.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "StorageController", "LeadTimeDays": 10, "LeadTimeStdDevDays": 2.2, "SafetyStockQty": 80.0, "RemainingLifetimeDemand": 7000.0, "Moq": 100.0, "PackagingMultiple": 25.0, "PurchasingLeadTimeDays": 8.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "MemoryModule-512G", "LeadTimeDays": 8, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 100.0, "RemainingLifetimeDemand": 12000.0, "Moq": 100.0, "PackagingMultiple": 20.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "LithiumCell-48V", "LeadTimeDays": 12, "LeadTimeStdDevDays": 2.0, "SafetyStockQty": 150.0, "RemainingLifetimeDemand": 14000.0, "Moq": 200.0, "PackagingMultiple": 50.0, "PurchasingLeadTimeDays": 9.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "SteelChassis", "LeadTimeDays": 6, "LeadTimeStdDevDays": 1.0, "SafetyStockQty": 60.0, "RemainingLifetimeDemand": 6000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 4.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 1.0 },
-    { "ItemId": "ControlBoard-V2", "LeadTimeDays": 10, "LeadTimeStdDevDays": 1.8, "SafetyStockQty": 40.0, "RemainingLifetimeDemand": 3000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "SKU-AI-STORAGE-2TB", "LeadTimeDays": 10, "LeadTimeStdDevDays": 2.0, "SafetyStockQty": 25.0, "RemainingLifetimeDemand": 2000.0, "Moq": 10.0, "PackagingMultiple": 2.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "SKU-NVME-CONTROLLER", "LeadTimeDays": 8, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 50.0, "RemainingLifetimeDemand": 4000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 },
-    { "ItemId": "SKU-DRIVE-1TB", "LeadTimeDays": 7, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 50.0, "RemainingLifetimeDemand": 4000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0 }
+    { "ItemId": "Drive-1TB", "LeadTimeDays": 7, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 50.0, "RemainingLifetimeDemand": 6000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "Drive-500GB", "LeadTimeDays": 7, "LeadTimeStdDevDays": 1.2, "SafetyStockQty": 40.0, "RemainingLifetimeDemand": 3500.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "Drive-2TB", "LeadTimeDays": 9, "LeadTimeStdDevDays": 1.8, "SafetyStockQty": 45.0, "RemainingLifetimeDemand": 4500.0, "Moq": 40.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 8.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "Battery-Pro", "LeadTimeDays": 14, "LeadTimeStdDevDays": 2.5, "SafetyStockQty": 60.0, "RemainingLifetimeDemand": 5000.0, "Moq": 25.0, "PackagingMultiple": 5.0, "PurchasingLeadTimeDays": 10.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "Battery-Legacy", "LeadTimeDays": 12, "LeadTimeStdDevDays": 2.0, "SafetyStockQty": 30.0, "RemainingLifetimeDemand": 1200.0, "Moq": 20.0, "PackagingMultiple": 5.0, "PurchasingLeadTimeDays": 9.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "PowerSupply-850W", "LeadTimeDays": 10, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 75.0, "RemainingLifetimeDemand": 5500.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "StorageController", "LeadTimeDays": 10, "LeadTimeStdDevDays": 2.2, "SafetyStockQty": 80.0, "RemainingLifetimeDemand": 7000.0, "Moq": 100.0, "PackagingMultiple": 25.0, "PurchasingLeadTimeDays": 8.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "MemoryModule-512G", "LeadTimeDays": 8, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 100.0, "RemainingLifetimeDemand": 12000.0, "Moq": 100.0, "PackagingMultiple": 20.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "LithiumCell-48V", "LeadTimeDays": 12, "LeadTimeStdDevDays": 2.0, "SafetyStockQty": 150.0, "RemainingLifetimeDemand": 14000.0, "Moq": 200.0, "PackagingMultiple": 50.0, "PurchasingLeadTimeDays": 9.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "SteelChassis", "LeadTimeDays": 6, "LeadTimeStdDevDays": 1.0, "SafetyStockQty": 60.0, "RemainingLifetimeDemand": 6000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 4.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 1.0, "IsCriticalEntity": false },
+    { "ItemId": "ControlBoard-V2", "LeadTimeDays": 10, "LeadTimeStdDevDays": 1.8, "SafetyStockQty": 40.0, "RemainingLifetimeDemand": 3000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "SKU-AI-STORAGE-2TB", "LeadTimeDays": 10, "LeadTimeStdDevDays": 2.0, "SafetyStockQty": 25.0, "RemainingLifetimeDemand": 2000.0, "Moq": 10.0, "PackagingMultiple": 2.0, "PurchasingLeadTimeDays": 7.0, "InboundTransitLeadTimeDays": 3.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "SKU-NVME-CONTROLLER", "LeadTimeDays": 8, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 50.0, "RemainingLifetimeDemand": 4000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false },
+    { "ItemId": "SKU-DRIVE-1TB", "LeadTimeDays": 7, "LeadTimeStdDevDays": 1.5, "SafetyStockQty": 50.0, "RemainingLifetimeDemand": 4000.0, "Moq": 50.0, "PackagingMultiple": 10.0, "PurchasingLeadTimeDays": 6.0, "InboundTransitLeadTimeDays": 2.0, "QualityInspectionBufferDays": 1.0, "GracePeriodDays": 2.0, "IsCriticalEntity": false }
   ],
   "BomEdges": [
     { "ParentItem": "Battery-Pro", "ComponentItem": "PowerSupply-850W", "ScrapFactor": 0.01, "SupplyLeadTimeDays": 3 },
@@ -33,10 +33,17 @@
     { "LocationId": "ViennaHub", "DefaultDockCapacityUnits": 1600.0, "AllocatedDockUnits": 650.0 }
   ],
   "Resources": [
-    { "ResourceId": "AssemblyLine-1", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 30.0, "HasAlternateResource": true, "IsUniqueCapability": false, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 20.0, "DefaultChangeoverHours": 1.5 },
-    { "ResourceId": "TestingCell-1", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 28.0, "HasAlternateResource": true, "IsUniqueCapability": false, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 16.0, "DefaultChangeoverHours": 1.0 },
-    { "ResourceId": "PackagingLine-1", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 32.0, "HasAlternateResource": false, "IsUniqueCapability": true, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 12.0, "DefaultChangeoverHours": 1.5 },
-    { "ResourceId": "PLANT-MACH-01", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 30.0, "HasAlternateResource": true, "IsUniqueCapability": false, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 20.0, "DefaultChangeoverHours": 1.5 }
+    { "ResourceId": "AssemblyLine-1", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 30.0, "HasAlternateResource": true, "IsUniqueCapability": false, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 20.0, "DefaultChangeoverHours": 1.5, "IsCriticalEntity": false },
+    { "ResourceId": "TestingCell-1", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 28.0, "HasAlternateResource": true, "IsUniqueCapability": false, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 16.0, "DefaultChangeoverHours": 1.0, "IsCriticalEntity": false },
+    { "ResourceId": "PackagingLine-1", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 32.0, "HasAlternateResource": false, "IsUniqueCapability": true, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 12.0, "DefaultChangeoverHours": 1.5, "IsCriticalEntity": false },
+    { "ResourceId": "PLANT-MACH-01", "MaxPlannedCapacityHours": 160.0, "RatePerHour": 25.0, "NominalRunRateUnitsPerHour": 30.0, "HasAlternateResource": true, "IsUniqueCapability": false, "ShiftId": "SHIFT-DAY", "MaxOvertimeHours": 20.0, "DefaultChangeoverHours": 1.5, "IsCriticalEntity": false }
+  ],
+  "ItemResourceRoutings": [
+    { "ItemId": "Battery-Pro", "ResourceId": "AssemblyLine-1", "ProductionPriority": 1 },
+    { "ItemId": "Drive-1TB", "ResourceId": "AssemblyLine-1", "ProductionPriority": 1 },
+    { "ItemId": "Drive-500GB", "ResourceId": "AssemblyLine-1", "ProductionPriority": 1 },
+    { "ItemId": "SKU-AI-STORAGE-2TB", "ResourceId": "AssemblyLine-1", "ProductionPriority": 1 },
+    { "ItemId": "SKU-DRIVE-1TB", "ResourceId": "AssemblyLine-1", "ProductionPriority": 1 }
   ],
   "Suppliers": [
     {
@@ -57,7 +64,7 @@
       "AverageAcknowledgementHours": 14.0,
       "AverageCommitmentHours": 28.0,
       "DormancyDays": 1.0,
-      "DefaultAllocationRatio": 0.7,
+      "IsCriticalEntity": false,
       "Items": [ "StorageController", "ControlBoard-V2", "SKU-NVME-CONTROLLER" ]
     },
     {
@@ -78,7 +85,7 @@
       "AverageAcknowledgementHours": 10.0,
       "AverageCommitmentHours": 24.0,
       "DormancyDays": 2.0,
-      "DefaultAllocationRatio": 1.0,
+      "IsCriticalEntity": false,
       "Items": [ "LithiumCell-48V", "Battery-Pro" ]
     },
     {
@@ -99,7 +106,7 @@
       "AverageAcknowledgementHours": 12.0,
       "AverageCommitmentHours": 24.0,
       "DormancyDays": 2.0,
-      "DefaultAllocationRatio": 1.0,
+      "IsCriticalEntity": false,
       "Items": [ "MemoryModule-512G", "PowerSupply-850W", "StorageController", "Drive-1TB", "Drive-500GB", "Drive-2TB", "SKU-DRIVE-1TB" ]
     },
     {
@@ -120,14 +127,64 @@
       "AverageAcknowledgementHours": 8.0,
       "AverageCommitmentHours": 18.0,
       "DormancyDays": 1.0,
-      "DefaultAllocationRatio": 1.0,
+      "IsCriticalEntity": false,
       "Items": [ "SteelChassis" ]
     }
+  ],
+  "SourcingAllocations": [
+    { "ItemId": "StorageController", "SupplierId": "GlobalChips", "AllocationRatio": 0.7 },
+    { "ItemId": "StorageController", "SupplierId": "AcmeComponents", "AllocationRatio": 0.3 },
+    { "ItemId": "ControlBoard-V2", "SupplierId": "GlobalChips", "AllocationRatio": 1.0 },
+    { "ItemId": "SKU-NVME-CONTROLLER", "SupplierId": "GlobalChips", "AllocationRatio": 1.0 },
+    { "ItemId": "LithiumCell-48V", "SupplierId": "NordicCells", "AllocationRatio": 1.0 },
+    { "ItemId": "Battery-Pro", "SupplierId": "NordicCells", "AllocationRatio": 1.0 },
+    { "ItemId": "MemoryModule-512G", "SupplierId": "AcmeComponents", "AllocationRatio": 1.0 },
+    { "ItemId": "PowerSupply-850W", "SupplierId": "AcmeComponents", "AllocationRatio": 1.0 },
+    { "ItemId": "Drive-1TB", "SupplierId": "AcmeComponents", "AllocationRatio": 1.0 },
+    { "ItemId": "Drive-500GB", "SupplierId": "AcmeComponents", "AllocationRatio": 1.0 },
+    { "ItemId": "Drive-2TB", "SupplierId": "AcmeComponents", "AllocationRatio": 1.0 },
+    { "ItemId": "SKU-DRIVE-1TB", "SupplierId": "AcmeComponents", "AllocationRatio": 1.0 },
+    { "ItemId": "SteelChassis", "SupplierId": "PrecisionFab", "AllocationRatio": 1.0 }
   ],
   "Lanes": [
     { "LaneId": "Lane-Frankfurt-Vienna", "TransitLeadTimeDays": 2, "TransitTimeHours": 48.0, "DailyCapacity": 1000.0, "AllocatedCapacity": 300.0 },
     { "LaneId": "Lane-Munich-Frankfurt", "TransitLeadTimeDays": 1, "TransitTimeHours": 24.0, "DailyCapacity": 1200.0, "AllocatedCapacity": 350.0 },
     { "LaneId": "Lane-Munich-Vienna", "TransitLeadTimeDays": 1, "TransitTimeHours": 18.0, "DailyCapacity": 600.0, "AllocatedCapacity": 180.0 },
     { "LaneId": "Lane-Vienna-Frankfurt", "TransitLeadTimeDays": 2, "TransitTimeHours": 48.0, "DailyCapacity": 800.0, "AllocatedCapacity": 200.0 }
-  ]
+  ],
+  "ForecastHorizons": [
+    { "HorizonId": "HORIZON-90D", "DisplayName": "90-Day Rolling Horizon", "DurationDays": 90, "IsActive": true },
+    { "HorizonId": "HORIZON-30D", "DisplayName": "30-Day Tactical Horizon", "DurationDays": 30, "IsActive": true }
+  ],
+  "EvaluationPeriods": [
+    { "PeriodId": "P-2026-09", "StartUtc": "2026-09-01T00:00:00Z", "EndUtc": "2026-10-01T00:00:00Z" },
+    { "PeriodId": "P-2026-10", "StartUtc": "2026-10-01T00:00:00Z", "EndUtc": "2026-11-01T00:00:00Z" },
+    { "PeriodId": "P-2026-11", "StartUtc": "2026-11-01T00:00:00Z", "EndUtc": "2026-12-01T00:00:00Z" },
+    { "PeriodId": "P-2026-12", "StartUtc": "2026-12-01T00:00:00Z", "EndUtc": "2027-01-01T00:00:00Z" }
+  ],
+  "CalendarDefinitions": [
+    {
+      "CalendarDefinitionId": "CALDEF-MUNICH-8X5",
+      "ShiftId": "SHIFT-DAY",
+      "WorkDays": [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" ],
+      "ShiftStartLocalTime": "08:00",
+      "ShiftEndLocalTime": "16:00"
+    },
+    {
+      "CalendarDefinitionId": "CALDEF-FRANKFURT-24X7",
+      "ShiftId": "SHIFT-24X7",
+      "WorkDays": [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ],
+      "ShiftStartLocalTime": "00:00",
+      "ShiftEndLocalTime": "24:00"
+    },
+    {
+      "CalendarDefinitionId": "CALDEF-VIENNA-24X7",
+      "ShiftId": "SHIFT-24X7",
+      "WorkDays": [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ],
+      "ShiftStartLocalTime": "00:00",
+      "ShiftEndLocalTime": "24:00"
+    }
+  ],
+  "Outages": [],
+  "MaintenanceWindows": []
 }

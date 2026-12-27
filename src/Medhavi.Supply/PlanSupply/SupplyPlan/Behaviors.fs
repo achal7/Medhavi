@@ -70,7 +70,7 @@ let generate
                 |> List.tryFind (fun v -> v.State = VersionState.Published)
 
             let input = balancingInputProvider cmd.PlanningScopeId cmd.ForecastHorizonId
-            let balancingResult = balanceSupplyAndDemand relaxationPolicy previousPublishedOpt input
+            let! balancingResult = balanceSupplyAndDemand relaxationPolicy previousPublishedOpt input
 
             let nextVersionNumber =
                 let maxVer =
@@ -79,9 +79,9 @@ let generate
                     |> List.fold max 0
                 maxVer + 1
 
-            let versionId =
+            let! versionId =
                 SupplyPlanVersionId.create (sprintf "SPV-%s-%s-%d" (PlanningScopeId.value cmd.PlanningScopeId) (ForecastHorizonId.value cmd.ForecastHorizonId) nextVersionNumber)
-                |> Result.defaultValue SupplyPlanVersionId.defaultId
+                |> Result.mapError (fun e -> DomainError.validation $"Invalid SupplyPlanVersionId: {e}")
 
             let newDraftVersion: SupplyPlanVersion =
                 { VersionId = versionId

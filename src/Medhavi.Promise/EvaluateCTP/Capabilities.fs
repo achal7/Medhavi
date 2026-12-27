@@ -37,9 +37,12 @@ module Capabilities =
 
                 let! lane = ports.GetTransportationLaneFact cmd.PlantLocation cmd.DestinationLocation
 
-                let shiftEnd =
+                let! shiftEnd =
                     let fin = (Timestamp.value cmd.RequestedDeliveryDate).AddDays(30.0)
-                    Timestamp.create fin |> Result.defaultWith (fun _ -> cmd.RequestedDeliveryDate)
+                    Timestamp.create fin
+                    |> Result.mapError (fun err ->
+                        ApplicationError.Domain(DomainError.validation $"CTPShiftWindowEnd: {err}"))
+                    |> TaskResult.ofResult
 
                 let! capacitySlots = ports.GetCapacitySlotFacts cmd.ResourceId cmd.RequestedDeliveryDate shiftEnd
 

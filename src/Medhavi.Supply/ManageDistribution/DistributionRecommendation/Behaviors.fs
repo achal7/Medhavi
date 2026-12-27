@@ -16,13 +16,14 @@ open Algorithms
 open Rules
 open Decisions
 
-let private parseDeploymentPriority (priorityStr: string) : DeploymentPriority =
+let private parseDeploymentPriority (priorityStr: string) : Result<DeploymentPriority, DomainError> =
     match priorityStr with
-    | "PromotionSupport" -> DeploymentPriority.PromotionSupport
-    | "NewProductLaunch" -> DeploymentPriority.NewProductLaunch
-    | "SeasonalPositioning" -> DeploymentPriority.SeasonalPositioning
-    | "InventoryBalancing" -> DeploymentPriority.InventoryBalancing
-    | _ -> DeploymentPriority.ServiceProtection
+    | "ServiceProtection" -> Ok DeploymentPriority.ServiceProtection
+    | "PromotionSupport" -> Ok DeploymentPriority.PromotionSupport
+    | "NewProductLaunch" -> Ok DeploymentPriority.NewProductLaunch
+    | "SeasonalPositioning" -> Ok DeploymentPriority.SeasonalPositioning
+    | "InventoryBalancing" -> Ok DeploymentPriority.InventoryBalancing
+    | other -> Error(DomainError.validation $"Unrecognized DeploymentPriority: '{other}'.")
 
 /// AB-S-070 — Execute pure functional recommendation creation
 let create
@@ -68,7 +69,9 @@ let create
                 | SourcingDecisionOutcome.DeferMovement(_, r) -> r
                 | SourcingDecisionOutcome.CrossDockSourcing r -> r
 
-            // 4. Determine next version number (monotonicity)
+            // 4. Validate deployment priority and determine next version number (monotonicity)
+            let! deploymentPriority = parseDeploymentPriority reqFact.DeploymentPriority
+
             let versionNumber =
                 match stateOpt with
                 | Some prev -> prev.VersionNumber + 1
@@ -77,6 +80,7 @@ let create
             let newAggregate: DistributionRecommendationAggregate =
                 {
                     RequirementReference = reqFact.RequirementId
+                    PlanningScopeId = cmd.PlanningScopeId
                     VersionNumber = versionNumber
                     LifecycleState = DistributionRecommendationLifecycleState.Active
                     Item = reqFact.Item
@@ -92,7 +96,7 @@ let create
                     AlternativeStrategy = res.AlternativeStrategy
                     AllocationPolicyUsed = res.AllocationPolicyUsed
                     AllocationOutcome = res.AllocationOutcome
-                    DeploymentPriority = parseDeploymentPriority reqFact.DeploymentPriority
+                    DeploymentPriority = deploymentPriority
                     Feasibility = res.Feasibility
                     FeasibilityConstraints = res.FeasibilityConstraints
                     Confidence = res.Confidence

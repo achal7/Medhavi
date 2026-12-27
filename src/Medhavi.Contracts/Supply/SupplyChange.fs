@@ -76,6 +76,7 @@ type SignalSummaryDto =
 
 type SupplyChangeAssessmentDto =
     { AssessmentId: string
+      PlanningScopeId: string
       MonitoredEntityType: string
       MonitoredEntityId: string
       ChangeType: string
@@ -93,6 +94,7 @@ type SupplyChangeAssessmentDto =
       QuantityVariancePercent: decimal
       ThreatenedObjectives: string list
       CorrelatedChangeIds: string list
+      StoppageConfirmed: bool
       History: AssessmentChangeEventDto list
       LifecycleState: string
       CreatedTimestamp: DateTimeOffset
@@ -100,6 +102,7 @@ type SupplyChangeAssessmentDto =
 
 type AssessSupplyChangeReq =
     { AssessmentId: string
+      PlanningScopeId: string
       MonitoredEntityType: string
       MonitoredEntityId: string
       ChangeType: string
@@ -113,6 +116,7 @@ type AssessSupplyChangeReq =
       Classification: string
       ExpectedDuration: TimeSpan option
       CorrelatedChangeIds: string list
+      StoppageConfirmed: bool
       Timestamp: DateTimeOffset }
 
 type ArchiveSupplyChangeReq =
@@ -120,20 +124,7 @@ type ArchiveSupplyChangeReq =
       Reason: string
       Timestamp: DateTimeOffset }
 
-/// BN-S-080 — Supply Change Assessment Updated Notification Payload
-type SupplyChangeAssessmentUpdatedNotification =
-    { NotificationId: string
-      ReferencedEventId: string
-      SupplyEntityType: string
-      SupplyEntityIdentifier: string
-      ChangeType: string
-      ChangeState: string
-      Materiality: string
-      Confidence: string
-      ChangeDescription: string
-      ChangeClassification: string
-      CorrelatedChangeIds: string list
-      Timestamp: DateTimeOffset }
+// BN-S-080 (SupplyChangeAssessmentUpdatedNotification) unified in Medhavi.SharedKernel.BusinessNotifications.
 
 // Capability & Aggregate Command API Contracts
 type SupplyChangeApi =

@@ -12,7 +12,7 @@ open Model
 open Policies
 open Rules
 
-type PositionFactsProvider = PhysicalResourceId -> ResourceCapacityFacts * ResourceLoadFact
+type PositionFactsProvider = PhysicalResourceId -> Timestamp * Timestamp * ResourceCapacityFacts * ResourceLoadFact
 
 type PositionOutcome =
     | PositionUpdated of utilization: string * constraintStatus: string * bottleneck: string
@@ -27,16 +27,19 @@ let update
         result {
             do! validateIdentity cmd.ResourceId
 
-            let capacityFacts, loadFact = factsProvider cmd.ResourceId
+            let windowStart, windowEnd, capacityFacts, loadFact = factsProvider cmd.ResourceId
             do! validateEligibility cmd.ResourceId capacityFacts.RatePerHour
 
             let newAssessment, changeEventOpt =
                 evaluatePositionStatus
                     cmd.ResourceId
+                    cmd.PlanningScopeId
                     capacityFacts
                     loadFact
                     stateOpt
                     cmd.TriggeringEvidence
+                    windowStart
+                    windowEnd
                     cmd.Timestamp
                     policy
 

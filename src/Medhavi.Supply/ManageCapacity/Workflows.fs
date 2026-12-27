@@ -7,6 +7,7 @@ open Medhavi.Contracts.Supply
 open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Supply
 open Medhavi.Supply.ManageCapacity.CapacityPosition.Model
 open Medhavi.Supply.ManageCapacity.CapacityHealth.Model
@@ -85,12 +86,27 @@ module Workflows =
                         let notif: CapacityPositionChangedNotification =
                             {
                                 PhysicalResourceId = PhysicalResourceId.value assessment.ResourceId
-                                NewUtilizationStatus =
-                                    CapacityPosition.Projection.mapUtilizationStatus assessment.UtilizationStatus
-                                NewConstraintStatus =
-                                    CapacityPosition.Projection.mapConstraintStatus assessment.ConstraintStatus
-                                NewBottleneckAssessment =
-                                    CapacityPosition.Projection.mapBottleneckStatus assessment.BottleneckStatus
+                                NewUtilizationStatus = $"%A{assessment.UtilizationStatus}"
+                                NewConstraintStatus = $"%A{assessment.ConstraintStatus}"
+                                NewBottleneckAssessment = $"%A{assessment.BottleneckStatus}"
+                                TotalPlannedCapacityHours = assessment.OperatingEnvelope.MaxPlannedCapacity
+                                AlreadyReservedHours =
+                                    assessment.CurrentCommittedHours + assessment.ProjectedPlannedHours
+                                AvailableCapacityHours = assessment.AvailableCapacityHours
+                                IsActive =
+                                    (assessment.LifecycleState =
+                                        CapacityPosition.Model.PositionLifecycleState.Active)
+                                // Buckets reflect the actual assessed shift span [StartTime, EndTime] from CapacityPosition/Decisions.fs.
+                                Buckets =
+                                    assessment.Buckets
+                                    |> List.map(fun b ->
+                                        {
+                                            StartTime = Timestamp.value b.StartTime
+                                            EndTime = Timestamp.value b.EndTime
+                                            TotalPlannedCapacityHours = assessment.OperatingEnvelope.MaxPlannedCapacity
+                                            AlreadyReservedHours = b.CommittedPlannedHours
+                                            AvailableCapacityHours = b.AvailableHours
+                                        })
                                 ChangeSummary = "Capacity position updated"
                                 Timestamp = Timestamp.value assessment.AssessmentTimestamp
                             }

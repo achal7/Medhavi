@@ -20,6 +20,7 @@ module Projection =
     let mapToDto (assessment: InventoryPositionAssessment) : InventoryPositionAssessmentDto =
         { ItemId = ItemId.value assessment.Item
           LocationId = LocationId.value assessment.Location
+          PlanningScopeId = PlanningScopeId.value assessment.PlanningScopeId
           LifecycleState = sprintf "%A" assessment.LifecycleState
           OnHandQuantity = Quantity.value assessment.OnHandQuantity
           AllocatedQuantity = Quantity.value assessment.AllocatedQuantity

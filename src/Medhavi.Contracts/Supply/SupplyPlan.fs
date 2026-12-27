@@ -33,7 +33,11 @@ type PlannedOrderDto =
       DueDate: DateTimeOffset
       AssignedResource: string option
       AssignedSupplier: string option
-      SourceLocation: string option }
+      SourceLocation: string option
+      ProductionPriority: int option
+      DeploymentPriority: string option
+      IsExpedited: bool
+      DownstreamDependentJobsCount: int }
 
 type ProjectedShortfallDto =
     { Item: string

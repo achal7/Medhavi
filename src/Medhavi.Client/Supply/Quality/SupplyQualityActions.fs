@@ -11,8 +11,8 @@ let evaluateQuality: ActionHandler =
     fun ctx ->
         task {
             let api = ctx.Domain.Supply.EvaluateSupplyQuality.SupplyQualityApi
-            let scopeId = "PS-GLOBAL-SUPPLY-CHAIN"
-            let horizon = "HORIZON-90D"
+            let scopeId = "GlobalSupplyChain"
+            let horizon = "2026-09-01T00:00:00Z/2026-09-30T23:59:59Z"
             let periodId = "P-2026-09"
 
             let req: EvaluateSupplyQualityReq =

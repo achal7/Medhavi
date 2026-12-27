@@ -120,6 +120,7 @@ type ConfidenceDistributionDto =
 type DistributionRecommendationDto =
     { RecommendationId: string
       RequirementReference: string
+      PlanningScopeId: string
       VersionNumber: int
       LifecycleState: DistributionRecommendationLifecycleState
       ItemId: string
@@ -176,6 +177,7 @@ type DistributionPlanQueries = QueryService<DistributionPlanDto, string>
 // API Request Records
 type CreateDistributionRecommendationReq =
     { RequirementReference: string
+      PlanningScopeId: string
       Timestamp: DateTimeOffset }
 
 type PublishDistributionPlanReq =

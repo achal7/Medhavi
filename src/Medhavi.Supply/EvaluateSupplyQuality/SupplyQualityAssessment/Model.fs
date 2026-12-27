@@ -180,7 +180,6 @@ type EvaluateSupplyQualityCmd =
       StrategicInvestmentNotes: string option
       Prerequisites: ScopePrerequisitesFact
       DimensionalOutcomes: DimensionalOutcomeFact list
-      EvaluationContext: QualityEvaluationContextFact option
       Timestamp: Timestamp }
 
 /// EV-S-090 — Enterprise Events emitted by Supply Quality Assessment

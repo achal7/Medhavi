@@ -38,8 +38,8 @@ module Capabilities =
                 let! capFacts: ResourceCapacityFacts = ports.GetResourceCapacityFacts cmd.ResourceId startTime endTime
                 let! loadFact: ResourceLoadFact = ports.GetResourceLoadFacts cmd.ResourceId startTime endTime
 
-                let factsProvider _ : ResourceCapacityFacts * ResourceLoadFact =
-                    (capFacts, loadFact)
+                let factsProvider _ : Timestamp * Timestamp * ResourceCapacityFacts * ResourceLoadFact =
+                    (startTime, endTime, capFacts, loadFact)
 
                 let decide = Behaviors.update factsProvider policy
 

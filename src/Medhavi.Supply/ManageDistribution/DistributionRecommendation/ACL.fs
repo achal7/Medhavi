@@ -11,10 +11,12 @@ open Model
 
 /// Translates external API request to domain command
 let toCreateCmd (req: CreateDistributionRecommendationReq) : Validation<CreateRecommendationCmd, DomainError> =
-    (fun reqId timestamp ->
+    (fun reqId scopeId timestamp ->
         { RequirementId = reqId
+          PlanningScopeId = scopeId
           Timestamp = timestamp })
     <!> validateDistributionRequirementId req.RequirementReference
+    <*> validatePlanningScopeId req.PlanningScopeId
     <*> validateTimestamp req.Timestamp
 
 /// Outbound event mapping to canonical ARS Enterprise Event (EV-S-070)

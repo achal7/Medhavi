@@ -48,6 +48,7 @@ let expedite: ActionHandler =
                     {
                         ItemId = itemId
                         LocationId = "LOC-CENTRAL-WH"
+                        PlanningScopeId = "GlobalSupplyChain"
                         TriggeringEvidence = [ "EXPEDITE_REPLENISHMENT_WORKBENCH" ]
                     }
 

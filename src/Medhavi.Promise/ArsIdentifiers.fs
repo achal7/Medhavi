@@ -744,3 +744,9 @@ module ExternalNotifications =
 
     let planningPriorityChanged =
         ofBusinessNotification "BN-D-020" "Consumed from Demand CA-D-006 when planning priority assignment changes"
+
+    let capacityPositionAssessmentChanged =
+        ofBusinessNotification "BN-S-030" "Consumed from Supply CA-S-004 when capacity position assessment changes"
+
+    let supplyChangeAssessmentUpdated =
+        ofBusinessNotification "BN-S-080" "Consumed from Supply CA-S-009 when supply change assessment updates"

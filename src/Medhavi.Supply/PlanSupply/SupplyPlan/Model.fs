@@ -30,7 +30,11 @@ type PlannedSupplyOrder =
       DueDate: Timestamp
       AssignedResource: PhysicalResourceId option
       AssignedSupplier: SupplierId option
-      SourceLocation: LocationId option }
+      SourceLocation: LocationId option
+      ProductionPriority: int option
+      DeploymentPriority: DeploymentPriority option
+      IsExpedited: bool
+      DownstreamDependentJobsCount: int }
 
 type ShortfallRecord =
     { Item: ItemId

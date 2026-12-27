@@ -8,9 +8,12 @@ open Medhavi.Supply
 open Model
 let toUpdateCmd (req: UpdateCapacityPositionReq) : Validation<UpdateCapacityPositionCmd, DomainError> =
     let resourceV = validatePhysicalResourceId req.PhysicalResourceId
+    let scopeV = validatePlanningScopeId req.PlanningScopeId
 
-    (fun resource ->
+    (fun resource scopeId ->
         { ResourceId = resource
+          PlanningScopeId = scopeId
           TriggeringEvidence = req.TriggeringEvidence
           Timestamp = Timestamp.now () })
     <!> resourceV
+    <*> scopeV

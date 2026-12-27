@@ -137,6 +137,11 @@ module Workflows =
                               HealthStatus = $"%A{assessment.HealthStatus}"
                               RiskLevel = $"%A{assessment.RiskLevel}"
                               CoverageStatus = $"%A{assessment.CoverageStatus}"
+                              OnHandQuantity = Quantity.value assessment.OnHandQuantity
+                              AllocatedQuantity = Quantity.value assessment.AllocatedQuantity
+                              InTransitQuantity = Quantity.value assessment.InTransitQuantity
+                              AvailableQuantity = Quantity.value assessment.AvailableQuantity
+                              IsActive = (assessment.LifecycleState = PositionLifecycleState.Active)
                               ChangeTimestamp = Timestamp.value assessment.AssessmentTimestamp
                               ReasonCode = "PositionUpdated" }
 

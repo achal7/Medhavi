@@ -1,19 +1,85 @@
 # Unratified Dependencies & Hardening Backlog (Batches 5–7)
 
-> **Status:** Active persistent register updated at the conclusion of **MasterData + Demand Closure Cleanup** (Gates A–E).
+> **Status:** Active persistent register updated at the conclusion of **Batch 6C (`S3`, `S7`, `S11`, `S22`, `S44` resolved — Supply now at 0 `UnratifiedDependency`)** (Gates A–E).
 > **Rule:** Every entry below fails honestly with `InfrastructureError.UnratifiedDependency` (`isRetryable = false`, `ErrorCodes.OtherInfra`), or is explicitly detached from live event subscriptions, so zero fabricated defaults, silent empty collections, or DLQ-polluting no-op handlers execute in production.
 
 ---
 
-## Summary Counts (Post MasterData + Demand Closure Cleanup)
+## Summary Counts (Post Batch 6C)
 
 | Bounded Context | `UnratifiedDependency` Definitions | Overridden Locally | Active Fail-Honest Ports | Detached Workflow Subscriptions |
 | :--- | ---: | ---: | ---: | ---: |
 | **Core** | 0 | 0 | 0 | 0 (`BN-I-022` retained pending Inventory BC — Q6a) |
-| **Demand** | 1 *(was 4)* | 0 *(was 3)* | 1 (`D10` Scenario `O3`) | 0 |
-| **Promise** | 4 | 0 | 4 | 9 (Q6b) |
-| **Supply** | 22 | 0 | 22 | 5 (2 no-op Q6b + 3 `Default*`/fabricating) |
-| **Total** | **27** *(was 30)* | **0** *(was 3)* | **27** | **14** |
+| **Demand** | 1 | 0 | 1 (`D10` Scenario `O3`) | 0 |
+| **Promise** | 0 | 0 | 0 | 9 (Q6b) |
+| **Supply** | 0 *(was 5)* | 0 | 0 | 5 (2 no-op Q6b + 3 `Default*`/fabricating) |
+| **Total** | **1** *(was 6)* | **0** | **1** | **14** |
+
+---
+
+## Completed in Batch 6C (Final 5 Supply Ports Resolved — Supply = 0)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **Supply / Contracts / Data** | `S7` `GetPlannedProductionRequirements` | Added `ItemResourceRoutings` (5 manufactured BOM items → `AssemblyLine-1`, `ProductionPriority = 1`) to `SupplyOperationalParameters.json` with full startup validation; added `GetItemResourceRoutings` port and `ProductionPriority` on `PlannedSupplyOrder`; `PlanSupply` now assigns `AssignedResource` and `ProductionPriority` (failing `notFound` if missing). Wired `S7` over published `SupplyPlan` filtered by `EvaluationPeriods` bounds with `MaterialAvailableDate = ReleaseDate`. |
+| **Supply / Contracts** | `S11` `GetTransferRequirement`, `S44` `DistributionRequirementExists` | Per spec §8357, no separate aggregate introduced; added `GetNetworkLanes`, `DeploymentPriority`, and `IsExpedited` to `PlannedSupplyOrder`. `PlanSupply` emits `PlannedSupplyType.Transfer` orders when an inbound lane has positive tracked stock (and records partial-transfer residual shortfalls honestly). Wired `S44` and `S11` over published `SupplyPlan`. |
+| **Supply** | `S3` `GetBaselineSupplyFact` | Routes by entity reference: open `SupplierCommitment` (`SE-S-050`) then accepted dated `SupplyDataRecord` (`SE-S-010`). Derives `IsCriticalPath` from published `SupplyPlan` (`DownstreamDependentJobsCount > 0` or item shortfall) and `BufferDays` from `SupplyOperationalParameters.GracePeriodDays`. |
+| **Supply / Contracts / Client / Data** | `S22` `GetOperationalEvidence` | Added `PlanningScopeId` to `SE-S-030` & `SE-S-040` (`Inventory.fs`, `Capacity.fs`, `Model`/`ACL`/`Behaviors`/`Decisions`/`Projections`, `InventoryActions.fs`, `CapacityActions.fs`). Added explicit `IsCriticalEntity` (`false` baseline) to `Items`, `Resources`, `Suppliers` in `SupplyOperationalParameters.json`. Hoisted `invPolRepo`. Normalized `ResourceUtilization` and `SupplierOtifPercent` to percentages (`× 100m`). Computes `ConsecutiveUnderperformanceMonths` across ordered published `CapacityHealth` and `SupplierCollaborationHealth` periods. |
+
+---
+
+## Completed in Batch 6B (3 Ports Resolved)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **Supply / Contracts** | `S10` `GetResourceLoadFacts` | Added explicit `DownstreamDependentJobsCount` to `PlannedSupplyOrder` (`SE-S-020`, computed from actual parent production orders exploding into child demands), `PlannedProductionRequirementFact`, `ProductionActivity` (`SE-S-070`), and DTOs. Wired `S10` per ratified split: frozen active `SE-S-070` activity hours = `CurrentCommittedHours`; non-frozen active `SE-S-070` + assigned unscheduled published `SE-S-020` production hours = `ProjectedPlannedHours`. |
+| **Supply** | `S16` `GetDimensionalOutcomesForScope` | Hoisted `capPosRepo` above `ports`. Computes only honestly backed metrics (`ServiceLevel`, `CapacityUtilizationWithinEnvelope`, `SupplierHealthRate`, `PlanStabilityScore`) with `PriorPeriodValue` from the preceding published period; omits unbacked dimensions (`InventoryTurns`, `ProcurementPlanAdherence`, `DistributionPlanAdherence`, `CarbonFootprint`) so `DE-S-091` flags them `Unassessed`. |
+| **Supply** | `S21` `GetQualityEvidence` | Wired over hoisted `qualRepo` ordered by `EvaluationPeriods.StartUtc`; counts consecutive breaches (`ServiceLevel < 95.0m` or `OverallClassification` in `{Poor, Critical}`, `PO-S-120`); returns `Ok None` when no published assessment carries a `ServiceLevel` metric (refusing fabricated `0m`/`100m`). |
+
+---
+
+## Completed in Batch 6A (5 Ports Resolved + 3 Concrete Bugs Fixed)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **Supply** | `S18` `GetQualityEvaluationContext` | Deleted phantom port and `QualityEvaluationContextFact` — `EvaluationContext` was never read anywhere in `EvaluateSupplyQuality` (`ForceMajeureDeclared` / `StrategicInvestmentNotes` already arrive on `EvaluateSupplyQualityReq`). |
+| **Supply / Contracts / Client** | `S20` `GetSupplyChangeEvidence` | Added explicit `StoppageConfirmed: bool` to `SE-S-090` (`SupplyChange.fs`, `Model`, `ACL`, `Behaviors`, `Projections`, `SenseSupplyChanges/Workflows.fs`, `SupplyChangeSensingActions.fs`); wired `S20` over hoisted `senseRepo` using canonical `BA-S-080` confidence tier boundaries. |
+| **Supply** | `S6` `GetActiveDisruptionSignals` | Wired over hoisted `senseRepo` matching `Item = itemId`, `Location = locationId`, and approved `Supplier`s supplying `itemId` from `SupplyOperationalParameters`, excluding non-disruptive increases/expedites/price/regulatory changes. |
+| **Supply / Contracts** | `S8` `GetActiveSchedulesForScope` + `ACL.fs` hardcode fix | Added `PlanningScopeId` to `SE-S-070` (`ProductionSchedule.fs`, `Model`, `ACL`, `Behaviors`, `Projections`, `Capabilities`, `Workflows.fs`). Added `GetLatestPublishedSupplyPlanVersion` port so `SourceSupplyPlanVersion` resolves from published `SupplyPlan` and `SchedulingPolicyVersion` from `policy.PolicyVersion` (removed hardcoded `1`). Wired `S8` over hoisted `schedRepo`. |
+| **Supply / Contracts / Client** | `S14` `GetActiveDistributionRecommendationsForScope` + `"ENTERPRISE"` & priority fallback fixes | Added `PlanningScopeId` to `SE-S-080` (`Distribution.fs`, `Model`, `ACL`, `Behaviors`, `Projections`, `Capabilities`, `Workflows.fs`, `DistributionActions.fs`). Replaced hardcoded `"ENTERPRISE"` in `DistributionRecommendation/Capabilities.fs` with `cmd.PlanningScopeId`. Changed `parseDeploymentPriority` to return `Result` (zero silent fallback). Hoisted `distRecRepo` and wired `S14` via `Projection.toActiveRecommendationFact`. |
+
+---
+
+## Completed in Promise Cross-BC Contracts (`P2`, `P3`, `P6`) + `SE-S-090` Scope Wave (5 Ports Resolved)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **Promise** | `P2` `GetInboundReplenishmentFacts` | Deleted dead port (`InboundReplenishmentFact`, `GetInboundReplenishmentFactsPort`, field & stub) — **0** callers across `src/Medhavi.Promise`. Reintroduce when cumulative ATP is specified. |
+| **SharedKernel / Supply / Promise** | `P3` `GetCapacitySlotFacts` (`BN-S-030` v2) | Moved `CapacityPositionChangedNotification` (`BN-S-030`, `SchemaVersion = 2`) to [Supply.fs](file:///e:/achal/Medhavi/src/Medhavi.SharedKernel/Notifications/Supply.fs) (removed duplicate from `Contracts/Supply/Capacity.fs`) with hours, `IsActive`, and `Buckets`. Updated [ManageCapacity/Workflows.fs](file:///e:/achal/Medhavi/src/Medhavi.Supply/ManageCapacity/Workflows.fs) *(note: `Decisions.fs` emits 1 bucket at assessment timestamp until shift-bucket split is scheduled)*. Wired hydrated `createLocalNetworkCapacityReader` in [Promise/Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Promise/Module.fs). |
+| **SharedKernel / Supply / Promise / Client** | `P6` `GetActiveDisruptionSignals` (`BN-S-080` v2) + `SE-S-090` `PlanningScopeId` | Added `PlanningScopeId` to `SE-S-090` (`Model`, `ACL`, `Behaviors`, `Projections`, `Capabilities`, `Contracts`, `SupplyChangeSensingActions.fs`). Moved `SupplyChangeAssessmentUpdatedNotification` (`BN-S-080`, `SchemaVersion = 2`) to [Supply.fs](file:///e:/achal/Medhavi/src/Medhavi.SharedKernel/Notifications/Supply.fs); emits on `Created`/`Updated`/`Archived`. Fixed `DetectSupplyExceptions/Workflows.fs` bug (read real `PlanningScopeId` instead of `envelope.AggregateId`). Wired hydrated `createLocalDisruptionSignalReader` in [Promise/Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Promise/Module.fs) using ratified mappings (excludes non-disruptive increases/expedites). |
+| **Supply** | `S2` `GetSupplyChangeAssessments`, `S19` `GetScopeExceptionPrerequisites` (`BR-S-271`) | Hoisted `qualRepo` above `ports` in [Supply/Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Supply/Module.fs). Wired `S2` (`Active` `SE-S-090` IDs for `scopeId`) and `S19` (`Active` `SE-S-090` or published `SE-S-100` for `scopeId`). `S20` remains honest until `StoppageConfirmed` exists on `SE-S-090`. |
+
+---
+
+## Completed in Inventory & Netting (`S36`, `S28`) + Promise `P1` Wave (3 Ports Resolved)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **SharedKernel / Promise / Supply** | `S36` `GetItemLocationInventory` | Added `InventoryAllocationSnapshot` contract ([Promise.fs](file:///e:/achal/Medhavi/src/Medhavi.SharedKernel/Notifications/Promise.fs), `category-InventoryAllocationSnapshot`, no invented `BN-P-*` ID) emitted by `EstablishCommitments` (`createAllocationSnapshotEmitterWorkflow`, keeping Q6b no-op detached) and `ReserveInventory` (`createReservationWorkflow`). Only `Committed`/`Revised` `OrderCommitment.SourcingLegs` and `Active` `TemporaryReservation.InventoryHolds` emit non-empty `Lines` (zero double-counting). Wired `Supply` `S36` over `recRepo` (`Accepted` `Inventory` = `OnHand`, `Transfer` = `InTransit`) + hydrated `createLocalAllocationReader` (`Allocated`). |
+| **Supply** | `S28` `GetFutureNetGaps` | Wired via existing pure helper [PlanningNetting.computeFutureNetGap](file:///e:/achal/Medhavi/src/Medhavi.Supply/PlanningNetting.fs#L145-L168) using `S25` forecast snapshot lines, `S36` `OnHand`/`Allocated`, and `Accepted` dated `PurchaseOrder`/`ProductionOrder`/`Transfer` records (records lacking `ExpectedDeliveryDate` excluded from the dated window; `InTransit` not double-counted). |
+| **SharedKernel / Supply / Promise** | `P1` `GetNetworkInventoryFacts` (`BN-S-020` v2) | Widened `BN-S-020` (`SchemaVersion = 2`) in [Supply.fs](file:///e:/achal/Medhavi/src/Medhavi.SharedKernel/Notifications/Supply.fs) with `OnHandQuantity`, `AllocatedQuantity`, `InTransitQuantity`, `AvailableQuantity`, and `IsActive`; updated emitter in [ManageInventory/Workflows.fs](file:///e:/achal/Medhavi/src/Medhavi.Supply/ManageInventory/Workflows.fs). Added hydrated `createLocalNetworkInventoryReader` in [Promise/Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Promise/Module.fs) (`BatchOrLotNumber = None` since `SE-S-030` is aggregated per `(Item, Location)`). |
+
+---
+
+## Completed in Calendars, Horizons & Evaluation Periods Wave (5 Ports Resolved)
+
+| BC | Item | Resolution |
+| :--- | :--- | :--- |
+| **MasterData / Supply** | `S30` `EvaluationPeriodExists` | Added pure `SE-C-034` `PlanningPeriods` (`P-2026-09`..`P-2026-12`, `State = "Admitted"`) to [ReferenceCatalog.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/ReferenceCatalog.json) and UTC bounds to [SupplyOperationalParameters.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/SupplyOperationalParameters.json). Validated against both `BN-M-001 v3` and Tier 3 bounds. |
+| **Supply** | `S29` `ForecastHorizonExists` | Added `ForecastHorizons` (`HORIZON-90D`, `HORIZON-30D`) to [SupplyOperationalParameters.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/SupplyOperationalParameters.json) and wired lookup in [Supply/Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Supply/Module.fs). |
+| **Supply** | `S15` `GetScopePrerequisites` (`BR-S-260`) | Hoisted `invHealthRepo`, `capHealthRepo`, and `supHealthRepo` above `ports` in [Supply/Module.fs](file:///e:/achal/Medhavi/src/Medhavi.Supply/Module.fs) alongside `planRepo`; computes all 5 `BR-S-260` booleans strictly from real aggregate state and `evalPeriod.EndUtc <= platform.Clock()`. |
+| **MasterData / Supply** | `S38` `GetResourceCapacityFacts`, `S42` `GetResourceAvailabilityFacts` | Renamed `CALDEF-MUNICH-24X5` → `CALDEF-MUNICH-8X5` in [ReferenceCatalog.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/ReferenceCatalog.json); added `CalendarDefinitions` (`CALDEF-MUNICH-8X5` `SHIFT-DAY` Mon–Fri `08:00–16:00`, plus `24X7` DC defs), `Outages: []`, and `MaintenanceWindows: []` in [SupplyOperationalParameters.json](file:///e:/achal/Medhavi/src/Medhavi.Nexus/Data/SupplyOperationalParameters.json). Generates clipped UTC shift windows using fixed `UtcOffset` from `BN-M-001 v3` `TimeZones` and computes net `BaseCapacityHours`. |
+| **Nexus / Client** | Pre-existing mismatches | Aligned `appsettings.json` (`WC-ASSEMBLY-LINE-01` → `AssemblyLine-1`, `SUP-ACME-COMPONENTS` → `AcmeComponents`) and [SupplyQualityActions.fs](file:///e:/achal/Medhavi/src/Medhavi.Client/Supply/Quality/SupplyQualityActions.fs) (`"PS-GLOBAL-SUPPLY-CHAIN"` → `"GlobalSupplyChain"`, `"HORIZON-90D"` → `"2026-09-01T00:00:00Z/2026-09-30T23:59:59Z"`). |
 
 ---
 
@@ -57,7 +123,7 @@
 - **V1 Operational Granularity:** `Moq`, `SafetyStockQty`, `LeadTimeDays`, and `PurchasingLeadTimeDays` in `SupplyOperationalParameters.json` are item-level (not per-location); `AvailableCapacity` and `DefaultAllocationRatio` are supplier-level (not per-item-supplier).
 - **`S37` `GetLeadTimeStatistics`:** `IsSingleSource = (approvedSuppliersForItem.Length = 1)` and `SupplierReliability = avg HistoricalOTIF` across approved suppliers for the item (returns `DomainError.notFound` if no approved supplier covers the item).
 - **`S43` `GetChangeoverMatrix`:** Returns `Matrix = Map.empty` and `DefaultChangeoverHours = res.DefaultChangeoverHours` until item-pair changeover matrices are ratified.
-- **Pre-existing `appsettings.json` Mismatch (not silently changed):** `Modules:Supply:DefaultResourceId` is `"WC-ASSEMBLY-LINE-01"` and `Modules:Supply:DefaultSupplierId` is `"SUP-ACME-COMPONENTS"`, which do not match `ReferenceCatalog.json` (`AssemblyLine-1`, `AcmeComponents`). Requires explicit governance decision to align.
+- **Pre-existing `appsettings.json` Mismatch:** *Resolved in Calendars, Horizons & Evaluation Periods Wave* (`AssemblyLine-1`, `AcmeComponents`).
 
 ---
 
@@ -133,61 +199,19 @@
 
 ---
 
-## 3. Promise Bounded Context (`src/Medhavi.Promise/Module.fs`) — 4 Remaining
+## 3. Promise Bounded Context (`src/Medhavi.Promise/Module.fs`) — 0 Remaining
 
-> **Resolved:** `GetCustomerProfileFact` & `GetCommitmentSummary` (Batch 3); `GetItemPlanningPriority` (`P7`, Batch 5); `GetBomComponentFacts` (`P4`) & `GetTransportationLaneFact` (`P5`) (MasterData Steps M1 + M2).
-
-| # | Port Name | Owner / Blocker | Target Batch |
-| :--- | :--- | :--- | :--- |
-| P1 | `GetNetworkInventoryFacts` | `BN-S-020` carries status enums only (zero quantities); `BN-I-010` (Inventory BC) has 0 publishers. Needs dedicated snapshot contract or Inventory BC. | **Batch 5/6** |
-| P2 | `GetInboundReplenishmentFacts` | `BN-S-040` lacks `DestinationLocation`/`SupplyId`; `BN-S-050` lacks `ItemId`/`LocationId`/`SupplyId`. Needs line-level replenishment contract. | **Batch 5/6** |
-| P3 | `GetCapacitySlotFacts` | `BN-S-030` carries status enums only (zero `ShiftDate` / capacity hours). Needs bucket-level capacity contract. | **Batch 5/6** |
-| P6 | `GetActiveDisruptionSignals` | `BN-S-080` is not in `SharedKernel` and lacks `PlanningScopeId`, `EstimatedDelayDays`, `AffectedItem`, `AffectedLocation`, `DisruptionType`. | **Batch 5/7** |
+> **All Promise ports resolved!** (`GetCustomerProfileFact` & `GetCommitmentSummary`, Batch 3; `P7`, Batch 5; `P4` & `P5`, MasterData Steps M1 + M2; `P1`, `BN-S-020` v2; `P2` deleted dead; `P3`, `BN-S-030` v2; `P6`, `BN-S-080` v2).
 
 ---
 
-## 4. Supply Bounded Context (`src/Medhavi.Supply/Module.fs`) — 22 Remaining
+## 4. Supply Bounded Context (`src/Medhavi.Supply/Module.fs`) — 0 Remaining
 
-### Batch 5 — Cross-BC `BN-*` Replicated Read Models (1 remaining; `S25`, `S26`, `S27` resolved)
+> **All Supply `UnratifiedDependency` ports resolved!** (`Batch 4`–`Batch 6C`, **0** active `unratifiedPort` call sites left in `Medhavi.Supply`).
 
-| # | Port Name | Upstream BC / Blocker |
-| :--- | :--- | :--- |
-| S28 | `GetFutureNetGaps` | Blocked on `S36` (`GetItemLocationInventory` on-hand / in-transit / allocated). |
-
-*Note on `S25`: `SE-D-003` (`ForecastPublication`) does not yet carry `ForecastHorizonId` (pending `S29`), so `GetDemandForecast` currently reads the latest published `ForecastPublicationSnapshot` for `PlanningScopeId`.*
-
-### Batch 6 — Schema Extensions & Remaining `O2` Calendars / External Feeds (21 ports; 12 wired in Steps M1 + M2)
-
-#### Reclassified from Batch 4 (15 ports — missing `PlanningScopeId` or required attributes)
-
-| # | Port Name | Missing Field / Schema Gap |
-| :--- | :--- | :--- |
-| S2 | `GetSupplyChangeAssessments` | `SupplyChangeAssessmentAggregate` lacks `PlanningScopeId`. |
-| S3 | `GetBaselineSupplyFact` | Missing `IsCriticalPath`, `BufferDays`. |
-| S6 | `GetActiveDisruptionSignals` | `SupplyChangeAssessmentAggregate` is keyed by `MonitoredEntityId`, not `(ItemId, LocationId)`. |
-| S7 | `GetPlannedProductionRequirements` | `SupplyPlan` lacks `PlanningPeriodId`, `MaterialAvailableDate`, `ProductionPriority`. |
-| S8 | `GetActiveSchedulesForScope` | `ProductionScheduleAggregate` lacks `PlanningScopeId`. |
-| S10 | `GetResourceLoadFacts` | `ProductionScheduleAggregate` lacks `DownstreamDependentJobsCount` and committed-vs-planned split. |
-| S11 | `GetTransferRequirement` | Lacks `DeploymentPriority`, `IsExpedited`, and `PlannedSupplyOrderId` ↔ `DistributionRequirementId` link. |
-| S14 | `GetActiveDistributionRecommendationsForScope` | `DistributionRecommendationAggregate` lacks `PlanningScopeId`. |
-| S15 | `GetScopePrerequisites` | `BR-S-260`: 4 of 5 booleans exist locally; `IsEvaluationPeriodComplete` requires `EvaluationPeriod` calendar (`O2`). |
-| S16 | `GetDimensionalOutcomesForScope` | Missing external actuals and objective/critical target definitions. |
-| S18 | `GetQualityEvaluationContext` | `IsForceMajeure` / `StrategicInvestmentAnnotation` exist only on command input (no owning aggregate). |
-| S19 | `GetScopeExceptionPrerequisites` | `BR-S-271`: `SE-S-090` lacks `PlanningScopeId` for scoped prerequisite check. |
-| S20 | `GetSupplyChangeEvidence` | Missing `PlanningScopeId` and `StoppageConfirmed`. |
-| S21 | `GetQualityEvidence` | Missing `ConsecutiveBreachCount` / `LowestServiceLevel` cross-period contract definition. |
-| S22 | `GetOperationalEvidence` | Missing `PlanningScopeId`, `ConsecutiveUnderperformanceMonths`, `IsCriticalEntity` (`SafetyStock` lives on `InventoryPolicyAssignment`). |
-
-#### Remaining `O2` MasterData / Inventory / Calendar Feeds (6 ports)
-
-| # | Port Name | Blocker |
-| :--- | :--- | :--- |
-| S29 | `ForecastHorizonExists` | `O2` MasterData calendar / horizon ratification (refusing invented horizon list) |
-| S30 | `EvaluationPeriodExists` | `O2` MasterData `PlanningPeriod` / `EvaluationPeriod` boundaries (refusing invented dates) |
-| S36 | `GetItemLocationInventory` | `O2` MasterData / Inventory fact store |
-| S38 | `GetResourceCapacityFacts` | `O2` MasterData shift calendar / outage feed (refusing invented shift hours) |
-| S42 | `GetResourceAvailabilityFacts` | `O2` MasterData shift calendar / maintenance window feed (refusing invented shift hours) |
-| S44 | `DistributionRequirementExists` | `O2` / `PlanSupply` transfer requirement read model |
+*Note on `S25`: `SE-D-003` (`ForecastPublication`) does not yet carry `ForecastHorizonId` (pending cross-BC horizon contract alignment), so `GetDemandForecast` currently reads the latest published `ForecastPublicationSnapshot` for `PlanningScopeId`.*
+*Note on `S22`: `IsCriticalEntity` flags in `SupplyOperationalParameters.json` default to `false` until business stakeholders designate critical items, resources, and suppliers.*
+*Note on `S7`: `ItemResourceRoutings` maps the 5 manufactured BOM items to `AssemblyLine-1` at baseline `ProductionPriority = 1`; refine per-item resource assignments and priority tiers as business data is ratified.*
 
 ---
 
@@ -229,9 +253,9 @@
    - Uses `BN-M-001` `StandardCogs` as standard-cost proxy (consistent with `GetItemValuation`). Replace with contracted PO unit price when external ERP pricing feed is ratified in Batch 6.
 4. **Scenario Intelligence (`O3`):**
    - Existing `Documents/4_Scenario Intelligence Specification.md` is outdated; work has not started. Keep `Demand.IsScenarioAdjustmentActive` honestly failing with `UnratifiedDependency`.
-5. **`BN-S-080` Contract Location:** Emitter hardcoded fields *resolved in Batch 7a* (`SenseSupplyChanges/Workflows.fs`); migrating `BN-S-080` DTO into `SharedKernel.BusinessNotifications` remains queued with `P6`.
-6. **22 Unmigrated `Medhavi.Contracts.Supply.*Notification` DTOs:**
-   - Still defined in `Medhavi.Contracts.Supply` instead of `Medhavi.SharedKernel.BusinessNotifications` (only `BN-S-020` and `BN-S-001` have been unified so far). Migrate one contract at a time only when a cross-BC consumer and spec shape are ratified.
-7. **Pre-existing `AllocationPool/Capabilities.fs:74-85` Fallbacks:**
-   - Retains `Option.defaultValue "Tier 3"`, `Option.defaultValue 0.0m`, and string-tier criticality defaults when `CustomerProfile` / `ItemCost` / `PriorityScore` are absent. Queue for Promise policy governance review.
+5. **`BN-S-080` Contract Location:** *Resolved* — migrated into `SharedKernel.BusinessNotifications` (`SchemaVersion = 2`) alongside `P6`, `S2`, and `S19`.
+6. **17 Unmigrated `Medhavi.Contracts.Supply.*Notification` DTOs:**
+   - Still defined in `Medhavi.Contracts.Supply` instead of `Medhavi.SharedKernel.BusinessNotifications` (`BN-S-001`, `BN-S-020`, `BN-S-030`, and `BN-S-080` are now unified). Migrate one contract at a time only when a cross-BC consumer and spec shape are ratified.
+7. **Pre-existing `AllocationPool/Capabilities.fs:74-85` Fallbacks:** *Resolved in Batch 7* — missing `CustomerProfile`/`ItemCost` now return `DomainError.notFound`; unrecognized `PriorityTier` returns `DomainError.validation`; missing `ItemPlanningPriority` passes `None`.
 8. **Pre-existing `LearnFromDemand/Workflows.fs:69` `TrackingSignal` Flattening:** *Resolved in MasterData + Demand Closure Cleanup* (`TrackingSignal: decimal option`; omitted from `SummaryStatistics` when `None`).
+9. **Dead Helpers & Stale Client IDs:** *Resolved in Batch 7* — deleted unused `unratifiedPort` helpers in `Supply/Module.fs` and `Promise/Module.fs`; aligned all `PS-GLOBAL-SUPPLY-CHAIN` → `GlobalSupplyChain` and `WC-ASSEMBLY-LINE-01` → `AssemblyLine-1` in `Medhavi.Client`. *(Remaining UI placeholder locations `LOC-CENTRAL-WH`, `LOC-CENTRAL-DC`, `LOC-EAST-HUB`, and `CUST-TITAN-CLOUD` / `SKU-DRIVE-500GB` require UI location/customer selectors before changing.)*

@@ -38,6 +38,7 @@ let assess
     (commitmentExists: bool)
     (itemExists: bool)
     (committedDeliveryDate: Timestamp)
+    (relevantLocations: Set<LocationId>)
     (disruptionSignals: SupplyDisruptionSignalFact list)
     : Decide<PromiseRiskAssessment, AssessCommitmentRiskCmd, PromiseRiskEvent> =
     fun (cmd: AssessCommitmentRiskCmd) (state: PromiseRiskAssessment option) ->
@@ -53,12 +54,15 @@ let assess
 
             match decision.Outcome with
             | RiskAssessmentAuthorized ->
+                let scopedSignals =
+                    Algorithms.filterRelevantSignals cmd.Item relevantLocations disruptionSignals
+
                 let prob, lateDays, bufferRatio, severity, drivers, causalFactors =
                     Algorithms.evaluateRiskMetrics
                         policy
                         committedDeliveryDate
                         cmd.AssessmentTime
-                        disruptionSignals
+                        scopedSignals
 
                 let autoEscalate = prob >= policy.BreachProbabilityEscalationThresholdPct
                 let epochSeconds = (Timestamp.value cmd.AssessmentTime).ToUnixTimeSeconds()

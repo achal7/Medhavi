@@ -11,11 +11,14 @@ open Model
 let toUpdateCmd (req: UpdateInventoryPositionReq) : Validation<UpdateInventoryPositionCmd, DomainError> =
     let itemV = validateItemId req.ItemId
     let locV = validateLocationId req.LocationId
+    let scopeV = validatePlanningScopeId req.PlanningScopeId
 
-    (fun item loc ->
+    (fun item loc scopeId ->
         { Item = item
           Location = loc
+          PlanningScopeId = scopeId
           TriggeringEvidence = req.TriggeringEvidence
           Timestamp = Timestamp.now () })
     <!> itemV
     <*> locV
+    <*> scopeV

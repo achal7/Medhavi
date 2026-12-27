@@ -37,7 +37,7 @@ let evaluateCTP
               HasCapacitySlots = not capacitySlots.IsEmpty
               Policy = policy }
 
-        let feasible, finishDate, leadDays, stockoutGaps, bottleneck =
+        let! feasible, finishDate, leadDays, stockoutGaps, bottleneck =
             Algorithms.calculateCtpSchedule
                 policy
                 bomComponents
@@ -46,9 +46,9 @@ let evaluateCTP
                 cmd.RequestedDeliveryDate
 
         let transitDays = lane |> Option.map (fun l -> l.TransitLeadTimeDays) |> Option.defaultValue 2
-        let estDeliveryDate =
-            let arr = (Timestamp.value finishDate).AddDays(float transitDays)
-            Timestamp.create arr |> Result.defaultWith (fun _ -> finishDate)
+        let! estDeliveryDate =
+            Timestamp.create ((Timestamp.value finishDate).AddDays(float transitDays))
+            |> Result.mapError (fun err -> DomainError.validation $"EstimatedDeliveryDate: {err}")
 
         let candidateOption =
             let freightCost = lane |> Option.map (fun l -> l.FreightCostPerUnit * Quantity.value cmd.RequestedQuantity) |> Option.defaultValue 150.0m

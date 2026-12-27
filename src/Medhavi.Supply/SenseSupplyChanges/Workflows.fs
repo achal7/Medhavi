@@ -9,6 +9,7 @@ open Medhavi.Foundation.Contracts
 open Medhavi.Foundation.Failure
 open Medhavi.Contracts.Supply
 open Medhavi.SemanticModel
+open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Supply
 open Medhavi.Supply.ArsIdentifiers
 open Medhavi.Supply.SenseSupplyChanges.SupplyChangeAssessment.Model
@@ -16,7 +17,8 @@ open Medhavi.Supply.SenseSupplyChanges.SupplyChangeAssessment.Model
 type SenseSupplyChangesWorkflowDependencies =
     { Subscribe: EnvelopeFilter -> (Envelope -> TaskResult<unit, ApplicationError>) -> CancellationToken -> TaskResult<IDisposable, ApplicationError>
       DispatchEnvelope: Envelope -> TaskResult<unit, ApplicationError>
-      Apis: Capabilities }
+      Apis: Capabilities
+      DefaultScopeId: string }
 
 /// FS-S-085 / BW-S-085: Senses incoming supply change events & telemetry pings
 let createSupplyChangeSensingWorkflow
@@ -44,6 +46,7 @@ let createSupplyChangeSensingWorkflow
 
                 let req: AssessSupplyChangeReq =
                     { AssessmentId = assessmentId
+                      PlanningScopeId = deps.DefaultScopeId
                       MonitoredEntityType = entityType
                       MonitoredEntityId = entityId
                       ChangeType = changeType
@@ -57,6 +60,7 @@ let createSupplyChangeSensingWorkflow
                       Classification = "Planned"
                       ExpectedDuration = None
                       CorrelatedChangeIds = []
+                      StoppageConfirmed = false
                       Timestamp = DateTimeOffset.UtcNow }
 
                 match! deps.Apis.Assess req with
@@ -86,10 +90,13 @@ let createNotificationNodeWorkflow
         task {
             if envelope.EventType = EnterpriseEvents.supplyChangeAssessmentUpdated.Id then
                 match Medhavi.Foundation.Codec.json<SupplyChangeEvent>.Decode envelope.DataJson with
-                | Ok(SupplyChangeAssessmentUpdated(agg, _)) ->
+                | Ok(SupplyChangeAssessmentCreated agg)
+                | Ok(SupplyChangeAssessmentUpdated(agg, _))
+                | Ok(SupplyChangeAssessmentArchived(agg, _)) ->
                     let notif: SupplyChangeAssessmentUpdatedNotification =
                         { NotificationId = Guid.NewGuid().ToString()
                           ReferencedEventId = string envelope.EventId
+                          PlanningScopeId = agg.PlanningScopeId
                           SupplyEntityType = string agg.MonitoredEntityType
                           SupplyEntityIdentifier = agg.MonitoredEntityId
                           ChangeType = string agg.ChangeType
@@ -98,6 +105,9 @@ let createNotificationNodeWorkflow
                           Confidence = string agg.AssessmentConfidence
                           ChangeDescription = agg.ChangeDescription
                           ChangeClassification = string agg.ChangeClassification
+                          DaysVariance = agg.DaysVariance
+                          DetectionTime = Timestamp.value agg.DetectionTime
+                          IsActive = (agg.LifecycleState = SupplyChangeLifecycleState.Active)
                           CorrelatedChangeIds = agg.CorrelatedChangeIds |> List.map SupplyChangeAssessmentId.value
                           Timestamp = Timestamp.value agg.UpdatedTimestamp }
 
@@ -109,7 +119,6 @@ let createNotificationNodeWorkflow
                             "SupplyChangeAssessment"
                             envelope.AggregateId
                             notif
-                | Ok _ -> return Ok()
                 | Error decodeErr ->
                     return
                         Error(

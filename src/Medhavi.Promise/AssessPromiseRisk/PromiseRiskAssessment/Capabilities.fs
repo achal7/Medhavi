@@ -42,7 +42,19 @@ module Capabilities =
                     |> Option.map (fun c -> c.CommittedDeliveryDate)
                     |> Option.defaultValue cmd.AssessmentTime
 
-                let decideFn = Behaviors.assess policy commitmentOpt.IsSome itemExists committedDeliveryDate disruptionSignals
+                let relevantLocations =
+                    match commitmentOpt with
+                    | Some c -> c.DestinationLocation :: c.OriginLocations |> Set.ofList
+                    | None -> Set.empty
+
+                let decideFn =
+                    Behaviors.assess
+                        policy
+                        commitmentOpt.IsSome
+                        itemExists
+                        committedDeliveryDate
+                        relevantLocations
+                        disruptionSignals
                 let pipeline = CommandPipeline.create repo (fun (c: AssessCommitmentRiskCmd) -> c.AssessmentId) decideFn deps
                 return! runPipeline pipeline publishKnowledge id cmd
             }

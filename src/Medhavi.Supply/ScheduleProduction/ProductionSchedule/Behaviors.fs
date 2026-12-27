@@ -18,6 +18,7 @@ open Decisions
 type CreateProductionScheduleContext =
     { Input: SchedulingInput
       ScheduleType: ScheduleType
+      PlanningScopeId: PlanningScopeId
       PlanningPeriodId: PlanningPeriodId
       SourceSupplyPlanVersion: int
       SchedulingPolicyVersion: int
@@ -68,6 +69,7 @@ let createProductionSchedule
 
             let activatedSchedule: ProductionScheduleAggregate =
                 { ResourceId = ctx.Input.ResourceId
+                  PlanningScopeId = ctx.PlanningScopeId
                   PlanningPeriodId = ctx.PlanningPeriodId
                   ScheduleType = ctx.ScheduleType
                   VersionNumber = newVersion
@@ -122,6 +124,7 @@ let decide
     let ctx: CreateProductionScheduleContext =
         { Input = input
           ScheduleType = cmd.ScheduleType
+          PlanningScopeId = cmd.PlanningScopeId
           PlanningPeriodId = cmd.PlanningPeriodId
           SourceSupplyPlanVersion = cmd.SourceSupplyPlanVersion
           SchedulingPolicyVersion = cmd.SchedulingPolicyVersion

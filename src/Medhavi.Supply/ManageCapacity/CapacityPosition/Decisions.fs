@@ -10,10 +10,13 @@ open Policies
 /// DE-S-031: Pure decision logic for determining capacity position status and detecting material change
 let evaluatePositionStatus
     (resourceId: PhysicalResourceId)
+    (planningScopeId: PlanningScopeId)
     (capacityFacts: ResourceCapacityFacts)
     (loadFact: ResourceLoadFact)
     (existingOpt: CapacityPositionAssessment option)
     (evidence: string list)
+    (windowStart: Timestamp)
+    (windowEnd: Timestamp)
     (timestamp: Timestamp)
     (policy: CapacityManagementPolicy)
     : CapacityPositionAssessment * CapacityAssessmentChangeEvent option =
@@ -48,11 +51,19 @@ let evaluatePositionStatus
             envelope
             policy
 
-    // 6. Build time-phased bucket
+    // 6. Build time-phased bucket spanning the actual scheduled shifts (or assessed window when no shifts exist)
+    let bucketStart, bucketEnd =
+        match capacityFacts.Shifts with
+        | [] -> windowStart, windowEnd
+        | shifts ->
+            let earliest = shifts |> List.map (fun s -> s.StartTime) |> List.minBy Timestamp.value
+            let latest = shifts |> List.map (fun s -> s.EndTime) |> List.maxBy Timestamp.value
+            earliest, latest
+
     let bucket : CapacityPeriodBucket =
         {   BucketIndex = 1
-            StartTime = timestamp
-            EndTime = timestamp
+            StartTime = bucketStart
+            EndTime = bucketEnd
             ScheduledOperatingHours = scheduledHours
             DowntimeHours = acResult.TotalDowntimeHours
             AvailableHours = acResult.AvailableHours
@@ -115,6 +126,7 @@ let evaluatePositionStatus
 
     let assessment : CapacityPositionAssessment =
         {   ResourceId = resourceId
+            PlanningScopeId = planningScopeId
             LifecycleState = PositionLifecycleState.Active
             ScheduledOperatingTimeHours = scheduledHours
             TotalDowntimeHours = acResult.TotalDowntimeHours

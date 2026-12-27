@@ -213,7 +213,8 @@ let constructProductionSchedule (input: SchedulingInput) : ConstructedScheduleRe
                   SucceedingActivityId = None
                   CampaignId = None
                   Criticality = criticality
-                  IsFrozen = isFrozen }
+                  IsFrozen = isFrozen
+                  DownstreamDependentJobsCount = req.DownstreamDependentJobsCount }
 
             { CurrentTime = endTime
               LastActivityIdOpt = Some actId
