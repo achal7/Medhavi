@@ -146,7 +146,6 @@ module HostConfig =
 
     type ModuleDefaultsConfig =
         { MasterData: Medhavi.MasterData.Module.MasterDataConfig
-          Core: Medhavi.Core.Module.CoreConfig
           Demand: Medhavi.Demand.Module.DemandConfig
           Supply: Medhavi.Supply.Module.SupplyConfig
           Promise: Medhavi.Promise.Module.PromiseConfig }
@@ -237,11 +236,6 @@ module HostConfig =
                 ({ CatalogDocumentKey = catalogKey } : Medhavi.MasterData.Module.MasterDataConfig))
             <!> requiredString config "Modules:MasterData:CatalogDocumentKey"
 
-        let coreV =
-            (fun scope ->
-                ({ DefaultPlanningScopeId = scope } : Medhavi.Core.Module.CoreConfig))
-            <!> requiredString config "Modules:Core:DefaultPlanningScopeId"
-
         let demandV =
             (fun attrKey scope loc item ->
                 ({ EntityBusinessAttributesDocumentKey = attrKey
@@ -290,14 +284,12 @@ module HostConfig =
             <!> requiredString config "Modules:Promise:OperationalParametersDocumentKey"
             <*> requiredString config "Modules:Promise:DefaultPlanningScopeId"
 
-        (fun md c d s p ->
+        (fun md d s p ->
             { MasterData = md
-              Core = c
               Demand = d
               Supply = s
               Promise = p })
         <!> masterDataV
-        <*> coreV
         <*> demandV
         <*> supplyV
         <*> promiseV

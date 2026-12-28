@@ -177,6 +177,7 @@
     <Compile Include="ModelDemandInterventions\Context.fs" />
     <Compile Include="DemandPolicyStore.fs" />
     <Compile Include="ContextQueries.fs" />
+    <Compile Include="ExternalReadModels.fs" />
     <Compile Include="Module.fs" />
   </ItemGroup>
 

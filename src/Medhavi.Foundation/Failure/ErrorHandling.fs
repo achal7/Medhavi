@@ -12,6 +12,7 @@ type InfrastructureError =
     | Serialization of message: string
     | CircuitOpen of message: string
     | ExternalService of serviceName: string * message: string
+    | NotReady of componentName: string * message: string
     | UnratifiedDependency of dependency: string * message: string
 
     member this.Message =
@@ -24,9 +25,11 @@ type InfrastructureError =
         | Serialization msg
         | CircuitOpen msg -> msg
         | ExternalService(svc, msg)
+        | NotReady(svc, msg)
         | UnratifiedDependency(svc, msg) -> $"[{svc}] {msg}"
 
     static member externalService service msg = InfrastructureError.ExternalService(service, msg)
+    static member notReady componentName msg = InfrastructureError.NotReady(componentName, msg)
 
 module ErrorCodes =
     // Infrastructure errors
@@ -37,6 +40,7 @@ module ErrorCodes =
     let NetworkError = "INFRA_NETWORK_ERROR"
     let EventStoreError = "INFRA_EVENTSTORE_ERROR"
     let CircuitOpen = "INFRA_CIRCUIT_OPEN"
+    let NotReady = "INFRA_NOT_READY"
     let OtherInfra = "INFRA_OTHER"
 
     // Domain errors
@@ -135,6 +139,7 @@ type ApplicationError =
             | Serialization _ -> ErrorCodes.OtherInfra
             | CircuitOpen _ -> ErrorCodes.CircuitOpen
             | ExternalService _ -> ErrorCodes.ExternalServiceUnavailable
+            | NotReady _ -> ErrorCodes.NotReady
             | UnratifiedDependency _ -> ErrorCodes.OtherInfra
 
     static member validation errors = Validation errors
@@ -154,11 +159,11 @@ module ApplicationError =
     let fromInfrastructureError (err: InfrastructureError) : ApplicationError = Infrastructure err
 
     /// Only transient infrastructure failures are eligible for automatic retry.
-    /// CircuitOpen, Cancelled, Serialization, UnratifiedDependency, Validation, and Domain failures are not retried automatically.
+    /// CircuitOpen, Cancelled, Serialization, NotReady, UnratifiedDependency, Validation, and Domain failures are not retried automatically.
     let isRetryable (err: ApplicationError) : bool =
         match err with
         | Infrastructure(Timeout _ | Network _ | Database _ | EventStore _ | ExternalService _) -> true
-        | Infrastructure(CircuitOpen _ | Cancelled _ | Serialization _ | UnratifiedDependency _) -> false
+        | Infrastructure(CircuitOpen _ | Cancelled _ | Serialization _ | NotReady _ | UnratifiedDependency _) -> false
         | Validation _
         | Domain _ -> false
 
@@ -199,6 +204,7 @@ module ApplicationError =
         | Infrastructure(InfrastructureError.Timeout msg) -> ("TIMEOUT", msg, Map.empty)
         | Infrastructure(InfrastructureError.Cancelled msg) ->
             ("CANCELLED", (if String.IsNullOrWhiteSpace msg then "Operation was cancelled" else msg), Map.empty)
+        | Infrastructure(InfrastructureError.NotReady(_, msg)) -> ("NOT_READY", msg, Map.empty)
         | Infrastructure infra -> ("INFRASTRUCTURE_ERROR", infra.Message, Map.empty)
 
     let fromException (ex: exn) : ApplicationError = Infrastructure(fromExceptionToInfra ex)

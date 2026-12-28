@@ -126,20 +126,12 @@ let createManagedRepository<'Agg, 'Id, 'Event when 'Id: comparison>
 
     (repo, stop)
 
-type private LifecycleMsg =
-    | RegisterStart of (CancellationToken -> TaskResult<unit, StartupError>)
-    | RegisterStop of (CancellationToken -> Task<unit>)
-    | RegisterSubscription of
-        consumerName: string *
-        mode: SubscriptionMode *
-        handler: EnvelopedEventHandler *
-        AsyncReplyChannel<Guid>
-    | CancelSubscription of Guid
-    | StartAll of CancellationToken * AsyncReplyChannel<Result<unit, StartupError>>
-    | StopAll of CancellationToken * AsyncReplyChannel<unit>
-    | IsStarted of AsyncReplyChannel<bool>
-    | GetLastError of AsyncReplyChannel<string option>
-    | ShutdownLifecycle of AsyncReplyChannel<unit>
+type private LifecycleState =
+    | Idle
+    | Starting
+    | Started
+    | Stopping
+    | Stopped
 
 type private PendingSub =
     {
@@ -149,6 +141,22 @@ type private PendingSub =
         Handler: EnvelopedEventHandler
     }
 
+type private LifecycleMsg =
+    | RegisterStart of (CancellationToken -> TaskResult<unit, StartupError>)
+    | RegisterStop of (CancellationToken -> Task<unit>)
+    | RegisterReplicaHealth of (unit -> ReplicaRuntime.ReplicaHealthSnapshot)
+    | RegisterSubscription of
+        consumerName: string *
+        mode: SubscriptionMode *
+        handler: EnvelopedEventHandler *
+        AsyncReplyChannel<Guid>
+    | TakeSubscriptionForCancel of Guid * AsyncReplyChannel<SubscriptionHandle option>
+    | BeginStart of AsyncReplyChannel<Result<PendingSub list * (CancellationToken -> TaskResult<unit, StartupError>) list, StartupError>>
+    | CompleteStart of startedOk: bool * lastError: string option * activeSubs: Map<Guid, SubscriptionHandle>
+    | BeginStop of AsyncReplyChannel<(SubscriptionHandle list * (CancellationToken -> Task<unit>) list) option>
+    | CompleteStop of AsyncReplyChannel<unit>
+    | GetHealthSnapshot of AsyncReplyChannel<LifecycleState * string option * (unit -> ReplicaRuntime.ReplicaHealthSnapshot) list>
+
 /// Per-BC lifecycle coordinator enforcing strict 3-phase boot (bootstrap registers handlers ->
 /// Start subscribes consumers before publishers emit -> Stop unsubscribes & drains actors).
 type ModuleRuntime =
@@ -157,10 +165,20 @@ type ModuleRuntime =
         Platform: PlatformEnvironment
         RegisterStop: (CancellationToken -> Task<unit>) -> unit
         RegisterStart: (CancellationToken -> TaskResult<unit, StartupError>) -> unit
+        RegisterReplicaHealth: (unit -> ReplicaRuntime.ReplicaHealthSnapshot) -> unit
         RegisterDeferredSubscription: string -> SubscriptionMode -> EnvelopedEventHandler -> IDisposable
         Start: CancellationToken -> TaskResult<unit, StartupError>
         Stop: CancellationToken -> Task<unit>
         Health: unit -> Task<ComponentHealth>
+    }
+
+let private unsubscribeAllAsync (handles: SubscriptionHandle seq) : Task<unit> =
+    task {
+        for handle in handles do
+            try
+                do! handle.Unsubscribe()
+            with ex ->
+                eprintfn $"[ModuleRuntime] Unsubscribe failed for handle {handle.Id}: {ex.Message}"
     }
 
 let rec private subscribeAllAsync
@@ -174,9 +192,12 @@ let rec private subscribeAllAsync
         match remaining with
         | [] -> return Ok acc
         | sub :: rest ->
-            match! platform.EventTransport.Subscribe sub.Mode None sub.Handler ct with
+            // Non-durable None ensures in-memory projections & replicas replay cleanly from stream start on boot
+            // without colliding on shared checkpoint rows across BCs.
+            match! platform.EventTransport.Subscribe None sub.Mode None sub.Handler ct with
             | Ok handle -> return! subscribeAllAsync platform moduleName ct (Map.add sub.Id handle acc) rest
             | Error pf ->
+                do! unsubscribeAllAsync(Map.values acc)
                 return Error(StartupError.InfrastructureFailure(moduleName, ApplicationError.Infrastructure pf))
     }
 
@@ -196,21 +217,24 @@ let rec private runStartsAsync
 let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : ModuleRuntime =
     let agent =
         MailboxProcessor<LifecycleMsg>.Start(fun inbox ->
+            // Lifecycle agent stays alive after Stopped so double-Stop, Health-after-Stop, and Start-after-Stop never deadlock.
             let rec loop
-                (started: bool)
+                (lifeState: LifecycleState)
                 (lastError: string option)
                 (starts: (CancellationToken -> TaskResult<unit, StartupError>) list)
                 (stops: (CancellationToken -> Task<unit>) list)
+                (replicaHealths: (unit -> ReplicaRuntime.ReplicaHealthSnapshot) list)
                 (pendingSubs: PendingSub list)
                 (activeSubs: Map<Guid, SubscriptionHandle>)
                 =
                 async {
                     match! inbox.Receive() with
-                    | ShutdownLifecycle reply ->
-                        reply.Reply()
-                        return ()
-                    | RegisterStart fn -> return! loop started lastError (starts @ [ fn ]) stops pendingSubs activeSubs
-                    | RegisterStop fn -> return! loop started lastError starts (fn :: stops) pendingSubs activeSubs
+                    | RegisterStart fn ->
+                        return! loop lifeState lastError (starts @ [ fn ]) stops replicaHealths pendingSubs activeSubs
+                    | RegisterStop fn ->
+                        return! loop lifeState lastError starts (fn :: stops) replicaHealths pendingSubs activeSubs
+                    | RegisterReplicaHealth fn ->
+                        return! loop lifeState lastError starts stops (fn :: replicaHealths) pendingSubs activeSubs
                     | RegisterSubscription(consumerName, mode, handler, reply) ->
                         let id = Guid.NewGuid()
 
@@ -223,64 +247,47 @@ let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : M
                             }
 
                         reply.Reply id
-                        return! loop started lastError starts stops (pendingSubs @ [ entry ]) activeSubs
-                    | CancelSubscription id ->
-                        match Map.tryFind id activeSubs with
-                        | Some h ->
-                            try
-                                do! h.Unsubscribe() |> Async.AwaitTask
-                            with _ ->
-                                ()
-                        | None -> ()
-
+                        return! loop lifeState lastError starts stops replicaHealths (pendingSubs @ [ entry ]) activeSubs
+                    | TakeSubscriptionForCancel(id, reply) ->
+                        let handleOpt = Map.tryFind id activeSubs
                         let remainingPending = pendingSubs |> List.filter(fun s -> s.Id <> id)
-                        return! loop started lastError starts stops remainingPending (Map.remove id activeSubs)
-                    | StartAll(ct, reply) ->
-                        if started then
-                            reply.Reply(Ok())
-                            return! loop started lastError starts stops pendingSubs activeSubs
-                        else
-                            let! subRes =
-                                subscribeAllAsync platform moduleName ct activeSubs pendingSubs |> Async.AwaitTask
-
-                            match subRes with
-                            | Error e ->
-                                reply.Reply(Error e)
-                                return! loop false (Some e.Message) starts stops pendingSubs activeSubs
-                            | Ok newActive ->
-                                let! startRes = runStartsAsync ct starts |> Async.AwaitTask
-
-                                match startRes with
-                                | Ok() ->
-                                    reply.Reply(Ok())
-                                    return! loop true None starts stops [] newActive
-                                | Error e ->
-                                    reply.Reply(Error e)
-                                    return! loop false (Some e.Message) starts stops [] newActive
-                    | StopAll(ct, reply) ->
-                        for handle in Map.values activeSubs do
-                            try
-                                do! handle.Unsubscribe() |> Async.AwaitTask
-                            with _ ->
-                                ()
-
-                        for fn in stops do
-                            try
-                                do! fn ct |> Async.AwaitTask
-                            with _ ->
-                                ()
-
+                        reply.Reply handleOpt
+                        return! loop lifeState lastError starts stops replicaHealths remainingPending (Map.remove id activeSubs)
+                    | BeginStart reply ->
+                        match lifeState with
+                        | Started ->
+                            reply.Reply(Ok([], []))
+                            return! loop lifeState lastError starts stops replicaHealths pendingSubs activeSubs
+                        | Starting
+                        | Stopping
+                        | Stopped ->
+                            reply.Reply(Error(StartupError.InvalidConfiguration(moduleName, $"Cannot Start module in state {lifeState}.")))
+                            return! loop lifeState lastError starts stops replicaHealths pendingSubs activeSubs
+                        | Idle ->
+                            reply.Reply(Ok(pendingSubs, starts))
+                            return! loop Starting lastError starts stops replicaHealths pendingSubs activeSubs
+                    | CompleteStart(true, _, newActive) ->
+                        return! loop Started None starts stops replicaHealths [] newActive
+                    | CompleteStart(false, errOpt, _) ->
+                        return! loop Idle errOpt starts stops replicaHealths pendingSubs Map.empty
+                    | BeginStop reply ->
+                        match lifeState with
+                        | Stopping
+                        | Stopped ->
+                            reply.Reply None
+                            return! loop lifeState lastError starts stops replicaHealths pendingSubs activeSubs
+                        | _ ->
+                            reply.Reply(Some(Map.values activeSubs |> Seq.toList, stops))
+                            return! loop Stopping lastError starts [] replicaHealths [] Map.empty
+                    | CompleteStop reply ->
                         reply.Reply()
-                        return! loop false lastError starts [] [] Map.empty
-                    | IsStarted reply ->
-                        reply.Reply started
-                        return! loop started lastError starts stops pendingSubs activeSubs
-                    | GetLastError reply ->
-                        reply.Reply lastError
-                        return! loop started lastError starts stops pendingSubs activeSubs
+                        return! loop Stopped lastError starts [] replicaHealths [] Map.empty
+                    | GetHealthSnapshot reply ->
+                        reply.Reply(lifeState, lastError, replicaHealths)
+                        return! loop lifeState lastError starts stops replicaHealths pendingSubs activeSubs
                 }
 
-            loop false None [] [] [] Map.empty)
+            loop Idle None [] [] [] [] Map.empty)
 
     let registerDeferredSubscription
         (consumerName: string)
@@ -290,31 +297,105 @@ let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : M
         let id = agent.PostAndReply(fun ch -> RegisterSubscription(consumerName, mode, handler, ch))
 
         { new IDisposable with
-            member _.Dispose() = agent.Post(CancelSubscription id)
+            member _.Dispose() =
+                // Take handle inside mailbox, invoke Unsubscribe OUTSIDE so mailbox never blocks on teardown.
+                let handleOpt = agent.PostAndReply(fun ch -> TakeSubscriptionForCancel(id, ch))
+
+                match handleOpt with
+                | Some handle ->
+                    try
+                        handle.Unsubscribe() |> ignore
+                    with ex ->
+                        eprintfn $"[ModuleRuntime] CancelSubscription failed for '{consumerName}': {ex.Message}"
+                | None -> ()
         }
 
-    let start ct = agent.PostAndAsyncReply(fun ch -> StartAll(ct, ch)) |> Async.StartAsTask
-
-    let stop ct =
+    let start (ct: CancellationToken) : TaskResult<unit, StartupError> =
         task {
-            do! agent.PostAndAsyncReply(fun ch -> StopAll(ct, ch)) |> Async.StartAsTask
-            do! agent.PostAndAsyncReply ShutdownLifecycle |> Async.StartAsTask
+            match! agent.PostAndAsyncReply BeginStart |> Async.StartAsTask with
+            | Error e -> return Error e
+            | Ok([], []) -> return Ok()
+            | Ok(pending, starts) ->
+                match! subscribeAllAsync platform moduleName ct Map.empty pending with
+                | Error e ->
+                    agent.Post(CompleteStart(false, Some e.Message, Map.empty))
+                    return Error e
+                | Ok newActive ->
+                    match! runStartsAsync ct starts with
+                    | Ok() ->
+                        agent.Post(CompleteStart(true, None, newActive))
+                        return Ok()
+                    | Error e ->
+                        // Roll back all active subscriptions and keep pendingSubs intact for retry.
+                        do! unsubscribeAllAsync(Map.values newActive)
+                        agent.Post(CompleteStart(false, Some e.Message, Map.empty))
+                        return Error e
+        }
+
+    let stop (ct: CancellationToken) : Task<unit> =
+        task {
+            match! agent.PostAndAsyncReply BeginStop |> Async.StartAsTask with
+            | None -> return ()
+            | Some(handles, stopFns) ->
+                do! unsubscribeAllAsync handles
+
+                let safeCt = if ct.IsCancellationRequested then CancellationToken.None else ct
+
+                for fn in stopFns do
+                    try
+                        do! fn safeCt
+                    with ex ->
+                        eprintfn $"[ModuleRuntime] Stop callback failed in '{moduleName}': {ex.Message}"
+
+                do! agent.PostAndAsyncReply CompleteStop |> Async.StartAsTask
         }
 
     let health () =
         task {
-            let! isStarted = agent.PostAndAsyncReply IsStarted |> Async.StartAsTask
-            let! lastErr = agent.PostAndAsyncReply GetLastError |> Async.StartAsTask
+            let! lifeState, lastErr, replicaProbes = agent.PostAndAsyncReply GetHealthSnapshot |> Async.StartAsTask
             let! dlqRes = platform.DeadLetterQueue.ListAll CancellationToken.None
+            let replicas = replicaProbes |> List.rev |> List.map(fun f -> f())
+
+            let poisoned =
+                replicas
+                |> List.tryPick(fun r ->
+                    match r.Readiness with
+                    | ReplicaRuntime.Poisoned(err, _) -> Some $"{r.Name}: {err.Message}"
+                    | _ -> None)
+
+            let awaiting =
+                replicas
+                |> List.choose(fun r ->
+                    match r.Readiness with
+                    | ReplicaRuntime.AwaitingHydration _ -> Some r.Name
+                    | _ -> None)
 
             let status =
-                match isStarted, lastErr, dlqRes with
-                | _, Some err, _ -> HealthStatus.Unhealthy err
-                | false, None, _ -> HealthStatus.Degraded "Module bootstrapped but not yet started."
-                | true, None, Error pf -> HealthStatus.Degraded $"DLQ health check failed: {pf.Message}"
-                | true, None, Ok entries when not(List.isEmpty entries) ->
+                let awaitingNames = String.concat ", " awaiting
+                match lifeState, lastErr, poisoned, dlqRes with
+                | Stopped, _, _, _ -> HealthStatus.Degraded "Module stopped."
+                | _, Some err, _, _ -> HealthStatus.Unhealthy err
+                | _, None, Some pErr, _ -> HealthStatus.Unhealthy $"Replica poisoned: {pErr}"
+                | Idle, None, None, _
+                | Starting, None, None, _ -> HealthStatus.Degraded "Module bootstrapped but not yet started."
+                | Started, None, None, _ when not(List.isEmpty awaiting) ->
+                    HealthStatus.Degraded $"Awaiting initial hydration for replica(s): {awaitingNames}."
+                | Started, None, None, Error pf -> HealthStatus.Degraded $"DLQ health check failed: {pf.Message}"
+                | Started, None, None, Ok entries when not(List.isEmpty entries) ->
                     HealthStatus.Degraded $"{entries.Length} dead-letter entry(ies) present."
-                | true, None, Ok _ -> HealthStatus.Healthy
+                | Started, None, None, Ok _ -> HealthStatus.Healthy
+                | Stopping, None, None, _ -> HealthStatus.Degraded "Module stopping."
+
+            let replicaDetails =
+                replicas
+                |> List.map(fun r ->
+                    let stateText, summaryObj =
+                        match r.Readiness with
+                        | ReplicaRuntime.AwaitingHydration sum -> "AwaitingHydration", box sum
+                        | ReplicaRuntime.Ready sum -> "Ready", box sum
+                        | ReplicaRuntime.Poisoned(err, sum) -> $"Poisoned({err.Message})", box sum
+
+                    $"replica.{r.Name}", box {| state = stateText; summary = summaryObj |})
 
             return
                 {
@@ -322,7 +403,7 @@ let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : M
                     Status = status
                     LastChecked = platform.Clock()
                     ResponseTime = None
-                    Details = Map [ ("started", box isStarted) ]
+                    Details = (Map [ ("started", box(lifeState = Started)); ("lifecycle", box(sprintf "%A" lifeState)) ] |> fun m -> replicaDetails |> List.fold (fun acc (k, v) -> Map.add k v acc) m)
                 }
         }
 
@@ -331,11 +412,26 @@ let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : M
         Platform = platform
         RegisterStop = fun fn -> agent.Post(RegisterStop fn)
         RegisterStart = fun fn -> agent.Post(RegisterStart fn)
+        RegisterReplicaHealth = fun fn -> agent.Post(RegisterReplicaHealth fn)
         RegisterDeferredSubscription = registerDeferredSubscription
         Start = start
         Stop = stop
         Health = health
     }
+
+/// Creates a ReplicaRuntime handle wired into ModuleRuntime (subscription, stop hook, and health probe).
+let createReplica<'S>
+    (runtime: ModuleRuntime)
+    (replicaName: string)
+    (mode: SubscriptionMode)
+    (poisonScope: ReplicaRuntime.PoisonScope)
+    (fold: ReplicaRuntime.ReplicaFold<'S>)
+    : ReplicaRuntime.ReplicaHandle<'S> =
+    let handle = ReplicaRuntime.create replicaName mode poisonScope runtime.Platform fold
+    let _sub = runtime.RegisterDeferredSubscription replicaName mode handle.ApplyLive
+    runtime.RegisterReplicaHealth handle.Health
+    runtime.RegisterStop(fun _ -> task { handle.Dispose() })
+    handle
 
 /// Creates a managed Repository registered for shutdown with the BC's ModuleRuntime.
 let createRepo<'Agg, 'Id, 'Event when 'Id: comparison> (runtime: ModuleRuntime) : Repository<'Agg, 'Id, 'Event> =

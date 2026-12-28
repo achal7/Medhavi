@@ -27,31 +27,31 @@ let private hasActiveTransitionForItem
             && transition.LifecycleState = ItemTransitionLifecycleState.Active)
     )
 
-let private requireItem
-    (getItem: GetItemById)
+let private requireItemState
+    (getItemState: GetItemLifecycleState)
     (itemId: ItemId)
-    : TaskResult<Medhavi.SemanticModel.Item, ApplicationError> =
-    getItem itemId
+    : TaskResult<ReferenceLifecycleState, ApplicationError> =
+    getItemState itemId
     |> TaskResult.requireSome(DomainError.notFound("Item", ItemId.value itemId) |> ApplicationError.fromDomainError)
 
 let private loadRecognitionFacts
-    (getItem: GetItemById)
+    (getItemState: GetItemLifecycleState)
     (hasActiveTransition: ItemId -> TaskResult<bool, ApplicationError>)
     (intent: RecognizeItemTransitionIntent)
     : TaskResult<ItemTransitionRecognitionFacts, ApplicationError> =
     // Start all three independent TaskResults eagerly so they execute concurrently.
-    let supersededTr = requireItem getItem intent.SupersededItem
-    let supersedingTr = requireItem getItem intent.SupersedingItem
+    let supersededTr = requireItemState getItemState intent.SupersededItem
+    let supersedingTr = requireItemState getItemState intent.SupersedingItem
     let hasActiveTr = hasActiveTransition intent.SupersededItem
 
     let toFacts
-        (superseded: Medhavi.SemanticModel.Item)
-        (superseding: Medhavi.SemanticModel.Item)
+        (supersededState: ReferenceLifecycleState)
+        (supersedingState: ReferenceLifecycleState)
         (hasActive: bool)
         : ItemTransitionRecognitionFacts =
         {
-            SupersededItemState = superseded.LifecycleState
-            SupersedingItemState = superseding.LifecycleState
+            SupersededItemState = supersededState
+            SupersedingItemState = supersedingState
             HasActiveTransitionForSupersededItem = hasActive
         }
 
@@ -66,7 +66,7 @@ let create
     (publishKnowledge: KnowledgeRepresentation)
     (policy: ItemTransitionPolicy)
     (deps: AggregateStages.EnvelopeStoreDependencies<ItemTransitionEvent>)
-    (getItem: GetItemById)
+    (getItemState: GetItemLifecycleState)
     : ItemTransitionApi =
 
     let decider = Behaviors.decide policy
@@ -77,7 +77,7 @@ let create
             fun req ->
                 taskResult {
                     let! intent = ACL.toRecognizeIntent req |> CommandCapabilities.liftValidation
-                    let! facts = loadRecognitionFacts getItem (hasActiveTransitionForItem repo) intent
+                    let! facts = loadRecognitionFacts getItemState (hasActiveTransitionForItem repo) intent
                     let cmd = ItemTransitionCmd.Recognize { Intent = intent; Facts = facts }
 
                     return! CommandCapabilities.runPipeline pipeline publishKnowledge Projections.mapToDto cmd

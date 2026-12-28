@@ -149,9 +149,10 @@ type EnvelopeStoreOps =
         GetLastRevision: string -> Threading.CancellationToken -> TaskResult<Position option, InfrastructureError>
 
         /// Subscribe to a stream or all-stream; handler receives each Envelope (positions populated).
-        /// Handler returns Task<unit> so caller can handle errors and DLQ accordingly.
+        /// consumerName: Some uniqueName isolates durable checkpoints per BC+replica; None = non-durable replay-only.
         Subscribe:
-            SubscriptionMode
+            string option
+                -> SubscriptionMode
                 -> Position option
                 -> EnvelopedEventHandler
                 -> Threading.CancellationToken

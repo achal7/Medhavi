@@ -15,8 +15,8 @@ open Medhavi.Foundation.Execution.AggregateStages
 open Medhavi.Foundation.Failure
 open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
-open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Demand
+open Medhavi.Demand.BoundaryHelpers
 
 type DemandConfig =
     {
@@ -115,158 +115,22 @@ let private validateEntityBusinessAttributes
                     RecordsByKey = doc.Records |> List.map(fun r -> ((r.EntityType, r.EntityId), r)) |> Map.ofList
                 }
 
-type private MdSnapshotMsg =
-    | MdSet of MasterDataCatalogPublishedNotification
-    | MdTryGet of AsyncReplyChannel<MasterDataCatalogPublishedNotification option>
-    | MdStop of AsyncReplyChannel<unit>
-
-type private PictureMsg =
-    | PicSet of EnterprisePicturePublishedNotification
-    | PicTryGet of PlanningScopeId * AsyncReplyChannel<EnterprisePicturePublishedNotification option>
-    | PicStop of AsyncReplyChannel<unit>
-
-let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
-    let codec = Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>
-
-    let agent =
-        MailboxProcessor<MdSnapshotMsg>.Start(fun inbox ->
-            let rec loop (current: MasterDataCatalogPublishedNotification option) =
-                async {
-                    match! inbox.Receive() with
-                    | MdStop ch ->
-                        ch.Reply()
-                        return ()
-                    | MdSet snap ->
-                        let next =
-                            match current with
-                            | Some prev when prev.CatalogVersion > snap.CatalogVersion -> current
-                            | _ -> Some snap
-
-                        return! loop next
-                    | MdTryGet ch ->
-                        ch.Reply current
-                        return! loop current
-                }
-
-            loop None)
-
-    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
-        if env.Envelope.EventType = MasterDataNotificationContracts.catalogPublished.NotificationId then
-            match codec.Decode env.Envelope.DataJson with
-            | Ok snap ->
-                agent.Post(MdSet snap)
-                Ok()
-            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
-        else
-            Ok()
-
-    let _sub =
-        runtime.RegisterDeferredSubscription
-            "Demand.MasterDataSnapshot"
-            (SubscriptionMode.Stream "category-MasterDataCatalogSnapshot")
-            (fun env -> Task.FromResult(applyEnv env))
-
-    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply MdStop |> Async.StartAsTask)
-
-    fun () ->
-        task {
-            match! agent.PostAndAsyncReply MdTryGet |> Async.StartAsTask with
-            | Some snap -> return Ok(Some snap)
-            | None ->
-                match!
-                    platform.EventTransport.ReadStream
-                        "category-MasterDataCatalogSnapshot"
-                        None
-                        None
-                        CancellationToken.None
-                with
-                | Error err -> return Error(ApplicationError.Infrastructure err)
-                | Ok events ->
-                    let applyRes =
-                        events
-                        |> List.fold
-                            (fun acc ev ->
-                                match acc with
-                                | Error e -> Error e
-                                | Ok() -> applyEnv ev)
-                            (Ok())
-
-                    match applyRes with
-                    | Error err -> return Error err
-                    | Ok() ->
-                        let! snapOpt = agent.PostAndAsyncReply MdTryGet |> Async.StartAsTask
-                        return Ok snapOpt
-        }
-
-let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
-    let codec = Medhavi.Foundation.Codec.json<EnterprisePicturePublishedNotification>
-
-    let agent =
-        MailboxProcessor<PictureMsg>.Start(fun inbox ->
-            let rec loop (state: Map<PlanningScopeId, EnterprisePicturePublishedNotification>) =
-                async {
-                    match! inbox.Receive() with
-                    | PicStop ch ->
-                        ch.Reply()
-                        return ()
-                    | PicSet notif ->
-                        let next =
-                            match Map.tryFind notif.PlanningScopeId state with
-                            | Some prev when prev.Version > notif.Version -> state
-                            | _ -> Map.add notif.PlanningScopeId notif state
-
-                        return! loop next
-                    | PicTryGet(scopeId, ch) ->
-                        ch.Reply(Map.tryFind scopeId state)
-                        return! loop state
-                }
-
-            loop Map.empty)
-
-    let _sub =
-        runtime.RegisterDeferredSubscription "Demand.EnterprisePictureSnapshot" SubscriptionMode.All (fun env ->
-            if env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.enterprisePicturePublished.Id then
-                match codec.Decode env.Envelope.DataJson with
-                | Ok notif ->
-                    agent.Post(PicSet notif)
-                    Task.FromResult(Ok())
-                | Error err ->
-                    Task.FromResult(
-                        Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-C-001: {err}"))
-                    )
-            else
-                Task.FromResult(Ok()))
-
-    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply PicStop |> Async.StartAsTask)
-
-    fun (scopeId: PlanningScopeId) -> agent.PostAndAsyncReply(fun ch -> PicTryGet(scopeId, ch)) |> Async.StartAsTask
-
-let private adaptQuery<'Entity, 'DomainId, 'Err>
-    (parseId: string -> Result<'DomainId, 'Err>)
-    (q: QueryService<'Entity, 'DomainId>)
-    : Medhavi.Contracts.QueryService<'Entity, string> =
-    {
-        GetAll = q.GetAll
-        GetById =
-            fun rawId ->
-                match parseId rawId with
-                | Ok id -> q.GetById id |> TaskResult.ofTaskValue
-                | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
-        Exists =
-            fun rawId ->
-                match parseId rawId with
-                | Ok id -> q.Exists id |> TaskResult.ofTaskValue
-                | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
-        Filter = q.Filter
-        SubscribeApiEvents = q.SubscribeApiEvents
-    }
-
 let bootstrap
     (config: DemandConfig)
     (platform: PlatformEnvironment)
+    (ct: CancellationToken)
     : TaskResult<HostedModule<DemandModuleApi>, StartupError> =
     taskResult {
         let moduleName = "Demand"
+
+        if ct.IsCancellationRequested then
+            return!
+                TaskResult.fail(
+                    StartupError.InfrastructureFailure(
+                        moduleName,
+                        ApplicationError.cancelled "Demand bootstrap cancelled."
+                    )
+                )
 
         if String.IsNullOrWhiteSpace config.EntityBusinessAttributesDocumentKey then
             return!
@@ -280,7 +144,7 @@ let bootstrap
         let attrDocKey = config.EntityBusinessAttributesDocumentKey.Trim()
 
         let! (attrRawOpt: string option) =
-            platform.ReadOnlyDocs.ReadDocument attrDocKey CancellationToken.None
+            platform.ReadOnlyDocs.ReadDocument attrDocKey ct
             |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure(moduleName, pf))
 
         let! (attrRawJson: string) =
@@ -331,12 +195,12 @@ let bootstrap
         let runtime = ModuleRuntime.createModuleRuntime moduleName platform
         let knowledge = platform.Knowledge |> KnowledgeRepresentation.withContext moduleName
         let traceCodec = Medhavi.Foundation.Codec.json<DecisionTrace>
-        let getMasterData = createLocalMasterDataReader runtime platform
-        let getPicture = createLocalPictureReader runtime
+        let masterDataReplica = ExternalReadModels.createMasterDataRefReplica runtime
+        let pictureReplica = ExternalReadModels.createEnterprisePictureReplica runtime
 
         // Demand owns its policy store via opaque PolicyStorageOps (moved out of Medhavi.Nexus).
         let! (policyStore: DemandPolicyStore.DemandPolicyStoreInstance) =
-            DemandPolicyStore.create platform.PolicyStorage platform.Clock CancellationToken.None
+            DemandPolicyStore.create platform.PolicyStorage platform.Clock ct
 
         runtime.RegisterStop policyStore.Stop
         let readers = policyStore.Readers
@@ -353,22 +217,7 @@ let bootstrap
                 )
             )
 
-        let requireMd () =
-            task {
-                match! getMasterData() with
-                | Error err -> return Error err
-                | Ok(Some snap) -> return Ok snap
-                | Ok None ->
-                    return
-                        Error(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.ExternalService(
-                                    "MasterData",
-                                    "BN-M-001 catalog snapshot not yet available."
-                                )
-                            )
-                        )
-            }
+        let requireMd () = ExternalReadModels.requireMasterData masterDataReplica
 
         // Demand owns its own aggregate repos; hoist obsRepo, dmRepo, ivRepo, fcRepo, eqRepo, segRepo, and priRepo above basePorts for local read models (no circular deps).
         let obsRepo =
@@ -437,12 +286,22 @@ let bootstrap
                             )
                         )
                 else
-                    let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                    let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
 
-                    let exists =
+                    let! exists =
                         match entityType with
-                        | "Item" -> snap.Catalog.Items |> List.exists(fun i -> i.Id = entityId)
-                        | _ -> snap.Catalog.Customers |> List.exists(fun c -> c.Id = entityId)
+                        | "Item" ->
+                            ItemId.create entityId
+                            |> Result.map(fun id -> Set.contains id slice.Items)
+                            |> Result.mapError(fun e ->
+                                ApplicationError.validation [ "entityId", $"Invalid ItemId '{entityId}': %A{e}" ])
+                            |> TaskResult.ofResult
+                        | _ ->
+                            CustomerId.create entityId
+                            |> Result.map(fun id -> Set.contains id slice.Customers)
+                            |> Result.mapError(fun e ->
+                                ApplicationError.validation [ "entityId", $"Invalid CustomerId '{entityId}': %A{e}" ])
+                            |> TaskResult.ofResult
 
                     if not exists then
                         return! TaskResult.fail(ApplicationError.Domain(DomainError.notFound(entityType, entityId)))
@@ -454,48 +313,21 @@ let bootstrap
         let basePorts: DemandPorts =
             {
                 IsItemExists =
-                    fun id ->
-                        taskResult {
-                            let! snap = requireMd()
-                            let key = ItemId.value id
-                            return snap.Catalog.Items |> List.exists(fun i -> i.Id = key)
-                        }
+                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Items)
                 IsLocationExists =
-                    fun id ->
-                        taskResult {
-                            let! snap = requireMd()
-                            let key = LocationId.value id
-                            return snap.Catalog.Locations |> List.exists(fun l -> l.Id = key)
-                        }
+                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Locations)
                 IsPlanningScopeExists =
-                    fun id ->
-                        taskResult {
-                            let! snap = requireMd()
-                            let key = PlanningScopeId.value id
-                            return snap.Catalog.PlanningScopes |> List.exists(fun s -> s.Id = key)
-                        }
+                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.PlanningScopes)
                 SourceReliability =
                     fun src ->
-                        task {
-                            match! getMasterData() with
-                            | Error err -> return Error err
-                            | Ok(Some snap) ->
-                                match Map.tryFind src snap.Catalog.SourceReliabilities with
-                                | Some score -> return Ok score
-                                | None ->
-                                    return
-                                        Error(ApplicationError.Domain(DomainError.notFound("SourceReliability", src)))
-                            | Ok None ->
-                                return
-                                    Error(
-                                        ApplicationError.Infrastructure(
-                                            InfrastructureError.ExternalService(
-                                                "MasterData.BN-M-001",
-                                                $"Snapshot unavailable while resolving SourceReliability('{src}')."
-                                            )
-                                        )
-                                    )
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match Map.tryFind src slice.SourceReliabilities with
+                            | Some score -> TaskResult.return' score
+                            | None ->
+                                TaskResult.fail(
+                                    ApplicationError.Domain(DomainError.notFound("SourceReliability", src))
+                                ))
                 GetHistoricalObservations =
                     fun scopeId lookbackWindow asOf ->
                         // Note: SE-D-001 DemandObservation is enterprise-wide (has no PlanningScopeId);
@@ -508,13 +340,14 @@ let bootstrap
                                             [ ("LookbackWindow", "Lookback window must be strictly positive.") ]
                                     )
                             else
-                                let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                                let scopeKey = PlanningScopeId.value scopeId
+                                let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
 
-                                if not(snap.Catalog.PlanningScopes |> List.exists(fun s -> s.Id = scopeKey)) then
+                                if not(Set.contains scopeId slice.PlanningScopes) then
                                     return!
                                         TaskResult.fail(
-                                            ApplicationError.Domain(DomainError.notFound("PlanningScope", scopeKey))
+                                            ApplicationError.Domain(
+                                                DomainError.notFound("PlanningScope", PlanningScopeId.value scopeId)
+                                            )
                                         )
                                 else
                                     let! (cutoff: Timestamp) =
@@ -548,17 +381,15 @@ let bootstrap
                         }
                 GetPublishedDemands =
                     fun scopeId ->
-                        task {
-                            match! getPicture scopeId with
-                            | Some pic -> return Ok(pic.Version, pic.DemandReferences)
+                        ExternalReadModels.tryGetPicture pictureReplica scopeId
+                        |> TaskResult.bind(function
+                            | Some(version, pic) -> TaskResult.return'(version, pic.DemandReferences)
                             | None ->
-                                return
-                                    Error(
-                                        ApplicationError.Domain(
-                                            DomainError.notFound("EnterprisePicture", PlanningScopeId.value scopeId)
-                                        )
+                                TaskResult.fail(
+                                    ApplicationError.Domain(
+                                        DomainError.notFound("EnterprisePicture", PlanningScopeId.value scopeId)
                                     )
-                        }
+                                ))
                 GetRevenueContribution = lookupBusinessAttribute(fun r -> r.RevenueContribution)
                 GetStrategicImportance = lookupBusinessAttribute(fun r -> r.StrategicImportance)
                 GetRiskExposure = lookupBusinessAttribute(fun r -> r.RiskExposure)
@@ -571,60 +402,61 @@ let bootstrap
                         }
                 GetPictureDemandFacts =
                     fun scopeId ->
-                        taskResult {
-                            match! getPicture scopeId with
-                            | None -> return { PictureVersion = 0; Demands = [] }
-                            | Some pic ->
-                                let! (factResults: Result<PictureDemandFact option, ApplicationError> array) =
-                                    pic.DemandReferences
-                                    |> List.map(fun demandId ->
-                                        task {
-                                            match! dmRepo.Get demandId with
-                                            | Error repoErr ->
-                                                return
-                                                    Error(
-                                                        ApplicationError.Infrastructure(
-                                                            InfrastructureError.Database
-                                                                $"Demand.Get('{DemandId.value demandId}'): %A{repoErr}"
+                        ExternalReadModels.tryGetPicture pictureReplica scopeId
+                        |> TaskResult.bind(function
+                            | None -> TaskResult.return' { PictureVersion = 0; Demands = [] }
+                            | Some(version, pic) ->
+                                taskResult {
+                                    let! (factResults: Result<PictureDemandFact option, ApplicationError> array) =
+                                        pic.DemandReferences
+                                        |> List.map(fun demandId ->
+                                            task {
+                                                match! dmRepo.Get demandId with
+                                                | Error repoErr ->
+                                                    return
+                                                        Error(
+                                                            ApplicationError.Infrastructure(
+                                                                InfrastructureError.Database
+                                                                    $"Demand.Get('{DemandId.value demandId}'): %A{repoErr}"
+                                                            )
                                                         )
-                                                    )
-                                            | Ok(Some(d: Medhavi.SemanticModel.Demand)) ->
-                                                return
-                                                    Ok(
-                                                        Some
-                                                            {
-                                                                DemandId = d.Id
-                                                                Item = d.Item
-                                                                Location = d.Location
-                                                                Quantity = d.Quantity
-                                                                NeedWindowPreferred = d.NeedWindow.Preferred
-                                                                NeedWindowLatest = d.NeedWindow.LatestAcceptable
-                                                            }
-                                                    )
-                                            | Ok None -> return Ok None
-                                        })
-                                    |> Task.WhenAll
-                                    |> TaskResult.ofTaskValue
+                                                | Ok(Some(d: Medhavi.SemanticModel.Demand)) ->
+                                                    return
+                                                        Ok(
+                                                            Some
+                                                                {
+                                                                    DemandId = d.Id
+                                                                    Item = d.Item
+                                                                    Location = d.Location
+                                                                    Quantity = d.Quantity
+                                                                    NeedWindowPreferred = d.NeedWindow.Preferred
+                                                                    NeedWindowLatest = d.NeedWindow.LatestAcceptable
+                                                                }
+                                                        )
+                                                | Ok None -> return Ok None
+                                            })
+                                        |> Task.WhenAll
+                                        |> TaskResult.ofTaskValue
 
-                                let! (facts: PictureDemandFact list) =
-                                    factResults
-                                    |> Array.fold
-                                        (fun accRes itemRes ->
-                                            match accRes, itemRes with
-                                            | Error e, _ -> Error e
-                                            | Ok _, Error e -> Error e
-                                            | Ok acc, Ok(Some f) -> Ok(f :: acc)
-                                            | Ok acc, Ok None -> Ok acc)
-                                        (Ok [])
-                                    |> Result.map List.rev
-                                    |> TaskResult.ofResult
+                                    let! (facts: PictureDemandFact list) =
+                                        factResults
+                                        |> Array.fold
+                                            (fun accRes itemRes ->
+                                                match accRes, itemRes with
+                                                | Error e, _ -> Error e
+                                                | Ok _, Error e -> Error e
+                                                | Ok acc, Ok(Some f) -> Ok(f :: acc)
+                                                | Ok acc, Ok None -> Ok acc)
+                                            (Ok [])
+                                        |> Result.map List.rev
+                                        |> TaskResult.ofResult
 
-                                return
-                                    {
-                                        PictureVersion = pic.Version
-                                        Demands = facts
-                                    }
-                        }
+                                    return
+                                        {
+                                            PictureVersion = version
+                                            Demands = facts
+                                        }
+                                })
                 GetBaseline = fun _ _ -> TaskResult.return' None
                 IsHighPriority =
                     fun itemId ->

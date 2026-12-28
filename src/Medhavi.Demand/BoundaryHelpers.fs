@@ -39,3 +39,26 @@ let dispatchNotification
         let env = Envelope.Create(notificationId, "D", aggregateType, aggregateId, 1L, capabilityId, json)
         return! dispatch env
     }
+
+let adaptQuery<'Entity, 'DomainId, 'Err>
+    (parseId: string -> Result<'DomainId, 'Err>)
+    (q: Medhavi.Foundation.Contracts.QueryService<'Entity, 'DomainId>)
+    : Medhavi.Contracts.QueryService<'Entity, string> =
+    let invalidId rawId err =
+        ApplicationError.validation [ ("id", $"Invalid identifier '{rawId}': %A{err}") ] |> mapAppErrorToApiError
+
+    {
+        GetAll = q.GetAll
+        GetById =
+            fun rawId ->
+                match parseId rawId with
+                | Ok id -> q.GetById id |> TaskResult.ofTaskValue
+                | Error err -> TaskResult.fail(invalidId rawId err)
+        Exists =
+            fun rawId ->
+                match parseId rawId with
+                | Ok id -> q.Exists id |> TaskResult.ofTaskValue
+                | Error err -> TaskResult.fail(invalidId rawId err)
+        Filter = q.Filter
+        SubscribeApiEvents = q.SubscribeApiEvents
+    }

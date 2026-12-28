@@ -27,7 +27,7 @@ let rec create
     (publishKnowledge: KnowledgeRepresentation)
     (createQueryService: CreateQueryService<ItemTransitionEvent, ItemTransitionDto, TransitionId>)
     (policy: ItemTransitionPolicy)
-    (getItem: GetItemById)
+    (getItemState: GetItemLifecycleState)
     : TaskResult<ItemTransitionManagementContext, ApplicationError> =
     taskResult {
 
@@ -40,7 +40,7 @@ let rec create
         let! projection, dispose = Projections.createProjection createQueryService aggregates
 
         // 2. Create capabilities
-        let commands = Capabilities.create repo publishKnowledge policy deps getItem
+        let commands = Capabilities.create repo publishKnowledge policy deps getItemState
 
         // 3. No workflows needed — Item Transitions are triggered by internal stewardship API calls.
 

@@ -89,8 +89,8 @@ let composeAll
                 DateTimeOffset.UtcNow)
 
         // Phase 1: bootstrap each opaque bounded context (no cross-BC event emission yet).
+        let safeStopCt = if ct.IsCancellationRequested then CancellationToken.None else ct
         let masterDataCfg = config.Modules.MasterData
-        let coreCfg = config.Modules.Core
         let demandCfg = config.Modules.Demand
         let supplyCfg = config.Modules.Supply
         let promiseCfg = config.Modules.Promise
@@ -100,47 +100,47 @@ let composeAll
 
         let! (coreMod: HostedModule<CoreModuleApi>) =
             task {
-                match! Medhavi.Core.Module.bootstrap coreCfg platform.Environment with
+                match! Medhavi.Core.Module.bootstrap platform.Environment ct with
                 | Ok m -> return Ok m
                 | Error e ->
-                    do! masterDataMod.Stop ct
-                    do! platform.Stop ct
+                    do! masterDataMod.Stop safeStopCt
+                    do! platform.Stop safeStopCt
                     return Error e
             }
 
         let! (demandMod: HostedModule<DemandModuleApi>) =
             task {
-                match! Medhavi.Demand.Module.bootstrap demandCfg platform.Environment with
+                match! Medhavi.Demand.Module.bootstrap demandCfg platform.Environment ct with
                 | Ok m -> return Ok m
                 | Error e ->
-                    do! coreMod.Stop ct
-                    do! masterDataMod.Stop ct
-                    do! platform.Stop ct
+                    do! coreMod.Stop safeStopCt
+                    do! masterDataMod.Stop safeStopCt
+                    do! platform.Stop safeStopCt
                     return Error e
             }
 
         let! (supplyMod: HostedModule<SupplyModuleApi>) =
             task {
-                match! Medhavi.Supply.Module.bootstrap supplyCfg platform.Environment with
+                match! Medhavi.Supply.Module.bootstrap supplyCfg platform.Environment ct with
                 | Ok m -> return Ok m
                 | Error e ->
-                    do! demandMod.Stop ct
-                    do! coreMod.Stop ct
-                    do! masterDataMod.Stop ct
-                    do! platform.Stop ct
+                    do! demandMod.Stop safeStopCt
+                    do! coreMod.Stop safeStopCt
+                    do! masterDataMod.Stop safeStopCt
+                    do! platform.Stop safeStopCt
                     return Error e
             }
 
         let! (promiseMod: HostedModule<PromiseModuleApi>) =
             task {
-                match! Medhavi.Promise.Module.bootstrap promiseCfg platform.Environment with
+                match! Medhavi.Promise.Module.bootstrap promiseCfg platform.Environment ct with
                 | Ok m -> return Ok m
                 | Error e ->
-                    do! supplyMod.Stop ct
-                    do! demandMod.Stop ct
-                    do! coreMod.Stop ct
-                    do! masterDataMod.Stop ct
-                    do! platform.Stop ct
+                    do! supplyMod.Stop safeStopCt
+                    do! demandMod.Stop safeStopCt
+                    do! coreMod.Stop safeStopCt
+                    do! masterDataMod.Stop safeStopCt
+                    do! platform.Stop safeStopCt
                     return Error e
             }
 
@@ -159,7 +159,14 @@ let composeAll
                 match! startModulesInOrder ordered ct with
                 | Ok() -> return Ok()
                 | Error e ->
-                    do! platform.Stop ct
+                    // Stop ALL bootstrapped modules (including unstarted ones) with a non-cancelled token.
+                    let rollbackCt = if ct.IsCancellationRequested then CancellationToken.None else ct
+                    do! promiseMod.Stop rollbackCt
+                    do! supplyMod.Stop rollbackCt
+                    do! demandMod.Stop rollbackCt
+                    do! coreMod.Stop rollbackCt
+                    do! masterDataMod.Stop rollbackCt
+                    do! platform.Stop rollbackCt
                     return Error e
             }
 

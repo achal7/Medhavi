@@ -47,6 +47,7 @@
     <Compile Include="ItemTransitionManagement\ACL.fs" />
     <Compile Include="ItemTransitionManagement\Capabilities.fs" />
     <Compile Include="ItemTransitionManagement\Context.fs" />
+    <Compile Include="ExternalReadModels.fs" />
     <Compile Include="Module.fs" />
 
   </ItemGroup>

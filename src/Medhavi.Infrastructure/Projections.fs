@@ -313,6 +313,7 @@ let createProjectionAgent<'Event, 'Entity, 'Id when 'Id: comparison and 'Event: 
 
                 let! subscription: SubscriptionHandle =
                     deps.EnvelopeStore.Subscribe
+                        (Some $"Projection.{projectionName}")
                         SubscriptionMode.All
                         None
                         (fun env -> handler env.Envelope)

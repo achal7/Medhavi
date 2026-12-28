@@ -131,21 +131,16 @@ let createEventTransport
         ClearStream = store.ClearStream
 
         Subscribe =
-            fun mode startPos handler ct ->
+            fun consumerNameOpt mode startPos handler subscribeCt ->
                 taskResult {
-                    let consumerName =
-                        match mode with
-                        | All -> None
-                        | Stream stream -> Some stream
-
                     let! effectiveStart =
                         match startPos with
                         | Some p -> TaskResult.return'(Some p)
                         | None ->
-                            match consumerName with
-                            | None -> TaskResult.return'(None)
+                            match consumerNameOpt with
+                            | None -> TaskResult.return' None
                             | Some name ->
-                                checkpointStore.Load name ct
+                                checkpointStore.Load name subscribeCt
                                 |> TaskResult.map(
                                     Option.map(fun cp ->
                                         {
@@ -155,49 +150,72 @@ let createEventTransport
                                         })
                                 )
 
+                    // Subscription-lifetime CTS decoupled from caller's startup/timeout subscribeCt
+                    // so post-boot live events are never silently dropped after subscribeCt fires.
+                    let subCts = new CancellationTokenSource()
+
+                    let saveCheckpointIfNamed (ev: EnvelopedEvent) (label: string) =
+                        match consumerNameOpt, ev.Position.GlobalPosition with
+                        | Some name, Some gp ->
+                            let cp: CheckpointRecord =
+                                {
+                                    ConsumerName = name
+                                    LastGlobalPosition = gp
+                                    LastEventId = EventId.value ev.Envelope.EventId
+                                    UpdatedUtc = clock()
+                                }
+
+                            checkpointStore.Save cp CancellationToken.None
+                            |> TaskResult.mapError(fun cpErr ->
+                                telemetry
+                                    {
+                                        EventId = EventId.value ev.Envelope.EventId
+                                        Severity = TelemetrySeverity.Critical
+                                        Message =
+                                            $"Consumer '{name}' failed to save checkpoint at {gp} ({label}): {cpErr.Message}"
+                                        CausationId = ev.Envelope.CausationId
+                                        CorrelationId = ev.Envelope.CorrelationId
+                                        TraceId = None
+                                        SpanId = None
+                                        Properties =
+                                            Map [ "ConsumerName", box name; "GlobalPosition", box gp; "Stage", box label ]
+                                        Timestamp = clock()
+                                    }
+
+                                ApplicationError.Infrastructure cpErr)
+                        | _ -> TaskResult.return'()
+
                     let adaptedHandler: EnvelopedEventHandler =
                         fun (ev: EnvelopedEvent) ->
                             taskResult {
                                 let execCtx = extractExecutionContext ev clock
-                                let! outcome, attempts = invokeWithRetry retryConfig handler ev execCtx 1 ct
+                                let consumerLabel = consumerNameOpt |> Option.defaultValue "<non-durable>"
+                                let! outcome, attempts = invokeWithRetry retryConfig handler ev execCtx 1 subCts.Token
 
                                 match outcome with
-                                | Ok() ->
-                                    match ev.Position.GlobalPosition with
-                                    | Some gp ->
-                                        let cp: CheckpointRecord =
-                                            {
-                                                ConsumerName = consumerName |> Option.defaultValue ""
-                                                LastGlobalPosition = gp
-                                                LastEventId = EventId.value ev.Envelope.EventId
-                                                UpdatedUtc = clock()
-                                            }
+                                | Ok() -> return! saveCheckpointIfNamed ev "ok"
+                                | Error(ApplicationError.Infrastructure(InfrastructureError.Cancelled _)) when
+                                    subCts.IsCancellationRequested
+                                    ->
+                                    return ()
+                                | Error(ApplicationError.Infrastructure(InfrastructureError.Cancelled msg)) ->
+                                    telemetry
+                                        {
+                                            EventId = EventId.value ev.Envelope.EventId
+                                            Severity = TelemetrySeverity.Warning
+                                            Message = $"Consumer '{consumerLabel}' hit unexpected cancellation: {msg}"
+                                            CausationId = ev.Envelope.CausationId
+                                            CorrelationId = ev.Envelope.CorrelationId
+                                            TraceId = None
+                                            SpanId = None
+                                            Properties = Map [ "ConsumerName", box consumerLabel ]
+                                            Timestamp = clock()
+                                        }
 
-                                        return!
-                                            checkpointStore.Save cp CancellationToken.None
-                                            |> TaskResult.mapError(fun cpErr ->
-                                                telemetry
-                                                    {
-                                                        EventId = EventId.value ev.Envelope.EventId
-                                                        Severity = TelemetrySeverity.Critical
-                                                        Message =
-                                                            $"Consumer '{consumerName}' failed to save checkpoint at {gp}: {cpErr.Message}"
-                                                        CausationId = ev.Envelope.CausationId
-                                                        CorrelationId = ev.Envelope.CorrelationId
-                                                        TraceId = None
-                                                        SpanId = None
-                                                        Properties =
-                                                            Map
-                                                                [
-                                                                    "ConsumerName", box consumerName
-                                                                    "GlobalPosition", box gp
-                                                                ]
-                                                        Timestamp = clock()
-                                                    }
-
-                                                ApplicationError.Infrastructure cpErr)
-                                    | None -> return ()
-                                | Error(ApplicationError.Infrastructure(InfrastructureError.Cancelled _)) -> return ()
+                                    return!
+                                        TaskResult.fail(
+                                            ApplicationError.Infrastructure(InfrastructureError.Cancelled msg)
+                                        )
                                 | Error failure ->
                                     let record: DeadLetterRecord<Envelope> =
                                         {
@@ -207,19 +225,19 @@ let createEventTransport
                                             FailureReason = failure.Message
                                             FailureTimestampUtc = clock()
                                             RetryCount = attempts
-                                            ConsumerName = consumerName |> Option.defaultValue ""
+                                            ConsumerName = consumerNameOpt |> Option.defaultValue ""
                                             ProcessingStage = "EventTransport.Subscribe"
                                             Metadata =
                                                 Map
                                                     [
                                                         "EventType", ev.Envelope.EventType
                                                         "ProducerCapabilityId", ev.Envelope.CapabilityId
-                                                        "ConsumerName", (consumerName |> Option.defaultValue "")
+                                                        "ConsumerName", consumerLabel
                                                     ]
                                         }
 
-                                    // Never pass a cancelled subscription token to DLQ quarantine write.
-                                    return!
+                                    // Never pass a cancelled token to DLQ quarantine write.
+                                    do!
                                         dlq.Enqueue record CancellationToken.None
                                         |> TaskResult.map(fun _ ->
                                             telemetry
@@ -227,7 +245,7 @@ let createEventTransport
                                                     EventId = ev.Envelope.EventId |> EventId.value
                                                     Severity = TelemetrySeverity.Critical
                                                     Message =
-                                                        $"Consumer '{consumerName}' failed after {attempts} attempt(s) and routed to DLQ: {failure.Message}"
+                                                        $"Consumer '{consumerLabel}' failed after {attempts} attempt(s) and routed to DLQ: {failure.Message}"
                                                     CausationId = ev.Envelope.CausationId
                                                     CorrelationId = ev.Envelope.CorrelationId
                                                     TraceId = None
@@ -235,7 +253,7 @@ let createEventTransport
                                                     Properties =
                                                         Map
                                                             [
-                                                                "ConsumerName", box consumerName
+                                                                "ConsumerName", box consumerLabel
                                                                 "EventType", box ev.Envelope.EventType
                                                                 "Attempts", box attempts
                                                                 "Failure", box failure.Message
@@ -248,7 +266,7 @@ let createEventTransport
                                                     EventId = ev.Envelope.EventId |> EventId.value
                                                     Severity = TelemetrySeverity.Critical
                                                     Message =
-                                                        $"Consumer '{consumerName}' failed AND DLQ enqueue failed: {dlqErr.Message} (original: {failure.Message})"
+                                                        $"Consumer '{consumerLabel}' failed AND DLQ enqueue failed: {dlqErr.Message} (original: {failure.Message})"
                                                     CausationId = ev.Envelope.CausationId
                                                     CorrelationId = ev.Envelope.CorrelationId
                                                     TraceId = None
@@ -256,7 +274,7 @@ let createEventTransport
                                                     Properties =
                                                         Map
                                                             [
-                                                                "ConsumerName", box consumerName
+                                                                "ConsumerName", box consumerLabel
                                                                 "EventType", box ev.Envelope.EventType
                                                                 "Attempts", box attempts
                                                                 "OriginalFailure", box failure.Message
@@ -264,14 +282,39 @@ let createEventTransport
                                                             ]
                                                     Timestamp = clock()
                                                 }
-                                            |> ignore
 
                                             ApplicationError.Infrastructure dlqErr)
 
-                                    //return dlqRes
+                                    // Advance checkpoint ONLY after confirmed DLQ write for non-retryable poison
+                                    // to avoid infinite restart DLQ-spam loops (replica health stays Unhealthy/Degraded).
+                                    if not(ApplicationError.isRetryable failure) then
+                                        return! saveCheckpointIfNamed ev "dlq-quarantined"
+                                    else
+                                        return ()
                             }
 
-                    return! store.Subscribe mode effectiveStart adaptedHandler ct
+                    let! (subRes: Result<SubscriptionHandle, InfrastructureError>) =
+                        store.Subscribe consumerNameOpt mode effectiveStart adaptedHandler subscribeCt
+                        |> TaskResult.ofTaskValue
+
+                    match subRes with
+                    | Error err ->
+                        subCts.Dispose()
+                        return! TaskResult.fail err
+                    | Ok (rawHandle: SubscriptionHandle) ->
+                        return
+                            {
+                                Id = rawHandle.Id
+                                Unsubscribe =
+                                    fun () ->
+                                        task {
+                                            subCts.Cancel()
+                                            try
+                                                do! rawHandle.Unsubscribe()
+                                            finally
+                                                subCts.Dispose()
+                                        }
+                            }
                 }
     }
 

@@ -17,157 +17,7 @@ open Medhavi.Foundation.Observation
 open Medhavi.SemanticModel
 open Medhavi.SharedKernel.BusinessNotifications
 open Medhavi.Supply
-
-type private SupplyMdSnapshotMsg =
-    | SupMdSet of MasterDataCatalogPublishedNotification
-    | SupMdTryGet of AsyncReplyChannel<MasterDataCatalogPublishedNotification option>
-    | SupMdStop of AsyncReplyChannel<unit>
-
-type private SupplyPictureMsg =
-    | SupPicSet of EnterprisePicturePublishedNotification
-    | SupPicTryGet of PlanningScopeId * AsyncReplyChannel<EnterprisePicturePublishedNotification option>
-    | SupPicStop of AsyncReplyChannel<unit>
-
-type private ForecastSnapshotState =
-    {
-        Snapshots: Map<PlanningScopeId, ForecastPublicationSnapshot>
-        SeenEventIds: Set<string>
-        PoisonError: ApplicationError option
-        Hydrated: bool
-    }
-
-type private ForecastSnapshotMsg =
-    | FcSnapSet of string * ForecastPublicationSnapshot
-    | FcSnapPoison of ApplicationError
-    | FcSnapMarkHydrated
-    | FcSnapGetState of AsyncReplyChannel<ForecastSnapshotState>
-    | FcSnapStop of AsyncReplyChannel<unit>
-
-let private createLocalForecastSnapshotReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
-    let codec = Medhavi.Foundation.Codec.json<ForecastPublicationSnapshot>
-
-    let agent =
-        MailboxProcessor<ForecastSnapshotMsg>.Start(fun inbox ->
-            let rec loop (state: ForecastSnapshotState) =
-                async {
-                    match! inbox.Receive() with
-                    | FcSnapStop ch ->
-                        ch.Reply()
-                        return ()
-                    | FcSnapMarkHydrated -> return! loop { state with Hydrated = true }
-                    | FcSnapPoison err ->
-                        let nextPoison =
-                            match state.PoisonError with
-                            | Some _ -> state.PoisonError
-                            | None -> Some err
-
-                        return! loop { state with PoisonError = nextPoison }
-                    | FcSnapGetState ch ->
-                        ch.Reply state
-                        return! loop state
-                    | FcSnapSet(eventId, snap) ->
-                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
-                            return! loop state
-                        else
-                            let nextSnapshots =
-                                match Map.tryFind snap.PlanningScopeId state.Snapshots with
-                                | Some prev when
-                                    prev.PublicationTime > snap.PublicationTime
-                                    || (prev.PublicationTime = snap.PublicationTime
-                                        && prev.VersionNumber > snap.VersionNumber)
-                                    ->
-                                    state.Snapshots
-                                | _ -> Map.add snap.PlanningScopeId snap state.Snapshots
-
-                            let nextSeen =
-                                if String.IsNullOrWhiteSpace eventId then
-                                    state.SeenEventIds
-                                else
-                                    Set.add eventId state.SeenEventIds
-
-                            return!
-                                loop
-                                    { state with
-                                        Snapshots = nextSnapshots
-                                        SeenEventIds = nextSeen
-                                    }
-                }
-
-            loop
-                {
-                    Snapshots = Map.empty
-                    SeenEventIds = Set.empty
-                    PoisonError = None
-                    Hydrated = false
-                })
-
-    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
-        if env.Envelope.EventType = ForecastPublicationSnapshotContract.eventType then
-            match codec.Decode env.Envelope.DataJson with
-            | Ok snap ->
-                agent.Post(FcSnapSet(EventId.toString env.Envelope.EventId, snap))
-                Ok()
-            | Error err ->
-                let appErr =
-                    ApplicationError.Infrastructure(
-                        InfrastructureError.Serialization
-                            $"ForecastPublicationSnapshot event '{EventId.toString env.Envelope.EventId}': {err}"
-                    )
-
-                agent.Post(FcSnapPoison appErr)
-                Error appErr
-        else
-            Ok()
-
-    let _sub =
-        runtime.RegisterDeferredSubscription
-            "Supply.ForecastPublicationSnapshot"
-            (SubscriptionMode.Stream ForecastPublicationSnapshotContract.streamName)
-            (fun env -> Task.FromResult(applyEnv env))
-
-    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply FcSnapStop |> Async.StartAsTask)
-
-    fun () ->
-        taskResult {
-            let! (state: ForecastSnapshotState) =
-                agent.PostAndAsyncReply FcSnapGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
-
-            let! (effectiveState: ForecastSnapshotState) =
-                match state.PoisonError with
-                | Some err -> TaskResult.fail err
-                | None when state.Hydrated -> TaskResult.return' state
-                | None ->
-                    taskResult {
-                        let! (events: EnvelopedEvent list) =
-                            platform.EventTransport.ReadStream
-                                ForecastPublicationSnapshotContract.streamName
-                                None
-                                None
-                                CancellationToken.None
-                            |> TaskResult.mapError ApplicationError.Infrastructure
-
-                        do!
-                            events
-                            |> List.fold
-                                (fun acc ev ->
-                                    match acc with
-                                    | Error e -> Error e
-                                    | Ok() -> applyEnv ev)
-                                (Ok())
-                            |> TaskResult.ofResult
-
-                        agent.Post FcSnapMarkHydrated
-
-                        let! refreshed =
-                            agent.PostAndAsyncReply FcSnapGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
-
-                        match refreshed.PoisonError with
-                        | Some err -> return! TaskResult.fail err
-                        | None -> return refreshed
-                    }
-
-            return effectiveState.Snapshots
-        }
+open Medhavi.Supply.AclHelpers
 
 let private computeDailyDemandStatistics
     (seriesLabel: string)
@@ -217,418 +67,6 @@ let private computeDailyDemandStatistics
                     DemandStdDev = stdDev
                     ObservationCount = quantities.Length
                 }
-
-type private AllocationSnapshotEntry =
-    {
-        OccurrenceNumber: int64
-        EventTimestamp: DateTimeOffset
-        Lines: InventoryAllocationLine list
-    }
-
-type private AllocationSnapshotState =
-    {
-        Entries: Map<string * string, AllocationSnapshotEntry>
-        SeenEventIds: Set<string>
-        PoisonError: ApplicationError option
-        Hydrated: bool
-    }
-
-type private AllocationSnapshotMsg =
-    | AllocSnapSet of string * InventoryAllocationSnapshot
-    | AllocSnapPoison of ApplicationError
-    | AllocSnapMarkHydrated
-    | AllocSnapGetState of AsyncReplyChannel<AllocationSnapshotState>
-    | AllocSnapStop of AsyncReplyChannel<unit>
-
-let private createLocalAllocationReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
-    let codec = Medhavi.Foundation.Codec.json<InventoryAllocationSnapshot>
-
-    let agent =
-        MailboxProcessor<AllocationSnapshotMsg>.Start(fun inbox ->
-            let rec loop (state: AllocationSnapshotState) =
-                async {
-                    match! inbox.Receive() with
-                    | AllocSnapStop ch ->
-                        ch.Reply()
-                        return ()
-                    | AllocSnapMarkHydrated -> return! loop { state with Hydrated = true }
-                    | AllocSnapPoison err ->
-                        let nextPoison =
-                            match state.PoisonError with
-                            | Some _ -> state.PoisonError
-                            | None -> Some err
-
-                        return! loop { state with PoisonError = nextPoison }
-                    | AllocSnapGetState ch ->
-                        ch.Reply state
-                        return! loop state
-                    | AllocSnapSet(eventId, snap) ->
-                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
-                            return! loop state
-                        else
-                            let key = (snap.SourceKind, snap.SourceId)
-
-                            let isStale =
-                                match Map.tryFind key state.Entries with
-                                | Some prev ->
-                                    prev.EventTimestamp > snap.EventTimestamp
-                                    || (prev.EventTimestamp = snap.EventTimestamp
-                                        && prev.OccurrenceNumber > snap.OccurrenceNumber)
-                                | None -> false
-
-                            let nextEntries =
-                                if isStale then
-                                    state.Entries
-                                else
-                                    Map.add
-                                        key
-                                        {
-                                            OccurrenceNumber = snap.OccurrenceNumber
-                                            EventTimestamp = snap.EventTimestamp
-                                            Lines = snap.Lines
-                                        }
-                                        state.Entries
-
-                            let nextSeen =
-                                if String.IsNullOrWhiteSpace eventId then
-                                    state.SeenEventIds
-                                else
-                                    Set.add eventId state.SeenEventIds
-
-                            return!
-                                loop
-                                    { state with
-                                        Entries = nextEntries
-                                        SeenEventIds = nextSeen
-                                    }
-                }
-
-            loop
-                {
-                    Entries = Map.empty
-                    SeenEventIds = Set.empty
-                    PoisonError = None
-                    Hydrated = false
-                })
-
-    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
-        if env.Envelope.EventType = InventoryAllocationSnapshotContract.eventType then
-            match codec.Decode env.Envelope.DataJson with
-            | Ok snap ->
-                agent.Post(AllocSnapSet(EventId.toString env.Envelope.EventId, snap))
-                Ok()
-            | Error err ->
-                let appErr =
-                    ApplicationError.Infrastructure(
-                        InfrastructureError.Serialization
-                            $"InventoryAllocationSnapshot event '{EventId.toString env.Envelope.EventId}': {err}"
-                    )
-
-                agent.Post(AllocSnapPoison appErr)
-                Error appErr
-        else
-            Ok()
-
-    let _sub =
-        runtime.RegisterDeferredSubscription
-            "Supply.InventoryAllocationSnapshot"
-            (SubscriptionMode.Stream InventoryAllocationSnapshotContract.streamName)
-            (fun env -> Task.FromResult(applyEnv env))
-
-    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply AllocSnapStop |> Async.StartAsTask)
-
-    fun (itemId: ItemId) (locationId: LocationId) ->
-        taskResult {
-            let! (state: AllocationSnapshotState) =
-                agent.PostAndAsyncReply AllocSnapGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
-
-            let! (effectiveState: AllocationSnapshotState) =
-                match state.PoisonError with
-                | Some err -> TaskResult.fail err
-                | None when state.Hydrated -> TaskResult.return' state
-                | None ->
-                    taskResult {
-                        let! (events: EnvelopedEvent list) =
-                            platform.EventTransport.ReadStream
-                                InventoryAllocationSnapshotContract.streamName
-                                None
-                                None
-                                CancellationToken.None
-                            |> TaskResult.mapError ApplicationError.Infrastructure
-
-                        do!
-                            events
-                            |> List.fold
-                                (fun acc ev ->
-                                    match acc with
-                                    | Error e -> Error e
-                                    | Ok() -> applyEnv ev)
-                                (Ok())
-                            |> TaskResult.ofResult
-
-                        agent.Post AllocSnapMarkHydrated
-
-                        let! refreshed =
-                            agent.PostAndAsyncReply AllocSnapGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
-
-                        match refreshed.PoisonError with
-                        | Some err -> return! TaskResult.fail err
-                        | None -> return refreshed
-                    }
-
-            return
-                effectiveState.Entries
-                |> Map.toSeq
-                |> Seq.collect(fun (_, entry) -> entry.Lines)
-                |> Seq.filter(fun line -> line.Item = itemId && line.Location = locationId)
-                |> Seq.sumBy(fun line -> Quantity.value line.Quantity)
-        }
-
-type private ForecastVersionState =
-    {
-        Versions: Map<PlanningScopeId, int>
-        SeenEventIds: Set<string>
-        PoisonError: ApplicationError option
-        Hydrated: bool
-    }
-
-type private ForecastVersionMsg =
-    | FcVerSet of string * PlanningScopeId * int
-    | FcVerPoison of ApplicationError
-    | FcVerMarkHydrated
-    | FcVerGetState of AsyncReplyChannel<ForecastVersionState>
-    | FcVerStop of AsyncReplyChannel<unit>
-
-let private createLocalForecastVersionReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
-    let codec = Medhavi.Foundation.Codec.json<ForecastPublishedNotification>
-
-    let agent =
-        MailboxProcessor<ForecastVersionMsg>.Start(fun inbox ->
-            let rec loop (state: ForecastVersionState) =
-                async {
-                    match! inbox.Receive() with
-                    | FcVerStop ch ->
-                        ch.Reply()
-                        return ()
-                    | FcVerMarkHydrated -> return! loop { state with Hydrated = true }
-                    | FcVerPoison err ->
-                        let nextPoison =
-                            match state.PoisonError with
-                            | Some _ -> state.PoisonError
-                            | None -> Some err
-
-                        return! loop { state with PoisonError = nextPoison }
-                    | FcVerGetState ch ->
-                        ch.Reply state
-                        return! loop state
-                    | FcVerSet(eventId, scopeId, ver) ->
-                        if not(String.IsNullOrWhiteSpace eventId) && Set.contains eventId state.SeenEventIds then
-                            return! loop state
-                        else
-                            let nextVersions =
-                                match Map.tryFind scopeId state.Versions with
-                                | Some prev when prev >= ver -> state.Versions
-                                | _ -> Map.add scopeId ver state.Versions
-
-                            let nextSeen =
-                                if String.IsNullOrWhiteSpace eventId then
-                                    state.SeenEventIds
-                                else
-                                    Set.add eventId state.SeenEventIds
-
-                            return!
-                                loop
-                                    { state with
-                                        Versions = nextVersions
-                                        SeenEventIds = nextSeen
-                                    }
-                }
-
-            loop
-                {
-                    Versions = Map.empty
-                    SeenEventIds = Set.empty
-                    PoisonError = None
-                    Hydrated = false
-                })
-
-    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
-        if env.Envelope.EventType = ArsIdentifiers.BusinessNotifications.forecastPublished.Id then
-            match codec.Decode env.Envelope.DataJson with
-            | Ok notif ->
-                agent.Post(FcVerSet(EventId.toString env.Envelope.EventId, notif.PlanningScopeId, notif.VersionNumber))
-                Ok()
-            | Error err ->
-                let appErr =
-                    ApplicationError.Infrastructure(
-                        InfrastructureError.Serialization $"BN-D-011 event '{EventId.toString env.Envelope.EventId}': {err}"
-                    )
-
-                agent.Post(FcVerPoison appErr)
-                Error appErr
-        else
-            Ok()
-
-    let _sub =
-        runtime.RegisterDeferredSubscription "Supply.ForecastPublishedVersion" SubscriptionMode.All (fun env ->
-            Task.FromResult(applyEnv env))
-
-    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply FcVerStop |> Async.StartAsTask)
-
-    fun (scopeId: PlanningScopeId) ->
-        taskResult {
-            let! (state: ForecastVersionState) =
-                agent.PostAndAsyncReply FcVerGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
-
-            let! (effectiveState: ForecastVersionState) =
-                match state.PoisonError with
-                | Some err -> TaskResult.fail err
-                | None when state.Hydrated -> TaskResult.return' state
-                | None ->
-                    taskResult {
-                        let! (events: EnvelopedEvent list) =
-                            platform.EventTransport.ReadAll None None CancellationToken.None
-                            |> TaskResult.mapError ApplicationError.Infrastructure
-
-                        do!
-                            events
-                            |> List.fold
-                                (fun acc ev ->
-                                    match acc with
-                                    | Error e -> Error e
-                                    | Ok() -> applyEnv ev)
-                                (Ok())
-                            |> TaskResult.ofResult
-
-                        agent.Post FcVerMarkHydrated
-
-                        let! refreshed =
-                            agent.PostAndAsyncReply FcVerGetState |> Async.StartAsTask |> TaskResult.ofTaskValue
-
-                        match refreshed.PoisonError with
-                        | Some err -> return! TaskResult.fail err
-                        | None -> return refreshed
-                    }
-
-            return Map.tryFind scopeId effectiveState.Versions
-        }
-
-let private createLocalMasterDataReader (runtime: ModuleRuntime.ModuleRuntime) (platform: PlatformEnvironment) =
-    let codec = Medhavi.Foundation.Codec.json<MasterDataCatalogPublishedNotification>
-
-    let agent =
-        MailboxProcessor<SupplyMdSnapshotMsg>.Start(fun inbox ->
-            let rec loop (current: MasterDataCatalogPublishedNotification option) =
-                async {
-                    match! inbox.Receive() with
-                    | SupMdStop ch ->
-                        ch.Reply()
-                        return ()
-                    | SupMdSet snap ->
-                        let next =
-                            match current with
-                            | Some prev when prev.CatalogVersion > snap.CatalogVersion -> current
-                            | _ -> Some snap
-
-                        return! loop next
-                    | SupMdTryGet ch ->
-                        ch.Reply current
-                        return! loop current
-                }
-
-            loop None)
-
-    let applyEnv (env: EnvelopedEvent) : Result<unit, ApplicationError> =
-        if env.Envelope.EventType = MasterDataNotificationContracts.catalogPublished.NotificationId then
-            match codec.Decode env.Envelope.DataJson with
-            | Ok snap ->
-                agent.Post(SupMdSet snap)
-                Ok()
-            | Error err -> Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-M-001: {err}"))
-        else
-            Ok()
-
-    let _sub =
-        runtime.RegisterDeferredSubscription
-            "Supply.MasterDataSnapshot"
-            (SubscriptionMode.Stream "category-MasterDataCatalogSnapshot")
-            (fun env -> Task.FromResult(applyEnv env))
-
-    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply SupMdStop |> Async.StartAsTask)
-
-    fun () ->
-        task {
-            match! agent.PostAndAsyncReply SupMdTryGet |> Async.StartAsTask with
-            | Some snap -> return Ok(Some snap)
-            | None ->
-                match!
-                    platform.EventTransport.ReadStream
-                        "category-MasterDataCatalogSnapshot"
-                        None
-                        None
-                        CancellationToken.None
-                    |> TaskResult.mapError ApplicationError.Infrastructure
-                with
-                | Error err -> return Error err
-                | Ok events ->
-                    let applyRes =
-                        events
-                        |> List.fold
-                            (fun acc ev ->
-                                match acc with
-                                | Error e -> Error e
-                                | Ok() -> applyEnv ev)
-                            (Ok())
-
-                    match applyRes with
-                    | Error err -> return Error err
-                    | Ok() ->
-                        let! snapOpt = agent.PostAndAsyncReply SupMdTryGet |> Async.StartAsTask
-                        return Ok snapOpt
-        }
-
-let private createLocalPictureReader (runtime: ModuleRuntime.ModuleRuntime) =
-    let codec = Medhavi.Foundation.Codec.json<EnterprisePicturePublishedNotification>
-
-    let agent =
-        MailboxProcessor<SupplyPictureMsg>.Start(fun inbox ->
-            let rec loop (state: Map<PlanningScopeId, EnterprisePicturePublishedNotification>) =
-                async {
-                    match! inbox.Receive() with
-                    | SupPicStop ch ->
-                        ch.Reply()
-                        return ()
-                    | SupPicSet notif ->
-                        let next =
-                            match Map.tryFind notif.PlanningScopeId state with
-                            | Some prev when prev.Version > notif.Version -> state
-                            | _ -> Map.add notif.PlanningScopeId notif state
-
-                        return! loop next
-                    | SupPicTryGet(scopeId, ch) ->
-                        ch.Reply(Map.tryFind scopeId state)
-                        return! loop state
-                }
-
-            loop Map.empty)
-
-    let _sub =
-        runtime.RegisterDeferredSubscription "Supply.EnterprisePictureSnapshot" SubscriptionMode.All (fun env ->
-            if env.Envelope.EventType = ArsIdentifiers.ExternalNotifications.enterprisePicturePublished.Id then
-                match codec.Decode env.Envelope.DataJson with
-                | Ok notif ->
-                    agent.Post(SupPicSet notif)
-                    Task.FromResult(Ok())
-                | Error err ->
-                    Task.FromResult(
-                        Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"BN-C-001: {err}"))
-                    )
-            else
-                Task.FromResult(Ok()))
-
-    runtime.RegisterStop(fun _ -> agent.PostAndAsyncReply SupPicStop |> Async.StartAsTask)
-
-    fun (scopeId: PlanningScopeId) -> agent.PostAndAsyncReply(fun ch -> SupPicTryGet(scopeId, ch)) |> Async.StartAsTask
 
 type SupplyConfig =
     {
@@ -1290,26 +728,6 @@ let private validateSupplyOperationalParameters
                     MaintenanceWindows = doc.MaintenanceWindows
                 }
 
-let private adaptQuery<'Entity, 'DomainId, 'Err>
-    (parseId: string -> Result<'DomainId, 'Err>)
-    (q: QueryService<'Entity, 'DomainId>)
-    : Medhavi.Contracts.QueryService<'Entity, string> =
-    {
-        GetAll = q.GetAll
-        GetById =
-            fun rawId ->
-                match parseId rawId with
-                | Ok id -> q.GetById id |> TaskResult.ofTaskValue
-                | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
-        Exists =
-            fun rawId ->
-                match parseId rawId with
-                | Ok id -> q.Exists id |> TaskResult.ofTaskValue
-                | Error err -> TaskResult.fail(ApiError.validation $"Invalid identifier '{rawId}': {err}")
-        Filter = q.Filter
-        SubscribeApiEvents = q.SubscribeApiEvents
-    }
-
 let private validateNonBlank (fieldName: string) (value: string) : Result<string, StartupError> =
     if String.IsNullOrWhiteSpace value then
         Error(StartupError.InvalidConfiguration("Supply", $"{fieldName} cannot be empty."))
@@ -1319,14 +737,24 @@ let private validateNonBlank (fieldName: string) (value: string) : Result<string
 let bootstrap
     (config: SupplyConfig)
     (platform: PlatformEnvironment)
+    (ct: CancellationToken)
     : TaskResult<HostedModule<SupplyModuleApi>, StartupError> =
     taskResult {
+        if ct.IsCancellationRequested then
+            return!
+                TaskResult.fail(
+                    StartupError.InfrastructureFailure(
+                        "Supply",
+                        ApplicationError.cancelled "Supply bootstrap cancelled."
+                    )
+                )
+
         let! (opDocKey: string) =
             validateNonBlank "OperationalParametersDocumentKey" config.OperationalParametersDocumentKey
             |> TaskResult.ofResult
 
         let! (opRawOpt: string option) =
-            platform.ReadOnlyDocs.ReadDocument opDocKey CancellationToken.None
+            platform.ReadOnlyDocs.ReadDocument opDocKey ct
             |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure("Supply", pf))
 
         let! (opRawJson: string) =
@@ -1411,30 +839,17 @@ let bootstrap
         let runtime = ModuleRuntime.createModuleRuntime "Supply" platform
         let knowledge = platform.Knowledge |> KnowledgeRepresentation.withContext "Supply"
         let traceCodec = Medhavi.Foundation.Codec.json<DecisionTrace>
-        let getMasterData = createLocalMasterDataReader runtime platform
-        let getPicture = createLocalPictureReader runtime
-        let getLatestForecastVersion = createLocalForecastVersionReader runtime platform
-        let getForecastSnapshots = createLocalForecastSnapshotReader runtime platform
-        let getAllocatedQuantity = createLocalAllocationReader runtime platform
+        let masterDataReplica = ExternalReadModels.createMasterDataRefReplica runtime
+        let pictureReplica = ExternalReadModels.createEnterprisePictureReplica runtime
+        let forecastSnapshotReplica = ExternalReadModels.createForecastSnapshotReplica runtime
+        let allocationSnapshotReplica = ExternalReadModels.createAllocationSnapshotReplica runtime
+        let forecastVersionReplica = ExternalReadModels.createForecastPublishedVersionReplica runtime
 
+        let getForecastSnapshots () = ExternalReadModels.getForecastSnapshots forecastSnapshotReplica
+        let getLatestForecastVersion scopeId = ExternalReadModels.getLatestForecastVersion forecastVersionReplica scopeId
+        let getAllocatedQuantity itemId locId = ExternalReadModels.getAllocatedQuantity allocationSnapshotReplica itemId locId
         let mapAppStartup (_cap: string) (err: ApplicationError) = StartupError.InfrastructureFailure("Supply", err)
-
-        let requireMd () =
-            task {
-                match! getMasterData() with
-                | Error err -> return Error err
-                | Ok(Some snap) -> return Ok snap
-                | Ok None ->
-                    return
-                        Error(
-                            ApplicationError.Infrastructure(
-                                InfrastructureError.ExternalService(
-                                    "MasterData",
-                                    "BN-M-001 catalog snapshot not yet available."
-                                )
-                            )
-                        )
-            }
+        let requireMd () = ExternalReadModels.requireMasterData masterDataReplica
 
         // Supply owns its own aggregate repos; hoisted above ports for local read models (Batch 4, zero circular deps).
         let recRepo =
@@ -1558,7 +973,7 @@ let bootstrap
                 runtime
 
         let loadPictureSupplyFacts
-            (pic: EnterprisePicturePublishedNotification)
+            (pic: ExternalReadModels.SupplyPictureSlice)
             : TaskResult<SupplyFact list, ApplicationError> =
             taskResult {
                 let refIds =
@@ -1625,35 +1040,63 @@ let bootstrap
                 return facts
             }
 
-        let ensureItemInMd (snap: MasterDataCatalogPublishedNotification) (itemKey: string) =
-            match snap.Catalog.Items |> List.tryFind(fun i -> i.Id = itemKey) with
+        let ensureItemInMd (slice: ExternalReadModels.MasterDataRefSlice) (itemId: ItemId) =
+            match Map.tryFind itemId slice.Items with
             | Some item -> Ok item
-            | None -> Error(ApplicationError.Domain(DomainError.notFound("Item", itemKey)))
+            | None -> Error(ApplicationError.Domain(DomainError.notFound("Item", ItemId.value itemId)))
 
-        let ensureLocationInMd (snap: MasterDataCatalogPublishedNotification) (locKey: string) =
-            if snap.Catalog.Locations |> List.exists(fun l -> l.Id = locKey) then
+        let ensureItemKeyInMd (slice: ExternalReadModels.MasterDataRefSlice) (itemKey: string) =
+            match ItemId.create itemKey with
+            | Error e ->
+                Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"Invalid ItemId '{itemKey}': %A{e}"))
+            | Ok id -> ensureItemInMd slice id
+
+        let ensureLocationInMd (slice: ExternalReadModels.MasterDataRefSlice) (locId: LocationId) =
+            if Set.contains locId slice.Locations then
                 Ok()
             else
-                Error(ApplicationError.Domain(DomainError.notFound("Location", locKey)))
+                Error(ApplicationError.Domain(DomainError.notFound("Location", LocationId.value locId)))
 
-        let ensureSupplierInMd (snap: MasterDataCatalogPublishedNotification) (supKey: string) =
-            if snap.Catalog.Suppliers |> List.exists(fun s -> s.Id = supKey) then
+        let ensureSupplierInMd (slice: ExternalReadModels.MasterDataRefSlice) (supId: SupplierId) =
+            if Set.contains supId slice.Suppliers then
                 Ok()
             else
-                Error(ApplicationError.Domain(DomainError.notFound("Supplier", supKey)))
+                Error(ApplicationError.Domain(DomainError.notFound("Supplier", SupplierId.value supId)))
 
-        let ensureResourceInMd (snap: MasterDataCatalogPublishedNotification) (resKey: string) =
-            if snap.Catalog.Resources |> List.exists(fun r -> r.Id = resKey) then
+        let ensureSupplierKeyInMd (slice: ExternalReadModels.MasterDataRefSlice) (supKey: string) =
+            match SupplierId.create supKey with
+            | Error e ->
+                Error(
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Serialization $"Invalid SupplierId '{supKey}': %A{e}"
+                    )
+                )
+            | Ok id -> ensureSupplierInMd slice id
+
+        let ensureResourceInMd (slice: ExternalReadModels.MasterDataRefSlice) (resId: PhysicalResourceId) =
+            if Map.containsKey resId slice.Resources then
                 Ok()
             else
-                Error(ApplicationError.Domain(DomainError.notFound("PhysicalResource", resKey)))
+                Error(ApplicationError.Domain(DomainError.notFound("PhysicalResource", PhysicalResourceId.value resId)))
 
-        let requireResourceCalendarAndTimeZone (snap: MasterDataCatalogPublishedNotification) (resKey: string) =
-            match snap.Catalog.Resources |> List.tryFind(fun r -> r.Id = resKey) with
+        let ensureResourceKeyInMd (slice: ExternalReadModels.MasterDataRefSlice) (resKey: string) =
+            match PhysicalResourceId.create resKey with
+            | Error e ->
+                Error(
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Serialization $"Invalid PhysicalResourceId '{resKey}': %A{e}"
+                    )
+                )
+            | Ok id -> ensureResourceInMd slice id
+
+        let requireResourceCalendarAndTimeZone (slice: ExternalReadModels.MasterDataRefSlice) (resId: PhysicalResourceId) =
+            let resKey = PhysicalResourceId.value resId
+
+            match Map.tryFind resId slice.Resources with
             | None -> Error(ApplicationError.Domain(DomainError.notFound("PhysicalResource", resKey)))
-            | Some mdRes ->
-                match snap.Catalog.Calendars |> List.tryFind(fun c -> c.Id = mdRes.CalendarId) with
-                | None -> Error(ApplicationError.Domain(DomainError.notFound("Calendar", mdRes.CalendarId)))
+            | Some calId ->
+                match Map.tryFind calId slice.Calendars with
+                | None -> Error(ApplicationError.Domain(DomainError.notFound("Calendar", calId)))
                 | Some cal ->
                     match Map.tryFind cal.CalendarDefinitionReference opParams.CalendarDefinitions with
                     | None ->
@@ -1666,21 +1109,21 @@ let bootstrap
                             )
                         )
                     | Some calDef ->
-                        match snap.Catalog.TimeZones |> List.tryFind(fun tz -> tz.Id = cal.TimeZoneId) with
-                        | None -> Error(ApplicationError.Domain(DomainError.notFound("TimeZone", cal.TimeZoneId)))
-                        | Some tz ->
-                            resolveTimeZone $"TimeZone '{tz.Id}'" tz.Id
+                        if not(Set.contains cal.TimeZoneId slice.TimeZones) then
+                            Error(ApplicationError.Domain(DomainError.notFound("TimeZone", cal.TimeZoneId)))
+                        else
+                            resolveTimeZone $"TimeZone '{cal.TimeZoneId}'" cal.TimeZoneId
                             |> Result.map(fun tzInfo -> (calDef, tzInfo))
                             |> Result.mapError(fun e ->
                                 ApplicationError.Infrastructure(InfrastructureError.Serialization e))
 
-        let requireEvalPeriodBounds (snap: MasterDataCatalogPublishedNotification) (periodKey: string) =
-            match snap.Catalog.PlanningPeriods |> List.tryFind(fun p -> p.Id = periodKey) with
+        let requireEvalPeriodBounds (slice: ExternalReadModels.MasterDataRefSlice) (periodKey: string) =
+            match Map.tryFind periodKey slice.PlanningPeriods with
             | None -> Error(ApplicationError.Domain(DomainError.notFound("PlanningPeriod", periodKey)))
-            | Some p when p.State <> "Admitted" ->
+            | Some state when state <> "Admitted" ->
                 Error(
                     ApplicationError.Domain(
-                        DomainError.conflict $"PlanningPeriod '{periodKey}' is not Admitted (State = '{p.State}')."
+                        DomainError.conflict $"PlanningPeriod '{periodKey}' is not Admitted (State = '{state}')."
                     )
                 )
             | Some _ ->
@@ -1717,15 +1160,14 @@ let bootstrap
                 Error(ApplicationError.Domain(DomainError.notFound("SupplyOperationalParameters.Location", locKey)))
 
         let computeItemLocationInventory
-            (snap: MasterDataCatalogPublishedNotification)
+            (slice: ExternalReadModels.MasterDataRefSlice)
             (itemId: ItemId)
             (locationId: LocationId)
             : TaskResult<ItemLocationInventoryFacts, ApplicationError> =
             taskResult {
-                let! (_: Medhavi.Contracts.SemanticModel.Item) =
-                    ensureItemInMd snap (ItemId.value itemId) |> TaskResult.ofResult
+                let! (_: ExternalReadModels.ItemRefSlice) = ensureItemInMd slice itemId |> TaskResult.ofResult
 
-                do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
+                do! ensureLocationInMd slice locationId |> TaskResult.ofResult
 
                 let! (allRecords: UnderstandSupply.SupplyDataRecord.Model.SupplyDataRecord list) =
                     recRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
@@ -1771,58 +1213,27 @@ let bootstrap
                     }
             }
 
-        // Cross-BC ports backed by autonomous local BN-M-001 & BN-C-001 replicated read models + Supply Tier 3 operational parameters.
+        // Cross-BC ports backed by autonomous local BN-M-001/C-001/D-011/Forecast/Allocation replicas + Supply Tier 3 operational parameters.
         let ports: SupplyPorts =
             {
                 ItemExists =
-                    fun id ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Catalog.Items |> List.exists(fun i -> i.Id = ItemId.value id)
-                        }
+                    fun id -> requireMd() |> TaskResult.map(fun slice -> Map.containsKey id slice.Items)
                 LocationExists =
-                    fun id ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Catalog.Locations |> List.exists(fun l -> l.Id = LocationId.value id)
-                        }
+                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Locations)
                 SupplierExists =
-                    fun id ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return snap.Catalog.Suppliers |> List.exists(fun s -> s.Id = SupplierId.value id)
-                        }
+                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Suppliers)
                 SourceReliability =
                     fun src ->
-                        task {
-                            match! getMasterData() with
-                            | Error err -> return Error err
-                            | Ok(Some snap) ->
-                                match Map.tryFind src snap.Catalog.SourceReliabilities with
-                                | Some score -> return Ok score
-                                | None ->
-                                    return
-                                        Error(ApplicationError.Domain(DomainError.notFound("SourceReliability", src)))
-                            | Ok None ->
-                                return
-                                    Error(
-                                        ApplicationError.Infrastructure(
-                                            InfrastructureError.ExternalService(
-                                                "MasterData.BN-M-001",
-                                                $"Snapshot unavailable while resolving SourceReliability('{src}')."
-                                            )
-                                        )
-                                    )
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match Map.tryFind src slice.SourceReliabilities with
+                            | Some score -> TaskResult.return' score
+                            | None ->
+                                TaskResult.fail(
+                                    ApplicationError.Domain(DomainError.notFound("SourceReliability", src))
+                                ))
                 PlanningScopeExists =
-                    fun id ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-
-                            return
-                                snap.Catalog.PlanningScopes
-                                |> List.exists(fun s -> s.Id = PlanningScopeId.value id)
-                        }
+                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.PlanningScopes)
                 ForecastHorizonExists =
                     fun horizonId ->
                         taskResult {
@@ -1832,35 +1243,28 @@ let bootstrap
                         }
                 EvaluationPeriodExists =
                     fun periodId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                        requireMd()
+                        |> TaskResult.map(fun slice ->
                             let key = EvaluationPeriodId.value periodId
-
-                            let admittedInMd =
-                                snap.Catalog.PlanningPeriods
-                                |> List.exists(fun p -> p.Id = key && p.State = "Admitted")
-
-                            return admittedInMd && Map.containsKey key opParams.EvaluationPeriods
-                        }
+                            let admittedInMd = Map.tryFind key slice.PlanningPeriods = Some "Admitted"
+                            admittedInMd && Map.containsKey key opParams.EvaluationPeriods)
                 GetPictureSupplyFacts =
                     fun scopeId ->
-                        taskResult {
-                            match! getPicture scopeId with
+                        ExternalReadModels.tryGetPicture pictureReplica scopeId
+                        |> TaskResult.bind(function
                             | None ->
-                                return
+                                TaskResult.return'
                                     {
                                         PictureVersion = 0L
                                         SupplyFacts = []
                                     }
-                            | Some pic ->
-                                let! (facts: SupplyFact list) = loadPictureSupplyFacts pic
-
-                                return
+                            | Some(picVersion, pic) ->
+                                loadPictureSupplyFacts pic
+                                |> TaskResult.map(fun facts ->
                                     {
-                                        PictureVersion = int64 pic.Version
+                                        PictureVersion = picVersion
                                         SupplyFacts = facts
-                                    }
-                        }
+                                    }))
                 GetSupplyChangeAssessments =
                     fun scopeId ->
                         taskResult {
@@ -1962,116 +1366,101 @@ let bootstrap
 
                             let! (fcVerOpt: int option) = getLatestForecastVersion scopeId
 
-                            let! (picOpt: EnterprisePicturePublishedNotification option) =
-                                getPicture scopeId |> TaskResult.ofTaskValue
+                            let! (picOpt: (int64 * ExternalReadModels.SupplyPictureSlice) option) =
+                                ExternalReadModels.tryGetPicture pictureReplica scopeId
 
                             return
                                 {
                                     SupplyUnderstandingVersion =
                                         suOpt |> Option.bind(fun s -> s.CurrentPublishedVersion)
                                     ForecastPublicationVersion = fcVerOpt
-                                    EnterprisePictureVersion = picOpt |> Option.map(fun p -> int64 p.Version)
+                                    EnterprisePictureVersion = picOpt |> Option.map fst
                                 }
                         }
                 GetBomComponents =
                     fun itemId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let parentKey = ItemId.value itemId
-                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap parentKey |> TaskResult.ofResult
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureItemInMd slice itemId with
+                            | Error e -> TaskResult.fail e
+                            | Ok _ ->
+                                let parentKey = ItemId.value itemId
+                                let activeBoms = Map.tryFind itemId slice.ActiveBomsByParent |> Option.defaultValue []
 
-                            let activeBoms =
-                                snap.Catalog.Boms
-                                |> List.filter(fun b -> b.ParentItemId = parentKey && b.State = "Active")
-
-                            match activeBoms with
-                            | [] -> return []
-                            | _ :: _ :: _ ->
-                                return!
+                                match activeBoms with
+                                | [] -> TaskResult.return' []
+                                | _ :: _ :: _ ->
                                     TaskResult.fail(
                                         ApplicationError.Domain(
                                             DomainError.conflict
                                                 $"Multiple Active BOM versions found for parent item '{parentKey}'."
                                         )
                                     )
-                            | [ bom ] ->
-                                let! (components: BomComponentFact list) =
+                                | [ bom ] ->
                                     bom.Lines
                                     |> List.fold
                                         (fun accRes line ->
                                             match accRes with
                                             | Error e -> Error e
                                             | Ok acc ->
-                                                match ensureItemInMd snap line.ComponentItemId with
+                                                match ensureItemInMd slice line.ComponentItemId with
                                                 | Error e -> Error e
                                                 | Ok _ ->
-                                                    match ItemId.create line.ComponentItemId with
-                                                    | Error e ->
+                                                    let compKey = ItemId.value line.ComponentItemId
+
+                                                    match Map.tryFind (parentKey, compKey) opParams.BomEdges with
+                                                    | None ->
                                                         Error(
-                                                            ApplicationError.Infrastructure(
-                                                                InfrastructureError.Serialization
-                                                                    $"BN-M-001 BOM '{bom.Id}' invalid ComponentItemId '{line.ComponentItemId}': {e}"
-                                                            )
-                                                        )
-                                                    | Ok compId ->
-                                                        match
-                                                            Map.tryFind
-                                                                (parentKey, line.ComponentItemId)
-                                                                opParams.BomEdges
-                                                        with
-                                                        | None ->
-                                                            Error(
-                                                                ApplicationError.Domain(
-                                                                    DomainError.notFound(
-                                                                        "SupplyOperationalParameters.BomEdge",
-                                                                        $"{parentKey}->{line.ComponentItemId}"
-                                                                    )
+                                                            ApplicationError.Domain(
+                                                                DomainError.notFound(
+                                                                    "SupplyOperationalParameters.BomEdge",
+                                                                    $"{parentKey}->{compKey}"
                                                                 )
                                                             )
-                                                        | Some edge ->
-                                                            Ok(
-                                                                {
-                                                                    ParentItem = itemId
-                                                                    ComponentItem = compId
-                                                                    UsageQuantity = line.QuantityPerParent
-                                                                    ScrapFactor = edge.ScrapFactor
-                                                                    ProductionLeadTimeDays = edge.SupplyLeadTimeDays
-                                                                }
-                                                                :: acc
-                                                            ))
+                                                        )
+                                                    | Some edge ->
+                                                        Ok(
+                                                            {
+                                                                ParentItem = itemId
+                                                                ComponentItem = line.ComponentItemId
+                                                                UsageQuantity = line.QuantityPerParent
+                                                                ScrapFactor = edge.ScrapFactor
+                                                                ProductionLeadTimeDays = edge.SupplyLeadTimeDays
+                                                            }
+                                                            :: acc
+                                                        ))
                                         (Ok [])
                                     |> Result.map List.rev
-                                    |> TaskResult.ofResult
-
-                                return components
-                        }
+                                    |> TaskResult.ofResult)
                 GetResourceCapacity =
                     fun resourceId _periodBucket ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let resKey = PhysicalResourceId.value resourceId
-                            do! ensureResourceInMd snap resKey |> TaskResult.ofResult
-                            let! (opRes: RawSupplyResourceOpParams) = requireOpResource resKey |> TaskResult.ofResult
-                            return opRes.MaxPlannedCapacityHours
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureResourceInMd slice resourceId with
+                            | Error e -> TaskResult.fail e
+                            | Ok() ->
+                                requireOpResource (PhysicalResourceId.value resourceId)
+                                |> Result.map(fun opRes -> opRes.MaxPlannedCapacityHours)
+                                |> TaskResult.ofResult)
                 GetSourcingAllocations =
                     fun itemId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let itemKey = ItemId.value itemId
-                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureItemInMd slice itemId with
+                            | Error e -> TaskResult.fail e
+                            | Ok _ ->
+                                let itemAllocs =
+                                    opParams.SourcingAllocationsByItem
+                                    |> Map.tryFind (ItemId.value itemId)
+                                    |> Option.defaultValue []
 
-                            let itemAllocs =
-                                opParams.SourcingAllocationsByItem |> Map.tryFind itemKey |> Option.defaultValue []
-
-                            let! (allocs: SourcingAllocationFact list) =
                                 itemAllocs
                                 |> List.fold
                                     (fun accRes sa ->
                                         match accRes with
                                         | Error e -> Error e
                                         | Ok acc ->
-                                            match ensureSupplierInMd snap sa.SupplierId with
+                                            match ensureSupplierKeyInMd slice sa.SupplierId with
                                             | Error e -> Error e
                                             | Ok() ->
                                                 match SupplierId.create sa.SupplierId with
@@ -2093,101 +1482,65 @@ let bootstrap
                                                     ))
                                     (Ok [])
                                 |> Result.map List.rev
-                                |> TaskResult.ofResult
-
-                            return allocs
-                        }
+                                |> TaskResult.ofResult)
                 GetItemResourceRoutings =
                     fun () ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-
-                            let! (entries: Map<ItemId, PhysicalResourceId * int>) =
-                                opParams.ItemResourceRoutings
-                                |> Map.toList
-                                |> List.fold
-                                    (fun accRes (itemKey, rt) ->
-                                        match accRes with
-                                        | Error e -> Error e
-                                        | Ok acc ->
-                                            match ensureItemInMd snap itemKey, ensureResourceInMd snap rt.ResourceId with
-                                            | Error e, _ -> Error e
-                                            | _, Error e -> Error e
-                                            | Ok _, Ok() ->
-                                                match ItemId.create itemKey, PhysicalResourceId.create rt.ResourceId with
-                                                | Ok itemId, Ok resId ->
-                                                    Ok((itemId, (resId, rt.ProductionPriority)) :: acc)
-                                                | Error e, _
-                                                | _, Error e ->
-                                                    Error(
-                                                        ApplicationError.Infrastructure(
-                                                            InfrastructureError.Serialization
-                                                                $"SupplyOperationalParameters ItemResourceRouting '{itemKey}': {e}"
-                                                        )
-                                                    ))
-                                    (Ok [])
-                                |> Result.map Map.ofList
-                                |> TaskResult.ofResult
-
-                            return entries
-                        }
-                GetNetworkLanes =
-                    fun () ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-
-                            let! (lanes: (LocationId * LocationId) list) =
-                                snap.Catalog.TransportationLanes
-                                |> List.filter(fun l -> l.State = "Active")
-                                |> List.fold
-                                    (fun accRes l ->
-                                        match accRes with
-                                        | Error e -> Error e
-                                        | Ok acc ->
-                                            match
-                                                LocationId.create l.OriginLocationId,
-                                                LocationId.create l.DestinationLocationId
-                                            with
-                                            | Ok srcId, Ok destId -> Ok((srcId, destId) :: acc)
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            opParams.ItemResourceRoutings
+                            |> Map.toList
+                            |> List.fold
+                                (fun accRes (itemKey, rt) ->
+                                    match accRes with
+                                    | Error e -> Error e
+                                    | Ok acc ->
+                                        match ensureItemKeyInMd slice itemKey, ensureResourceKeyInMd slice rt.ResourceId with
+                                        | Error e, _ -> Error e
+                                        | _, Error e -> Error e
+                                        | Ok _, Ok() ->
+                                            match ItemId.create itemKey, PhysicalResourceId.create rt.ResourceId with
+                                            | Ok itemId, Ok resId ->
+                                                Ok((itemId, (resId, rt.ProductionPriority)) :: acc)
                                             | Error e, _
                                             | _, Error e ->
                                                 Error(
                                                     ApplicationError.Infrastructure(
                                                         InfrastructureError.Serialization
-                                                            $"BN-M-001 TransportationLane '{l.Id}': {e}"
+                                                            $"SupplyOperationalParameters ItemResourceRouting '{itemKey}': {e}"
                                                     )
                                                 ))
-                                    (Ok [])
-                                |> Result.map List.rev
-                                |> TaskResult.ofResult
-
-                            return lanes
-                        }
+                                (Ok [])
+                            |> Result.map Map.ofList
+                            |> TaskResult.ofResult)
+                GetNetworkLanes =
+                    fun () ->
+                        requireMd()
+                        |> TaskResult.map(fun slice ->
+                            slice.ActiveLanes |> List.map(fun l -> (l.OriginLocationId, l.DestinationLocationId)))
                 GetLeadTimeDays =
                     fun itemId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let itemKey = ItemId.value itemId
-                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
-                            let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
-                            return opItem.LeadTimeDays
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureItemInMd slice itemId with
+                            | Error e -> TaskResult.fail e
+                            | Ok _ ->
+                                requireOpItem (ItemId.value itemId)
+                                |> Result.map(fun opItem -> opItem.LeadTimeDays)
+                                |> TaskResult.ofResult)
                 GetSafetyStockBuffer =
                     fun itemId locationId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let itemKey = ItemId.value itemId
-                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
-                            do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
-                            let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
-                            return opItem.SafetyStockQty
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureItemInMd slice itemId, ensureLocationInMd slice locationId with
+                            | Error e, _
+                            | _, Error e -> TaskResult.fail e
+                            | Ok _, Ok() ->
+                                requireOpItem (ItemId.value itemId)
+                                |> Result.map(fun opItem -> opItem.SafetyStockQty)
+                                |> TaskResult.ofResult)
                 GetItemLocationInventory =
                     fun itemId locationId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            return! computeItemLocationInventory snap itemId locationId
-                        }
+                        requireMd() |> TaskResult.bind(fun slice -> computeItemLocationInventory slice itemId locationId)
                 GetDemandStatistics =
                     fun itemId locationId ->
                         taskResult {
@@ -2224,80 +1577,78 @@ let bootstrap
                         }
                 GetLeadTimeStatistics =
                     fun itemId locationId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
                             let itemKey = ItemId.value itemId
-                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
-                            do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
-                            let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
 
-                            let approved =
-                                opParams.Suppliers
-                                |> List.filter(fun s -> s.IsApproved && List.contains itemKey s.Items)
+                            match ensureItemInMd slice itemId, ensureLocationInMd slice locationId with
+                            | Error e, _
+                            | _, Error e -> TaskResult.fail e
+                            | Ok _, Ok() ->
+                                let approved =
+                                    opParams.Suppliers
+                                    |> List.filter(fun s -> s.IsApproved && List.contains itemKey s.Items)
 
-                            do!
-                                approved
-                                |> List.fold
-                                    (fun accRes s ->
-                                        match accRes with
-                                        | Error e -> Error e
-                                        | Ok() -> ensureSupplierInMd snap s.SupplierId)
-                                    (Ok())
-                                |> TaskResult.ofResult
+                                let supplierCheck =
+                                    approved
+                                    |> List.fold
+                                        (fun accRes s ->
+                                            match accRes with
+                                            | Error e -> Error e
+                                            | Ok() -> ensureSupplierKeyInMd slice s.SupplierId)
+                                        (Ok())
 
-                            match approved with
-                            | [] ->
-                                return!
+                                match requireOpItem itemKey, supplierCheck with
+                                | Error e, _
+                                | _, Error e -> TaskResult.fail e
+                                | Ok _, Ok() when List.isEmpty approved ->
                                     TaskResult.fail(
                                         ApplicationError.Domain(
                                             DomainError.notFound("ApprovedSupplierForItem", itemKey)
                                         )
                                     )
-                            | _ ->
-                                return
-                                    {
-                                        LeadTimeDays = opItem.LeadTimeDays
-                                        LeadTimeStdDevDays = opItem.LeadTimeStdDevDays
-                                        IsSingleSource = (approved.Length = 1)
-                                        SupplierReliability = approved |> List.averageBy(fun s -> s.HistoricalOTIF)
-                                    }
-                        }
+                                | Ok opItem, Ok() ->
+                                    TaskResult.return'
+                                        {
+                                            LeadTimeDays = opItem.LeadTimeDays
+                                            LeadTimeStdDevDays = opItem.LeadTimeStdDevDays
+                                            IsSingleSource = (approved.Length = 1)
+                                            SupplierReliability = approved |> List.averageBy(fun s -> s.HistoricalOTIF)
+                                        })
                 GetItemValuation =
                     fun id ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let itemKey = ItemId.value id
-                            let! (item: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
-                            let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
-
-                            return
-                                {
-                                    UnitCost = item.StandardCogs
-                                    ShelfLifeDays = Some item.ShelfLifeDays
-                                    RemainingLifetimeDemand = Some opItem.RemainingLifetimeDemand
-                                }
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureItemInMd slice id, requireOpItem (ItemId.value id) with
+                            | Error e, _
+                            | _, Error e -> TaskResult.fail e
+                            | Ok item, Ok opItem ->
+                                TaskResult.return'
+                                    {
+                                        UnitCost = item.StandardCogs
+                                        ShelfLifeDays = Some item.ShelfLifeDays
+                                        RemainingLifetimeDemand = Some opItem.RemainingLifetimeDemand
+                                    })
                 GetScopeItemLocations =
                     fun scopeId ->
-                        taskResult {
-                            match! getPicture scopeId with
+                        ExternalReadModels.tryGetPicture pictureReplica scopeId
+                        |> TaskResult.bind(function
                             | None ->
-                                return!
-                                    TaskResult.fail(
-                                        ApplicationError.Domain(
-                                            DomainError.notFound("EnterprisePicture", PlanningScopeId.value scopeId)
-                                        )
+                                TaskResult.fail(
+                                    ApplicationError.Domain(
+                                        DomainError.notFound("EnterprisePicture", PlanningScopeId.value scopeId)
                                     )
-                            | Some pic ->
-                                let! (facts: SupplyFact list) = loadPictureSupplyFacts pic
-                                return facts |> List.map(fun f -> (f.Item, f.Location)) |> List.distinct
-                        }
+                                )
+                            | Some(_, pic) ->
+                                loadPictureSupplyFacts pic
+                                |> TaskResult.map(fun facts ->
+                                    facts |> List.map(fun f -> (f.Item, f.Location)) |> List.distinct))
                 GetResourceCapacityFacts =
                     fun resourceId startTime endTime ->
                         taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
                             let resKey = PhysicalResourceId.value resourceId
-                            let! (calDef, tzInfo) = requireResourceCalendarAndTimeZone snap resKey |> TaskResult.ofResult
+                            let! (calDef, tzInfo) = requireResourceCalendarAndTimeZone slice resourceId |> TaskResult.ofResult
                             let! (opRes: RawSupplyResourceOpParams) = requireOpResource resKey |> TaskResult.ofResult
 
                             let windowStart = Timestamp.value startTime
@@ -2467,55 +1818,31 @@ let bootstrap
                         }
                 GetScopeResources =
                     fun _ ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-
-                            let! (ids: PhysicalResourceId list) =
-                                snap.Catalog.Resources
-                                |> List.fold
-                                    (fun accRes r ->
-                                        match accRes with
-                                        | Error e -> Error e
-                                        | Ok acc ->
-                                            match PhysicalResourceId.create r.Id with
-                                            | Ok id -> Ok(id :: acc)
-                                            | Error e ->
-                                                Error(
-                                                    ApplicationError.Infrastructure(
-                                                        InfrastructureError.Serialization
-                                                            $"BN-M-001 contained invalid PhysicalResourceId '{r.Id}': {e}"
-                                                    )
-                                                ))
-                                    (Ok [])
-                                |> Result.map List.rev
-                                |> TaskResult.ofResult
-
-                            return ids
-                        }
+                        requireMd() |> TaskResult.map(fun slice -> slice.Resources |> Map.keys |> Seq.toList)
                 GetSupplierTelemetry =
                     fun supplierId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let supKey = SupplierId.value supplierId
-                            do! ensureSupplierInMd snap supKey |> TaskResult.ofResult
-                            let! (s: RawSupplySupplierOpParams) = requireOpSupplier supKey |> TaskResult.ofResult
-
-                            return
-                                Some
-                                    {
-                                        HistoricalOTIF = Some s.HistoricalOTIF
-                                        HistoricalLeadTimeStdDevDays = Some s.HistoricalLeadTimeStdDevDays
-                                        MeanPromiseDateSlippageDays = Some s.MeanPromiseDateSlippageDays
-                                        QualifiedAlternateSuppliersCount = s.QualifiedAlternateSuppliersCount
-                                        CategoryTotalSpend = s.CategoryTotalSpend
-                                        ContractedVolumeSurgeTolerance = s.ContractedVolumeSurgeTolerance
-                                        QualityAcceptanceRate = Some s.QualityAcceptanceRate
-                                        RevisionsInsideFrozenWindow = s.RevisionsInsideFrozenWindow
-                                        AverageAcknowledgementHours = s.AverageAcknowledgementHours
-                                        AverageCommitmentHours = s.AverageCommitmentHours
-                                        DormancyDays = s.DormancyDays
-                                    }
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureSupplierInMd slice supplierId, requireOpSupplier (SupplierId.value supplierId) with
+                            | Error e, _
+                            | _, Error e -> TaskResult.fail e
+                            | Ok(), Ok s ->
+                                TaskResult.return'(
+                                    Some
+                                        {
+                                            HistoricalOTIF = Some s.HistoricalOTIF
+                                            HistoricalLeadTimeStdDevDays = Some s.HistoricalLeadTimeStdDevDays
+                                            MeanPromiseDateSlippageDays = Some s.MeanPromiseDateSlippageDays
+                                            QualifiedAlternateSuppliersCount = s.QualifiedAlternateSuppliersCount
+                                            CategoryTotalSpend = s.CategoryTotalSpend
+                                            ContractedVolumeSurgeTolerance = s.ContractedVolumeSurgeTolerance
+                                            QualityAcceptanceRate = Some s.QualityAcceptanceRate
+                                            RevisionsInsideFrozenWindow = s.RevisionsInsideFrozenWindow
+                                            AverageAcknowledgementHours = s.AverageAcknowledgementHours
+                                            AverageCommitmentHours = s.AverageCommitmentHours
+                                            DormancyDays = s.DormancyDays
+                                        }
+                                ))
                 GetSupplierPortfolio =
                     fun supplierId ->
                         taskResult {
@@ -2544,10 +1871,7 @@ let bootstrap
                             | [] -> return None
                             | active ->
                                 // Valuation uses BN-M-001 StandardCogs proxy (consistent with GetItemValuation) until PO unit price contract exists.
-                                let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-
-                                let costLookup =
-                                    snap.Catalog.Items |> List.map(fun i -> (i.Id, i.StandardCogs)) |> Map.ofList
+                                let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
 
                                 let! (totalQty, totalVal) =
                                     active
@@ -2556,22 +1880,20 @@ let bootstrap
                                             match accRes with
                                             | Error e -> Error e
                                             | Ok(qtyAcc, valAcc) ->
-                                                let itemKey = ItemId.value c.ItemId
-
-                                                match Map.tryFind itemKey costLookup with
+                                                match Map.tryFind c.ItemId slice.Items with
                                                 | None ->
                                                     Error(
                                                         ApplicationError.Domain(
-                                                            DomainError.notFound("Item.StandardCogs", itemKey)
+                                                            DomainError.notFound("Item.StandardCogs", ItemId.value c.ItemId)
                                                         )
                                                     )
-                                                | Some unitCost ->
+                                                | Some itemRef ->
                                                     let qty =
                                                         c.CommittedQuantity
                                                         |> Option.defaultValue c.RequestedQuantity
                                                         |> Quantity.value
 
-                                                    Ok(qtyAcc + qty, valAcc + (qty * unitCost)))
+                                                    Ok(qtyAcc + qty, valAcc + (qty * itemRef.StandardCogs)))
                                         (Ok(0m, 0m))
                                     |> TaskResult.ofResult
 
@@ -2584,60 +1906,35 @@ let bootstrap
                                         }
                         }
                 GetScopeSuppliers =
-                    fun _ ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-
-                            let! (ids: SupplierId list) =
-                                snap.Catalog.Suppliers
-                                |> List.fold
-                                    (fun accRes s ->
-                                        match accRes with
-                                        | Error e -> Error e
-                                        | Ok acc ->
-                                            match SupplierId.create s.Id with
-                                            | Ok id -> Ok(id :: acc)
-                                            | Error e ->
-                                                Error(
-                                                    ApplicationError.Infrastructure(
-                                                        InfrastructureError.Serialization
-                                                            $"BN-M-001 contained invalid SupplierId '{s.Id}': {e}"
-                                                    )
-                                                ))
-                                    (Ok [])
-                                |> Result.map List.rev
-                                |> TaskResult.ofResult
-
-                            return ids
-                        }
+                    fun _ -> requireMd() |> TaskResult.map(fun slice -> slice.Suppliers |> Set.toList)
                 GetItemPurchasingParameters =
                     fun itemId locationId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let itemKey = ItemId.value itemId
-                            let! (mdItem: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
-                            do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
-                            let! (opItem: RawSupplyItemOpParams) = requireOpItem itemKey |> TaskResult.ofResult
-
-                            return
-                                Some
-                                    {
-                                        MOQ = opItem.Moq
-                                        PackagingMultiple = opItem.PackagingMultiple
-                                        PurchasingLeadTimeDays = opItem.PurchasingLeadTimeDays
-                                        InboundTransitLeadTimeDays = opItem.InboundTransitLeadTimeDays
-                                        QualityInspectionBufferDays = opItem.QualityInspectionBufferDays
-                                        GracePeriodDays = opItem.GracePeriodDays
-                                        UnitStandardCost = mdItem.StandardCogs
-                                    }
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureItemInMd slice itemId, ensureLocationInMd slice locationId, requireOpItem (ItemId.value itemId) with
+                            | Error e, _, _
+                            | _, Error e, _
+                            | _, _, Error e -> TaskResult.fail e
+                            | Ok mdItem, Ok(), Ok opItem ->
+                                TaskResult.return'(
+                                    Some
+                                        {
+                                            MOQ = opItem.Moq
+                                            PackagingMultiple = opItem.PackagingMultiple
+                                            PurchasingLeadTimeDays = opItem.PurchasingLeadTimeDays
+                                            InboundTransitLeadTimeDays = opItem.InboundTransitLeadTimeDays
+                                            QualityInspectionBufferDays = opItem.QualityInspectionBufferDays
+                                            GracePeriodDays = opItem.GracePeriodDays
+                                            UnitStandardCost = mdItem.StandardCogs
+                                        }
+                                ))
                 GetCandidateSuppliers =
                     fun itemId locationId ->
                         taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
                             let itemKey = ItemId.value itemId
-                            let! (_: Medhavi.Contracts.SemanticModel.Item) = ensureItemInMd snap itemKey |> TaskResult.ofResult
-                            do! ensureLocationInMd snap (LocationId.value locationId) |> TaskResult.ofResult
+                            let! (_: ExternalReadModels.ItemRefSlice) = ensureItemInMd slice itemId |> TaskResult.ofResult
+                            do! ensureLocationInMd slice locationId |> TaskResult.ofResult
 
                             let! (candidates: SupplierCandidateFact list) =
                                 opParams.Suppliers
@@ -2647,7 +1944,7 @@ let bootstrap
                                         match accRes with
                                         | Error e -> Error e
                                         | Ok acc ->
-                                            match ensureSupplierInMd snap s.SupplierId with
+                                            match ensureSupplierKeyInMd slice s.SupplierId with
                                             | Error e -> Error e
                                             | Ok() ->
                                                 match SupplierId.create s.SupplierId with
@@ -2741,8 +2038,8 @@ let bootstrap
                         // and Accepted dated PurchaseOrder/ProductionOrder/Transfer records (records lacking ExpectedDeliveryDate
                         // are excluded from the dated future window; InTransit is not double-counted).
                         taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let! (inv: ItemLocationInventoryFacts) = computeItemLocationInventory snap itemId locationId
+                            let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
+                            let! (inv: ItemLocationInventoryFacts) = computeItemLocationInventory slice itemId locationId
                             let! (snapshots: Map<PlanningScopeId, ForecastPublicationSnapshot>) = getForecastSnapshots()
                             let seriesLabel = $"{ItemId.value itemId}@{LocationId.value locationId}"
 
@@ -2829,9 +2126,9 @@ let bootstrap
                 GetPlannedProductionRequirements =
                     fun resourceId periodId ->
                         taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
                             let! (evalPeriod: RawEvaluationPeriodOpParams) =
-                                requireEvalPeriodBounds snap (PlanningPeriodId.value periodId) |> TaskResult.ofResult
+                                requireEvalPeriodBounds slice (PlanningPeriodId.value periodId) |> TaskResult.ofResult
 
                             let! (allPlans: PlanSupply.SupplyPlan.Model.SupplyPlan list) =
                                 planRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError
@@ -2889,13 +2186,13 @@ let bootstrap
                 GetResourceAvailabilityFacts =
                     fun resourceId periodId ->
                         taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
                             let resKey = PhysicalResourceId.value resourceId
                             let periodKey = PlanningPeriodId.value periodId
-                            let! (calDef, tzInfo) = requireResourceCalendarAndTimeZone snap resKey |> TaskResult.ofResult
+                            let! (calDef, tzInfo) = requireResourceCalendarAndTimeZone slice resourceId |> TaskResult.ofResult
                             let! (opRes: RawSupplyResourceOpParams) = requireOpResource resKey |> TaskResult.ofResult
                             let! (evalPeriod: RawEvaluationPeriodOpParams) =
-                                requireEvalPeriodBounds snap periodKey |> TaskResult.ofResult
+                                requireEvalPeriodBounds slice periodKey |> TaskResult.ofResult
 
                             let rawShifts =
                                 generateShiftWindows calDef tzInfo evalPeriod.StartUtc evalPeriod.EndUtc
@@ -2971,18 +2268,17 @@ let bootstrap
                         }
                 GetChangeoverMatrix =
                     fun resourceId ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let resKey = PhysicalResourceId.value resourceId
-                            do! ensureResourceInMd snap resKey |> TaskResult.ofResult
-                            let! (opRes: RawSupplyResourceOpParams) = requireOpResource resKey |> TaskResult.ofResult
-
-                            return
-                                {
-                                    Matrix = Map.empty
-                                    DefaultChangeoverHours = opRes.DefaultChangeoverHours
-                                }
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureResourceInMd slice resourceId, requireOpResource (PhysicalResourceId.value resourceId) with
+                            | Error e, _
+                            | _, Error e -> TaskResult.fail e
+                            | Ok(), Ok opRes ->
+                                TaskResult.return'
+                                    {
+                                        Matrix = Map.empty
+                                        DefaultChangeoverHours = opRes.DefaultChangeoverHours
+                                    })
                 GetActiveSchedulesForScope =
                     fun scopeId periodId ->
                         taskResult {
@@ -3104,66 +2400,46 @@ let bootstrap
                         }
                 GetCandidateTransportationLanes =
                     fun itemId destinationLocation ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-
-                            let! (_: Medhavi.Contracts.SemanticModel.Item) =
-                                ensureItemInMd snap (ItemId.value itemId) |> TaskResult.ofResult
-
-                            let destKey = LocationId.value destinationLocation
-                            do! ensureLocationInMd snap destKey |> TaskResult.ofResult
-
-                            let! (lanes: CandidateLaneFact list) =
-                                snap.Catalog.TransportationLanes
-                                |> List.filter(fun l -> l.State = "Active" && l.DestinationLocationId = destKey)
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureItemInMd slice itemId, ensureLocationInMd slice destinationLocation with
+                            | Error e, _
+                            | _, Error e -> TaskResult.fail e
+                            | Ok _, Ok() ->
+                                Map.tryFind destinationLocation slice.ActiveLanesByDestination
+                                |> Option.defaultValue []
                                 |> List.fold
                                     (fun accRes ln ->
                                         match accRes with
                                         | Error e -> Error e
                                         | Ok acc ->
-                                            match Map.tryFind ln.Id opParams.Lanes with
+                                            let laneKey = TransportationLaneId.value ln.LaneId
+
+                                            match Map.tryFind laneKey opParams.Lanes with
                                             | None ->
                                                 Error(
                                                     ApplicationError.Domain(
                                                         DomainError.notFound(
                                                             "SupplyOperationalParameters.Lane",
-                                                            ln.Id
+                                                            laneKey
                                                         )
                                                     )
                                                 )
                                             | Some opLane ->
-                                                match
-                                                    TransportationLaneId.create ln.Id,
-                                                    LocationId.create ln.OriginLocationId,
-                                                    LocationId.create ln.DestinationLocationId
-                                                with
-                                                | Ok laneId, Ok srcLoc, Ok dstLoc ->
-                                                    Ok(
-                                                        {
-                                                            LaneId = laneId
-                                                            SourceLocation = srcLoc
-                                                            DestinationLocation = dstLoc
-                                                            TransitTimeHours = opLane.TransitTimeHours
-                                                            DailyCapacity = opLane.DailyCapacity
-                                                            AllocatedCapacity = opLane.AllocatedCapacity
-                                                        }
-                                                        :: acc
-                                                    )
-                                                | Error e, _, _
-                                                | _, Error e, _
-                                                | _, _, Error e ->
-                                                    Error(
-                                                        ApplicationError.Infrastructure(
-                                                            InfrastructureError.Serialization
-                                                                $"BN-M-001 invalid lane '{ln.Id}': {e}"
-                                                        )
-                                                    ))
+                                                Ok(
+                                                    {
+                                                        LaneId = ln.LaneId
+                                                        SourceLocation = ln.OriginLocationId
+                                                        DestinationLocation = ln.DestinationLocationId
+                                                        TransitTimeHours = opLane.TransitTimeHours
+                                                        DailyCapacity = opLane.DailyCapacity
+                                                        AllocatedCapacity = opLane.AllocatedCapacity
+                                                    }
+                                                    :: acc
+                                                ))
                                     (Ok [])
                                 |> Result.map List.rev
-                                |> TaskResult.ofResult
-
-                            return lanes
-                        }
+                                |> TaskResult.ofResult)
                 GetSourceInventoryPositions =
                     fun itemId sourceLocations ->
                         taskResult {
@@ -3210,20 +2486,20 @@ let bootstrap
                         }
                 GetDockCapacity =
                     fun locationId _asOf ->
-                        taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
-                            let locKey = LocationId.value locationId
-                            do! ensureLocationInMd snap locKey |> TaskResult.ofResult
-                            let! (opLoc: RawSupplyLocationOpParams) = requireOpLocation locKey |> TaskResult.ofResult
-
-                            return
-                                Some
-                                    {
-                                        Location = locationId
-                                        CapacityUnits = opLoc.DefaultDockCapacityUnits
-                                        AllocatedUnits = opLoc.AllocatedDockUnits
-                                    }
-                        }
+                        requireMd()
+                        |> TaskResult.bind(fun slice ->
+                            match ensureLocationInMd slice locationId, requireOpLocation (LocationId.value locationId) with
+                            | Error e, _
+                            | _, Error e -> TaskResult.fail e
+                            | Ok(), Ok opLoc ->
+                                TaskResult.return'(
+                                    Some
+                                        {
+                                            Location = locationId
+                                            CapacityUnits = opLoc.DefaultDockCapacityUnits
+                                            AllocatedUnits = opLoc.AllocatedDockUnits
+                                        }
+                                ))
                 IsSupplyPlanPublished =
                     fun scopeId ->
                         taskResult {
@@ -3390,10 +2666,10 @@ let bootstrap
                 GetScopePrerequisites =
                     fun scopeId _horizon periodId ->
                         taskResult {
-                            let! (snap: MasterDataCatalogPublishedNotification) = requireMd()
+                            let! (slice: ExternalReadModels.MasterDataRefSlice) = requireMd()
                             let periodKey = EvaluationPeriodId.value periodId
                             let! (evalPeriod: RawEvaluationPeriodOpParams) =
-                                requireEvalPeriodBounds snap periodKey |> TaskResult.ofResult
+                                requireEvalPeriodBounds slice periodKey |> TaskResult.ofResult
 
                             let! (allPlans: PlanSupply.SupplyPlan.Model.SupplyPlan list) =
                                 planRepo.GetAll() |> TaskResult.mapError Repository.mapRepositoryErrorToApplicationError

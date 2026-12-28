@@ -22,7 +22,7 @@ type StoredEvent =
 /// Delivery messages for a per-subscriber sequential actor
 type private SubscriberDeliveryMsg =
     | Deliver of EnvelopedEvent
-    | StopDelivery
+    | StopDelivery of drained: TaskCompletionSource<unit>
 
 /// Internal subscriber record
 type private Subscriber =
@@ -67,9 +67,9 @@ type private Msg =
         start: Position option *
         handler: EnvelopedEventHandler *
         reply: TaskCompletionSource<Result<SubscriptionHandle, InfrastructureError>>
-    | Unsubscribe of Guid * TaskCompletionSource<unit>
+    | Unsubscribe of Guid * TaskCompletionSource<Task<unit>>
     | ClearStream of streamName: string * reply: TaskCompletionSource<Result<unit, InfrastructureError>>
-    | Stop of TaskCompletionSource<unit>
+    | Stop of TaskCompletionSource<Task<unit> array>
 
 /// Create an in-memory EnvelopeStoreOps with explicit optional retry (None when wrapped by PlatformAdapters,
 /// preventing double-retry), failure handler, and managed Stop handle.
@@ -80,6 +80,9 @@ let createEnvelopeStoreMemWithOptions
     // State stored strictly inside the mailbox loop: streams map, subscribers map, monotonic global position
     let initialStreams = ImmutableDictionary<string, ImmutableArray<StoredEvent>>.Empty
     let initialSubs = ImmutableDictionary<Guid, Subscriber>.Empty
+    let postGate = obj ()
+    let mutable isStopped = false
+    let mutable stopTaskOpt: Task<unit> option = None
 
     // Helpers to build Position and EnvelopedEvent
     let positionOf (se: StoredEvent) : Position =
@@ -260,8 +263,11 @@ let createEnvelopeStoreMemWithOptions
         let rec deliverWithRetry (ev: EnvelopedEvent) (attempt: int) =
             task {
                 try
-                    let! _ = (handler ev)
-                    ()
+                    match! handler ev with
+                    | Ok() -> ()
+                    | Error appErr ->
+                        eprintfn
+                            $"[EnvelopeStoreMem] Subscriber handler error for EventType={ev.Envelope.EventType} EventId={ev.Envelope.EventId}: {appErr.Message}"
                 with
                 | :? OperationCanceledException -> ()
                 | ex ->
@@ -289,7 +295,9 @@ let createEnvelopeStoreMemWithOptions
                         let! msg = subInbox.Receive()
 
                         match msg with
-                        | StopDelivery -> return ()
+                        | StopDelivery drained ->
+                            drained.TrySetResult() |> ignore
+                            return ()
                         | Deliver ev ->
                             do! deliverWithRetry ev 1 |> Async.AwaitTask
                             return! deliverLoop()
@@ -312,10 +320,30 @@ let createEnvelopeStoreMemWithOptions
 
                     match msg with
                     | Stop reply ->
-                        for kv in subs do
-                            kv.Value.Post StopDelivery
+                        // Post StopDelivery and fail queued requests inside store.agent; caller awaits drain OUTSIDE
+                        // so a draining subscriber calling ReadStream/Publish can never deadlock store.agent.
+                        let drainTasks =
+                            subs.Values
+                            |> Seq.map(fun sub ->
+                                let drained = TaskCompletionSource<unit>(TaskCreationOptions.RunContinuationsAsynchronously)
+                                sub.Post(StopDelivery drained)
+                                drained.Task)
+                            |> Seq.toArray
 
-                        reply.SetResult()
+                        while inbox.CurrentQueueLength > 0 do
+                            match! inbox.Receive() with
+                            | Append(_, _, _, r)
+                            | AppendAtomicOutbox(_, _, _, _, _, r) -> r.TrySetResult(Error(InfrastructureError.Cancelled "EnvelopeStoreMem stopped.")) |> ignore
+                            | ReadStream(_, _, _, r)
+                            | ReadAll(_, _, r)
+                            | ReadLast(_, _, r) -> r.TrySetResult(Error(InfrastructureError.Cancelled "EnvelopeStoreMem stopped.")) |> ignore
+                            | GetLastRevision(_, r) -> r.TrySetResult(Error(InfrastructureError.Cancelled "EnvelopeStoreMem stopped.")) |> ignore
+                            | Subscribe(_, _, _, r) -> r.TrySetResult(Error(InfrastructureError.Cancelled "EnvelopeStoreMem stopped.")) |> ignore
+                            | Unsubscribe(_, r) -> r.TrySetResult(Task.FromResult()) |> ignore
+                            | ClearStream(_, r) -> r.TrySetResult(Error(InfrastructureError.Cancelled "EnvelopeStoreMem stopped.")) |> ignore
+                            | Stop r -> r.TrySetResult([||]) |> ignore
+
+                        reply.TrySetResult drainTasks |> ignore
                         return ()
 
                     | Append(streamName, envelopes, expected, reply) ->
@@ -471,13 +499,24 @@ let createEnvelopeStoreMemWithOptions
                                     Id = id
                                     Unsubscribe =
                                         fun () ->
-                                            let unsubTcs =
-                                                TaskCompletionSource<unit>(
-                                                    TaskCreationOptions.RunContinuationsAsynchronously
-                                                )
+                                            task {
+                                                let unsubTcs =
+                                                    TaskCompletionSource<Task<unit>>(
+                                                        TaskCreationOptions.RunContinuationsAsynchronously
+                                                    )
 
-                                            inbox.Post(Unsubscribe(id, unsubTcs))
-                                            unsubTcs.Task
+                                                let posted =
+                                                    lock postGate (fun () ->
+                                                        if isStopped then
+                                                            false
+                                                        else
+                                                            inbox.Post(Unsubscribe(id, unsubTcs))
+                                                            true)
+
+                                                if posted then
+                                                    let! drainTask = unsubTcs.Task
+                                                    do! drainTask
+                                            }
                                 }
 
                             reply.SetResult(Ok handle)
@@ -487,12 +526,16 @@ let createEnvelopeStoreMemWithOptions
                             return! loop streams subs nextGlobalPos
 
                     | Unsubscribe(id, reply) ->
-                        match subs.TryGetValue id with
-                        | true, sub -> sub.Post StopDelivery
-                        | _ -> ()
+                        let drainTask =
+                            match subs.TryGetValue id with
+                            | true, sub ->
+                                let drained = TaskCompletionSource<unit>(TaskCreationOptions.RunContinuationsAsynchronously)
+                                sub.Post(StopDelivery drained)
+                                drained.Task
+                            | _ -> Task.FromResult()
 
                         let newSubs = subs.Remove id
-                        reply.SetResult()
+                        reply.TrySetResult drainTask |> ignore
                         return! loop streams newSubs nextGlobalPos
 
                     | ClearStream(streamName, reply) ->
@@ -509,22 +552,39 @@ let createEnvelopeStoreMemWithOptions
 
             loop initialStreams initialSubs 0L)
 
+    let postResult
+        (ct: CancellationToken)
+        (cancelMsg: string)
+        (mkMsg: TaskCompletionSource<Result<'T, InfrastructureError>> -> Msg)
+        : TaskResult<'T, InfrastructureError> =
+        if ct.IsCancellationRequested then
+            TaskResult.fail(InfrastructureError.Cancelled cancelMsg)
+        else
+            let tcs =
+                TaskCompletionSource<Result<'T, InfrastructureError>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously
+                )
+
+            let posted =
+                lock postGate (fun () ->
+                    if isStopped then
+                        false
+                    else
+                        agent.Post(mkMsg tcs)
+                        true)
+
+            if posted then
+                tcs.Task
+            else
+                TaskResult.fail(InfrastructureError.Cancelled "EnvelopeStoreMem stopped.")
+
     let publish
         (streamName: string)
         (envs: Envelope list)
         (expected: ExpectedRevision)
         (ct: CancellationToken)
         : TaskResult<AppendResult, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<AppendResult, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(Append(streamName, envs, expected, tcs))
-            tcs.Task
+        postResult ct "Cancelled" (fun tcs -> Append(streamName, envs, expected, tcs))
 
     let publishSingle
         (streamName: string)
@@ -542,16 +602,8 @@ let createEnvelopeStoreMemWithOptions
         (expected: ExpectedRevision)
         (ct: CancellationToken)
         : TaskResult<AppendResult, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<AppendResult, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(AppendAtomicOutbox(streamName, envs, outboxStream, outboxEnvelopes, expected, tcs))
-            tcs.Task
+        postResult ct "Cancelled" (fun tcs ->
+            AppendAtomicOutbox(streamName, envs, outboxStream, outboxEnvelopes, expected, tcs))
 
     let readStream
         (streamName: string)
@@ -559,97 +611,62 @@ let createEnvelopeStoreMemWithOptions
         (count: int option)
         (ct: CancellationToken)
         : TaskResult<EnvelopedEvent list, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(ReadStream(streamName, position, count, tcs))
-            tcs.Task
+        postResult ct "Cancelled" (fun tcs -> ReadStream(streamName, position, count, tcs))
 
     let readAll
         (posOpt: Position option)
         (count: int option)
         (ct: CancellationToken)
         : TaskResult<EnvelopedEvent list, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(ReadAll(posOpt, count, tcs))
-            tcs.Task
+        postResult ct "Cancelled" (fun tcs -> ReadAll(posOpt, count, tcs))
 
     let readLast
         (streamName: string)
         (count: int64 option)
         (ct: CancellationToken)
         : TaskResult<EnvelopedEvent list, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<EnvelopedEvent list, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(ReadLast(streamName, count, tcs))
-            tcs.Task
+        postResult ct "Cancelled" (fun tcs -> ReadLast(streamName, count, tcs))
 
     let getLastRevision
         (streamName: string)
         (ct: CancellationToken)
         : TaskResult<Position option, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<Position option, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(GetLastRevision(streamName, tcs))
-            tcs.Task
+        postResult ct "Cancelled" (fun tcs -> GetLastRevision(streamName, tcs))
 
     let subscribe
+        (_consumerName: string option)
         (mode: SubscriptionMode)
         (startPos: Position option)
         (handler: EnvelopedEventHandler)
         (ct: CancellationToken)
         : TaskResult<SubscriptionHandle, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<SubscriptionHandle, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(Subscribe(mode, startPos, handler, tcs))
-            tcs.Task
+        postResult ct "EnvelopeStoreMem.Subscribe: Cancelled" (fun tcs -> Subscribe(mode, startPos, handler, tcs))
 
     let clearStream (streamName: string) (ct: CancellationToken) : TaskResult<unit, InfrastructureError> =
-        if ct.IsCancellationRequested then
-            TaskResult.fail(InfrastructureError.EventStore "Cancelled")
-        else
-            let tcs =
-                TaskCompletionSource<Result<unit, InfrastructureError>>(
-                    TaskCreationOptions.RunContinuationsAsynchronously
-                )
-
-            agent.Post(ClearStream(streamName, tcs))
-            tcs.Task
+        postResult ct "Cancelled" (fun tcs -> ClearStream(streamName, tcs))
 
     let stop (_ct: CancellationToken) : Task<unit> =
-        let tcs = TaskCompletionSource<unit>(TaskCreationOptions.RunContinuationsAsynchronously)
-        agent.Post(Stop tcs)
-        tcs.Task
+        let stopTask =
+            lock postGate (fun () ->
+                match stopTaskOpt with
+                | Some existing -> existing
+                | None ->
+                    isStopped <- true
+                    let tcs = TaskCompletionSource<Task<unit> array>(TaskCreationOptions.RunContinuationsAsynchronously)
+                    agent.Post(Stop tcs)
+
+                    let t =
+                        task {
+                            let! drainTasks = tcs.Task
+                            if drainTasks.Length > 0 then
+                                let! (_: unit array) = Task.WhenAll drainTasks
+                                return ()
+                        }
+
+                    stopTaskOpt <- Some t
+                    t)
+
+        stopTask
 
     let ops =
         {
