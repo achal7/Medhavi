@@ -208,21 +208,21 @@
       ]
     }
   ],
-  "SourceReliabilities": {
-    "SAP-ERP-EMEA": 0.98,
-    "WMS-WEST": 0.96,
-    "WMS-VIENNA": 0.95,
-    "WMS-MUNICH": 0.96,
-    "EDI-GATEWAY-01": 0.95,
-    "EDI-TITAN-CLOUD": 0.96,
-    "EDI-GLOBAL-LOG": 0.95,
-    "EDI-APEX-DATA": 0.94,
-    "PORTAL-B2B": 0.92,
-    "PORTAL-NORDIC": 0.93,
-    "PORTAL-GLOBAL": 0.93,
-    "MES-ASSEMBLY-01": 0.97,
-    "MES-ASSEMBLY": 0.97,
-    "MES-BATTERY": 0.97,
-    "EDI-UNVERIFIED-FEED": 0.72
-  }
+  "DataSources": [
+    { "SourceSystemId": "SAP-ERP-EMEA", "Reliability": 0.98, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "WMS-WEST", "Reliability": 0.96, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "WMS-VIENNA", "Reliability": 0.95, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "WMS-MUNICH", "Reliability": 0.96, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "EDI-GATEWAY-01", "Reliability": 0.95, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "EDI-TITAN-CLOUD", "Reliability": 0.96, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "EDI-GLOBAL-LOG", "Reliability": 0.95, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "EDI-APEX-DATA", "Reliability": 0.94, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "PORTAL-B2B", "Reliability": 0.92, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "PORTAL-NORDIC", "Reliability": 0.93, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "PORTAL-GLOBAL", "Reliability": 0.93, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "MES-ASSEMBLY-01", "Reliability": 0.97, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "MES-ASSEMBLY", "Reliability": 0.97, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "MES-BATTERY", "Reliability": 0.97, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" },
+    { "SourceSystemId": "EDI-UNVERIFIED-FEED", "Reliability": 0.72, "Provenance": "SeedBaseline:ReferenceCatalog.json", "State": "Active" }
+  ]
 }

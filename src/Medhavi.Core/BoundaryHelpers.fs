@@ -13,8 +13,7 @@ let adaptQuery<'Entity, 'DomainId, 'Err>
     (q: Medhavi.Foundation.Contracts.QueryService<'Entity, 'DomainId>)
     : Medhavi.Contracts.QueryService<'Entity, string> =
     let invalidId rawId err =
-        ApplicationError.validation [ "id", $"Invalid identifier '{rawId}': %A{err}" ]
-        |> mapAppErrorToApiError
+        ApplicationError.validation [ ("id", $"Invalid identifier '{rawId}': %A{err}") ] |> mapAppErrorToApiError
 
     {
         GetAll = q.GetAll

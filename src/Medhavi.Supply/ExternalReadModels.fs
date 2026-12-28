@@ -80,7 +80,7 @@ type MasterDataRefSlice =
         Calendars: Map<string, CalendarSlice>
         TimeZones: Set<string>
         PlanningPeriods: Map<string, string>
-        SourceReliabilities: Map<string, decimal>
+        DataSources: Map<string, decimal * string>
         ActiveBomsByParent: Map<ItemId, BomSlice list>
         ActiveLanes: ActiveLaneSlice list
         ActiveLanesByDestination: Map<LocationId, ActiveLaneSlice list>
@@ -232,24 +232,43 @@ let private parseTimeZones
 
         loop Set.empty timeZones
 
-let private validateSourceReliabilities
-    (sourceReliabilities: Map<string, decimal>)
-    : Result<Map<string, decimal>, ApplicationError> =
-    if isNull(box sourceReliabilities) then
-        Error(serializationError "BN-M-001 SourceReliabilities map cannot be null.")
+let private parseDataSources
+    (dataSources: Medhavi.Contracts.SemanticModel.DataSourceRegistration list)
+    : Result<Map<string, decimal * string>, ApplicationError> =
+    if isNull(box dataSources) then
+        Error(serializationError "BN-M-001 DataSources list cannot be null.")
     else
-        let rec loop (remaining: (string * decimal) list) =
+        let rec loop (acc: Map<string, decimal * string>) (remaining: Medhavi.Contracts.SemanticModel.DataSourceRegistration list) =
             match remaining with
-            | [] -> Ok sourceReliabilities
-            | (src, score) :: tail ->
-                if String.IsNullOrWhiteSpace src then
-                    Error(serializationError "BN-M-001 SourceReliabilities contains an empty source key.")
-                elif score < 0m || score > 1m then
-                    Error(serializationError $"BN-M-001 SourceReliability '{src}' score {score} must be in [0, 1].")
-                else
-                    loop tail
+            | [] -> Ok acc
+            | ds :: tail ->
+                let srcId = if isNull ds.SourceSystemId then "" else ds.SourceSystemId.Trim()
+                let prov = if isNull ds.Provenance then "" else ds.Provenance.Trim()
+                let stateNorm = if isNull ds.State then "" else ds.State.Trim().ToLowerInvariant()
 
-        sourceReliabilities |> Map.toList |> loop
+                if String.IsNullOrWhiteSpace srcId then
+                    Error(serializationError "BN-M-001 DataSources contains an empty SourceSystemId.")
+                elif String.IsNullOrWhiteSpace prov then
+                    Error(serializationError $"BN-M-001 DataSource '{srcId}' provenance cannot be empty.")
+                elif ds.Reliability < 0m || ds.Reliability > 1m then
+                    Error(serializationError $"BN-M-001 DataSource '{srcId}' reliability {ds.Reliability} must be in [0, 1].")
+                elif Map.containsKey srcId acc then
+                    Error(serializationError $"BN-M-001 contains duplicate DataSource identifier '{srcId}'.")
+                else
+                    match stateNorm with
+                    | "active" -> loop (Map.add srcId (ds.Reliability, "Active") acc) tail
+                    | "inactive" -> loop (Map.add srcId (ds.Reliability, "Inactive") acc) tail
+                    | "retired" -> loop (Map.add srcId (ds.Reliability, "Retired") acc) tail
+                    | other -> Error(serializationError $"BN-M-001 DataSource '{srcId}' invalid State '{other}'.")
+
+        loop Map.empty dataSources
+
+let tryActiveSourceReliability (dataSources: Map<string, decimal * string>) (src: string) : Result<decimal, ApplicationError> =
+    match Map.tryFind src dataSources with
+    | None -> Error(ApplicationError.Domain(DomainError.notFound("SourceReliability", src)))
+    | Some(_, state) when state <> "Active" ->
+        Error(ApplicationError.Domain(DomainError.conflict $"DataSource '{src}' is not Active (State = '{state}')."))
+    | Some(score, _) -> Ok score
 
 let private parseBomLines
     (bomId: string)
@@ -385,8 +404,8 @@ let parseMasterDataRefSlice
                                     (fun p -> Ok p.State)
                                     catalog.PlanningPeriods
                                 |> Result.bind(fun periods ->
-                                    validateSourceReliabilities catalog.SourceReliabilities
-                                    |> Result.bind(fun reliabilities ->
+                                    parseDataSources catalog.DataSources
+                                    |> Result.bind(fun dataSources ->
                                         parseActiveBoms catalog.Boms
                                         |> Result.bind(fun activeBoms ->
                                             parseActiveLanes catalog.TransportationLanes
@@ -400,7 +419,7 @@ let parseMasterDataRefSlice
                                                     Calendars = calendars
                                                     TimeZones = timeZones
                                                     PlanningPeriods = periods
-                                                    SourceReliabilities = reliabilities
+                                                    DataSources = dataSources
                                                     ActiveBomsByParent = activeBoms
                                                     ActiveLanes = activeLanes
                                                     ActiveLanesByDestination = byDest
@@ -424,27 +443,6 @@ let private ensureUniqueList<'T when 'T: comparison>
                     loop (Set.add item seen) tail
 
         loop Set.empty items
-
-let private computeSupplyPictureFingerprint (notif: EnterprisePicturePublishedNotification) : string =
-    use ms = new MemoryStream()
-    appendLengthPrefixed ms (PlanningScopeId.value notif.PlanningScopeId)
-    appendLengthPrefixed ms (string notif.Version)
-
-    appendLengthPrefixed
-        ms
-        ((Timestamp.value notif.PublicationTime).ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))
-
-    appendLengthPrefixed ms (string notif.SupplyReferences.Length)
-
-    for id in notif.SupplyReferences do
-        appendLengthPrefixed ms (SupplyId.value id)
-
-    appendLengthPrefixed ms (string notif.InventoryReferences.Length)
-
-    for id in notif.InventoryReferences do
-        appendLengthPrefixed ms (InventoryId.toString id)
-
-    SHA256.HashData(ms.ToArray()) |> Convert.ToHexString
 
 let private computeAllocationFingerprint (snap: InventoryAllocationSnapshot) : string =
     use ms = new MemoryStream()
@@ -598,12 +596,10 @@ let enterprisePictureFold: ReplicaFold<Map<PlanningScopeId, VersionedSnapshot<Su
                                 $"BN-C-001 envelope OccurrenceNumber {env.Envelope.OccurrenceNumber} does not match Version {notif.Version}."
                         )
                     else
-                        let fp = computeSupplyPictureFingerprint notif
-
                         SnapshotHeader.create
                             (VersionOnly(int64 notif.Version))
                             (Timestamp.value notif.PublicationTime)
-                            (Some fp)
+                            (Some notif.ContentFingerprint)
                         |> Result.map(fun header -> notif.PlanningScopeId, header)
             Compare = SnapshotOrder.compareVersionWithFingerprint
             Project =
@@ -712,7 +708,7 @@ let createEnterprisePictureReplica (runtime: ModuleRuntime.ModuleRuntime) =
         runtime
         EnterprisePictureReplicaName
         (SubscriptionMode.Stream EnterprisePictureStream)
-        WholeReplica
+        PerKeyQuarantine
         enterprisePictureFold
 
 let createForecastSnapshotReplica (runtime: ModuleRuntime.ModuleRuntime) =
@@ -720,7 +716,7 @@ let createForecastSnapshotReplica (runtime: ModuleRuntime.ModuleRuntime) =
         runtime
         ForecastSnapshotReplicaName
         (SubscriptionMode.Stream ForecastPublicationSnapshotContract.streamName)
-        WholeReplica
+        PerKeyQuarantine
         forecastSnapshotFold
 
 let createAllocationSnapshotReplica (runtime: ModuleRuntime.ModuleRuntime) =
@@ -728,7 +724,7 @@ let createAllocationSnapshotReplica (runtime: ModuleRuntime.ModuleRuntime) =
         runtime
         AllocationSnapshotReplicaName
         (SubscriptionMode.Stream InventoryAllocationSnapshotContract.streamName)
-        WholeReplica
+        PerKeyQuarantine
         allocationSnapshotFold
 
 let createForecastPublishedVersionReplica (runtime: ModuleRuntime.ModuleRuntime) =
@@ -736,7 +732,7 @@ let createForecastPublishedVersionReplica (runtime: ModuleRuntime.ModuleRuntime)
         runtime
         ForecastPublishedVersionReplicaName
         (SubscriptionMode.Stream ForecastPublishedStream)
-        WholeReplica
+        PerKeyQuarantine
         forecastPublishedVersionFold
 
 let requireMasterData

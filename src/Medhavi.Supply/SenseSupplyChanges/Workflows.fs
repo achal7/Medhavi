@@ -112,12 +112,13 @@ let createNotificationNodeWorkflow
                           Timestamp = Timestamp.value agg.UpdatedTimestamp }
 
                     return!
-                        dispatchNotification
+                        dispatchNotificationWithOccurrence
                             deps.DispatchEnvelope
                             BusinessNotifications.supplyChangeAssessmentUpdatedNotification.Id
                             Capabilities.senseSupplyChanges.Id
                             "SupplyChangeAssessment"
                             envelope.AggregateId
+                            envelope.OccurrenceNumber
                             notif
                 | Error decodeErr ->
                     return

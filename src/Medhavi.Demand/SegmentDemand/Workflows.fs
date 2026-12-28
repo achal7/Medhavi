@@ -160,6 +160,7 @@ let createPlanningClassificationNotificationNodeWorkflow
     (ct: CancellationToken)
     : TaskResult<IDisposable, ApplicationError> =
     let dispatchFromAssignment
+        (occurrenceNumber: int64)
         (assignment: PlanningClassificationAssignment)
         (evt: AssignmentChangeEvent)
         : TaskResult<unit, ApplicationError> =
@@ -179,19 +180,21 @@ let createPlanningClassificationNotificationNodeWorkflow
                 Timestamp = assignment.LastUpdated
             }
 
-        dispatchNotification
+        dispatchNotificationWithOccurrence
             deps.DispatchEnvelope
             ArsIdentifiers.BusinessNotifications.planningClassificationChanged.Id
             ArsIdentifiers.Capabilities.segmentDemand.Id
             ArsIdentifiers.SemanticObjects.planningClassificationAssignment.Id
             dto.AssignmentId
+            occurrenceNumber
             notif
 
     let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
         task {
             match deps.ClassificationEventCodec.Decode envelope.DataJson with
             | Ok(PlanningClassificationAssigned(ass, _, evt))
-            | Ok(PlanningClassificationOverridden(ass, _, evt)) -> return! dispatchFromAssignment ass evt
+            | Ok(PlanningClassificationOverridden(ass, _, evt)) ->
+                return! dispatchFromAssignment envelope.OccurrenceNumber ass evt
             | Error err ->
                 return
                     Error(

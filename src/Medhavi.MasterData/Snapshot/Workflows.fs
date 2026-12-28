@@ -156,7 +156,7 @@ let prepareCatalog
                 LoadedAt = loadedAt
                 PublishedTs = publishedTs
                 Summary = summary
-                ReadView = buildReadView summary doc
+                ReadView = buildReadView summary validated doc
             }
     }
 
@@ -208,16 +208,24 @@ let publishSnapshot
                 |> Result.mapError(fun encErr -> serFailure moduleName $"BN-M-001: {encErr}")
                 |> TaskResult.ofResult
 
-            // Wire contract version (3), distinct from snapshot release CatalogVersion.
+            // Wire contract version (4), distinct from snapshot release CatalogVersion.
             let notifEnv =
-                stampedEnvelope
-                    MasterDataNotificationContracts.catalogPublished.NotificationId
-                    $"catalog-v{releaseVer}"
-                    (int64 releaseVer)
-                    MasterDataNotificationContracts.catalogPublished.OwnerCapabilityId
-                    notifJson
-                    MasterDataNotificationContracts.catalogPublished.SchemaVersion
-                    prepared.LoadedAt
+                { stampedEnvelope
+                      MasterDataNotificationContracts.catalogPublished.NotificationId
+                      $"catalog-v{releaseVer}"
+                      (int64 releaseVer)
+                      MasterDataNotificationContracts.catalogPublished.OwnerCapabilityId
+                      notifJson
+                      MasterDataNotificationContracts.catalogPublished.SchemaVersion
+                      prepared.LoadedAt with
+                    Metadata =
+                        Map
+                            [
+                                EnvelopeMetadataKeys.CatalogVersion, string releaseVer
+                                EnvelopeMetadataKeys.ContentFingerprint, ContentFingerprint.value prepared.Fingerprint
+                                EnvelopeMetadataKeys.NotificationSchemaVersion, string MasterDataNotificationContracts.catalogPublished.SchemaVersion
+                            ]
+                }
 
             do!
                 platform.EventTransport.PublishAtomicOutbox

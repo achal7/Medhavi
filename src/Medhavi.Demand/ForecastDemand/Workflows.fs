@@ -122,13 +122,14 @@ let createForecastNotificationNodeWorkflow
     (deps: ForecastDemandWorkflowDependencies)
     (ct: CancellationToken)
     : TaskResult<IDisposable, ApplicationError> =
-    let dispatch bnId aggId payload =
-        dispatchNotification
+    let dispatch occNum bnId aggId payload =
+        dispatchNotificationWithOccurrence
             deps.DispatchEnvelope
             bnId
             ArsIdentifiers.Capabilities.forecastDemand.Id
             ArsIdentifiers.SemanticObjects.forecastPublication.Id
             aggId
+            occNum
             payload
 
     let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
@@ -147,7 +148,7 @@ let createForecastNotificationNodeWorkflow
                         HorizonEnd = pub.HorizonEnd
                     }
 
-                return! dispatch ArsIdentifiers.BusinessNotifications.forecastGenerationEstablished.Id pubId notif
+                return! dispatch envelope.OccurrenceNumber ArsIdentifiers.BusinessNotifications.forecastGenerationEstablished.Id pubId notif
 
             | Ok(ForecastOverrideRecorded(pub, ovr)) ->
                 let pubId = ForecastPublicationId.value pub.PublicationId
@@ -165,7 +166,7 @@ let createForecastNotificationNodeWorkflow
                         Timestamp = ovr.Timestamp
                     }
 
-                return! dispatch ArsIdentifiers.BusinessNotifications.forecastOverrideApplied.Id pubId notif
+                return! dispatch envelope.OccurrenceNumber ArsIdentifiers.BusinessNotifications.forecastOverrideApplied.Id pubId notif
 
             | Ok(ForecastPublicationPublished(pub, verNum, pubTime)) ->
                 let pubId = ForecastPublicationId.value pub.PublicationId
@@ -208,7 +209,7 @@ let createForecastNotificationNodeWorkflow
                         }
 
                     // Publish full snapshot strictly before header-only BN-D-011 so consumers never observe a version ahead of its lines.
-                    match! dispatch ForecastPublicationSnapshotContract.eventType pubId snapshot with
+                    match! dispatch envelope.OccurrenceNumber ForecastPublicationSnapshotContract.eventType pubId snapshot with
                     | Error err -> return Error err
                     | Ok() ->
                         let notif: ForecastPublishedNotification =
@@ -224,7 +225,7 @@ let createForecastNotificationNodeWorkflow
                                 ConfidenceIndex = activeVersion.ConfidenceIndex
                             }
 
-                        return! dispatch ArsIdentifiers.BusinessNotifications.forecastPublished.Id pubId notif
+                        return! dispatch envelope.OccurrenceNumber ArsIdentifiers.BusinessNotifications.forecastPublished.Id pubId notif
 
             | Ok(ForecastPublicationSuppressed(pub, reason)) ->
                 let pubId = ForecastPublicationId.value pub.PublicationId
@@ -236,7 +237,7 @@ let createForecastNotificationNodeWorkflow
                         Reason = reason
                     }
 
-                return! dispatch ArsIdentifiers.BusinessNotifications.forecastPublicationSuppressed.Id pubId notif
+                return! dispatch envelope.OccurrenceNumber ArsIdentifiers.BusinessNotifications.forecastPublicationSuppressed.Id pubId notif
 
             | Ok(ChampionModelSelected _)
             | Ok(ForecastProjectionProduced _)

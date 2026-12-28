@@ -164,18 +164,46 @@ module PictureNotification =
                                         ChangeDetails = Map.empty
                                     }
 
+                            let appendPart (ms: IO.MemoryStream) (value: string) =
+                                let bytes = Text.Encoding.UTF8.GetBytes value
+                                let lenBytes = BitConverter.GetBytes bytes.Length
+                                ms.Write(lenBytes, 0, lenBytes.Length)
+                                ms.Write(bytes, 0, bytes.Length)
+
+                            let contentFingerprint =
+                                use ms = new IO.MemoryStream()
+                                appendPart ms (PlanningScopeId.value scopeId)
+                                appendPart ms (string publishedNum)
+                                appendPart ms ((Timestamp.value pubTime).ToUniversalTime().ToString("O", Globalization.CultureInfo.InvariantCulture))
+                                appendPart ms (string cur.DemandReferences.Length)
+                                for id in cur.DemandReferences do appendPart ms (DemandId.value id)
+                                appendPart ms (string cur.SupplyReferences.Length)
+                                for id in cur.SupplyReferences do appendPart ms (SupplyId.value id)
+                                appendPart ms (string cur.InventoryReferences.Length)
+                                for id in cur.InventoryReferences do appendPart ms (InventoryId.toString id)
+                                Security.Cryptography.SHA256.HashData(ms.ToArray()) |> Convert.ToHexString
+
                             let notif: EnterprisePicturePublishedNotification =
                                 {
                                     PlanningScopeId = scopeId
                                     Version = publishedNum
                                     SupersededVersion = supersededOpt
                                     PublicationTime = pubTime
+                                    ContentFingerprint = contentFingerprint
                                     MaterialChangeSummary = materialSummary
                                     PeriodicRefreshFlag = false
                                     DemandReferences = cur.DemandReferences
                                     SupplyReferences = cur.SupplyReferences
                                     InventoryReferences = cur.InventoryReferences
                                 }
+
+                            let metadata =
+                                Map
+                                    [
+                                        EnvelopeMetadataKeys.PictureVersion, string publishedNum
+                                        EnvelopeMetadataKeys.ContentFingerprint, contentFingerprint
+                                        EnvelopeMetadataKeys.NotificationSchemaVersion, string CoreNotificationContracts.enterprisePicturePublished.SchemaVersion
+                                    ]
 
                             match Medhavi.Foundation.Codec.json.Encode notif with
                             | Ok json ->
@@ -187,7 +215,9 @@ module PictureNotification =
                                         PlanningScopeId.value scopeId,
                                         int64 publishedNum,
                                         Capabilities.enterprisePictureManagement.Id,
-                                        json
+                                        json,
+                                        metadata = metadata,
+                                        version = CoreNotificationContracts.enterprisePicturePublished.SchemaVersion
                                     )
 
                                 return! deps.DispatchEnvelope env

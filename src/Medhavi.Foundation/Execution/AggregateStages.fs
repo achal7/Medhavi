@@ -195,7 +195,7 @@ let persist
                     makeKnowledge(
                         ArchitecturalKnowledge.ofError
                             "MissingDecision"
-                            [ "Reason", box "Persist stage invoked without a prior decision." ]
+                            [ ("Reason", box "Persist stage invoked without a prior decision.") ]
                     )
 
                 return
@@ -330,7 +330,7 @@ let publishKnowledge
                     makeKnowledge(
                         ArchitecturalKnowledge.ofError
                             "MissingAggregateState"
-                            [ "Reason", box "Command completed without aggregate state." ]
+                            [ ("Reason", box "Command completed without aggregate state.") ]
                     )
 
                 return
@@ -343,7 +343,7 @@ let publishKnowledge
                     makeKnowledge(
                         ArchitecturalKnowledge.ofBusinessEvent
                             "CommandCompleted"
-                            [ "CorrelationId", box exec.Context.ExecutionCtx.CorrelationId ]
+                            [ ("CorrelationId", box exec.Context.ExecutionCtx.CorrelationId) ]
                     )
 
                 return Complete(Completed state, [ knowledge ])

@@ -13,22 +13,26 @@ let measure (operationName: string) (operation: unit -> 'T) : 'T * PerformanceMe
         sw.Stop()
 
         let measurement =
-            { OperationName = operationName
-              Duration = sw.Elapsed
-              Success = true
-              Timestamp = SystemTimestamp.now
-              Properties = Map.empty }
+            {
+                OperationName = operationName
+                Duration = sw.Elapsed
+                Success = true
+                Timestamp = SystemTimestamp.now
+                Properties = Map.empty
+            }
 
         (result, measurement)
     with ex ->
         sw.Stop()
 
         let _ =
-            { OperationName = operationName
-              Duration = sw.Elapsed
-              Success = false
-              Timestamp = SystemTimestamp.now
-              Properties = Map.ofList [ "Error", box ex.Message ] }
+            {
+                OperationName = operationName
+                Duration = sw.Elapsed
+                Success = false
+                Timestamp = SystemTimestamp.now
+                Properties = Map.ofList [ ("Error", box ex.Message) ]
+            }
 
         reraise()
 
@@ -44,22 +48,26 @@ let measureAsync
             sw.Stop()
 
             let measurement =
-                { OperationName = operationName
-                  Duration = sw.Elapsed
-                  Success = true
-                  Timestamp = SystemTimestamp.now
-                  Properties = Map.empty }
+                {
+                    OperationName = operationName
+                    Duration = sw.Elapsed
+                    Success = true
+                    Timestamp = SystemTimestamp.now
+                    Properties = Map.empty
+                }
 
             return Ok(result, measurement)
         with ex ->
             sw.Stop()
 
             let _ =
-                { OperationName = operationName
-                  Duration = sw.Elapsed
-                  Success = false
-                  Timestamp = SystemTimestamp.now
-                  Properties = Map.ofList [ "Error", box ex.Message ] }
+                {
+                    OperationName = operationName
+                    Duration = sw.Elapsed
+                    Success = false
+                    Timestamp = SystemTimestamp.now
+                    Properties = Map.ofList [ ("Error", box ex.Message) ]
+                }
 
             return Error(ApplicationError.fromException ex)
     }

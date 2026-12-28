@@ -95,6 +95,7 @@ let createPlanningPriorityNotificationNodeWorkflow
     (ct: CancellationToken)
     : TaskResult<IDisposable, ApplicationError> =
     let dispatchFromAssignment
+        (occurrenceNumber: int64)
         (assignment: PlanningPriorityAssignment)
         (evt: PriorityChangeEvent)
         : TaskResult<unit, ApplicationError> =
@@ -113,19 +114,21 @@ let createPlanningPriorityNotificationNodeWorkflow
                 Timestamp = assignment.LastUpdated
             }
 
-        dispatchNotification
+        dispatchNotificationWithOccurrence
             deps.DispatchEnvelope
             ArsIdentifiers.BusinessNotifications.planningPriorityChanged.Id
             ArsIdentifiers.Capabilities.prioritizeDemand.Id
             ArsIdentifiers.SemanticObjects.planningPriorityAssignment.Id
             dto.AssignmentId
+            occurrenceNumber
             notif
 
     let processEnvelope (envelope: Envelope) : TaskResult<unit, ApplicationError> =
         task {
             match deps.PriorityEventCodec.Decode envelope.DataJson with
             | Ok(PlanningPriorityAssigned(ass, _, evt))
-            | Ok(PlanningPriorityOverridden(ass, _, evt)) -> return! dispatchFromAssignment ass evt
+            | Ok(PlanningPriorityOverridden(ass, _, evt)) ->
+                return! dispatchFromAssignment envelope.OccurrenceNumber ass evt
             | Error err ->
                 return
                     Error(

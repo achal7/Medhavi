@@ -16,12 +16,13 @@ type MaterialChangeSummary =
       InventoryChanged: bool
       ChangeDetails: Map<string, string> }
 
-/// BN-C-001: Enterprise Picture Published Notification (CA-C-019, references EV-C-002).
+/// BN-C-001 v2: Enterprise Picture Published Notification (CA-C-019, references EV-C-002).
 type EnterprisePicturePublishedNotification =
     { PlanningScopeId: PlanningScopeId
       Version: int
       SupersededVersion: int option
       PublicationTime: Timestamp
+      ContentFingerprint: string
       MaterialChangeSummary: MaterialChangeSummary
       PeriodicRefreshFlag: bool
       DemandReferences: DemandId list
@@ -80,7 +81,7 @@ module CoreNotificationContracts =
         { NotificationId = "BN-C-001"
           ReferencedEventIds = [ "EV-C-002" ]
           OwnerCapabilityId = "CA-C-019"
-          SchemaVersion = 1
+          SchemaVersion = 2
           Delivery = AtLeastOnce
           Ordering = PerScope
           Timeliness = NearRealTime }

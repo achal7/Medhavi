@@ -146,12 +146,13 @@ module Workflows =
                               ReasonCode = "PositionUpdated" }
 
                         return!
-                            dispatchNotification
+                            dispatchNotificationWithOccurrence
                                 deps.DispatchEnvelope
                                 ArsIdentifiers.BusinessNotifications.inventoryPositionAssessmentChanged.Id
                                 ArsIdentifiers.Capabilities.manageInventory.Id
                                 ArsIdentifiers.SemanticObjects.inventoryPositionAssessment.Id
                                 envelope.AggregateId
+                                envelope.OccurrenceNumber
                                 notif
                     | Error decodeErr ->
                         return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-003.InventoryPositionEvent:{envelope.EventId}: {decodeErr}"))

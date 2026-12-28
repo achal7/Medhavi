@@ -2,10 +2,6 @@
 module Medhavi.Demand.ExternalReadModels
 
 open System
-open System.Globalization
-open System.IO
-open System.Security.Cryptography
-open System.Text
 open System.Threading
 open Medhavi.Common
 open Medhavi.Foundation.Contracts
@@ -33,7 +29,7 @@ type MasterDataRefSlice =
         Customers: Set<CustomerId>
         Locations: Set<LocationId>
         PlanningScopes: Set<PlanningScopeId>
-        SourceReliabilities: Map<string, decimal>
+        DataSources: Map<string, decimal * string>
     }
 
 type DemandPictureSlice = { DemandReferences: DemandId list }
@@ -67,25 +63,44 @@ let private parseIdSet<'Raw, 'Id when 'Id: comparison>
 
         loop Set.empty records
 
-/// Mirrors MasterData/Snapshot/Rules.fs:511-530 (non-blank key, score in [0, 1]).
-let validateSourceReliabilities
-    (sourceReliabilities: Map<string, decimal>)
-    : Result<Map<string, decimal>, ApplicationError> =
-    if isNull(box sourceReliabilities) then
-        Error(serializationError "BN-M-001 SourceReliabilities map cannot be null.")
+/// Mirrors MasterData/Snapshot/Rules.fs (BR-M-002, BR-M-007, PO-M-001).
+let parseDataSources
+    (dataSources: Medhavi.Contracts.SemanticModel.DataSourceRegistration list)
+    : Result<Map<string, decimal * string>, ApplicationError> =
+    if isNull(box dataSources) then
+        Error(serializationError "BN-M-001 DataSources list cannot be null.")
     else
-        let rec loop (remaining: (string * decimal) list) =
+        let rec loop (acc: Map<string, decimal * string>) (remaining: Medhavi.Contracts.SemanticModel.DataSourceRegistration list) =
             match remaining with
-            | [] -> Ok sourceReliabilities
-            | (src, score) :: tail ->
-                if String.IsNullOrWhiteSpace src then
-                    Error(serializationError "BN-M-001 SourceReliabilities contains an empty source key.")
-                elif score < 0m || score > 1m then
-                    Error(serializationError $"BN-M-001 SourceReliability '{src}' score {score} must be in [0, 1].")
-                else
-                    loop tail
+            | [] -> Ok acc
+            | ds :: tail ->
+                let srcId = if isNull ds.SourceSystemId then "" else ds.SourceSystemId.Trim()
+                let prov = if isNull ds.Provenance then "" else ds.Provenance.Trim()
+                let stateNorm = if isNull ds.State then "" else ds.State.Trim().ToLowerInvariant()
 
-        sourceReliabilities |> Map.toList |> loop
+                if String.IsNullOrWhiteSpace srcId then
+                    Error(serializationError "BN-M-001 DataSources contains an empty SourceSystemId.")
+                elif String.IsNullOrWhiteSpace prov then
+                    Error(serializationError $"BN-M-001 DataSource '{srcId}' provenance cannot be empty.")
+                elif ds.Reliability < 0m || ds.Reliability > 1m then
+                    Error(serializationError $"BN-M-001 DataSource '{srcId}' reliability {ds.Reliability} must be in [0, 1].")
+                elif Map.containsKey srcId acc then
+                    Error(serializationError $"BN-M-001 contains duplicate DataSource identifier '{srcId}'.")
+                else
+                    match stateNorm with
+                    | "active" -> loop (Map.add srcId (ds.Reliability, "Active") acc) tail
+                    | "inactive" -> loop (Map.add srcId (ds.Reliability, "Inactive") acc) tail
+                    | "retired" -> loop (Map.add srcId (ds.Reliability, "Retired") acc) tail
+                    | other -> Error(serializationError $"BN-M-001 DataSource '{srcId}' invalid State '{other}'.")
+
+        loop Map.empty dataSources
+
+let tryActiveSourceReliability (dataSources: Map<string, decimal * string>) (src: string) : Result<decimal, ApplicationError> =
+    match Map.tryFind src dataSources with
+    | None -> Error(ApplicationError.Domain(DomainError.notFound("SourceReliability", src)))
+    | Some(_, state) when state <> "Active" ->
+        Error(ApplicationError.Domain(DomainError.conflict $"DataSource '{src}' is not Active (State = '{state}')."))
+    | Some(score, _) -> Ok score
 
 let parseMasterDataRefSlice
     (catalog: Medhavi.Contracts.SemanticModel.MasterDataCatalog)
@@ -110,14 +125,14 @@ let parseMasterDataRefSlice
                     PlanningScopeId.create
                     catalog.PlanningScopes
                 |> Result.bind(fun scopes ->
-                    validateSourceReliabilities catalog.SourceReliabilities
-                    |> Result.map(fun reliabilities ->
+                    parseDataSources catalog.DataSources
+                    |> Result.map(fun dataSources ->
                         {
                             Items = items
                             Customers = customers
                             Locations = locations
                             PlanningScopes = scopes
-                            SourceReliabilities = reliabilities
+                            DataSources = dataSources
                         })))))
 
 /// Validates BN-C-001 DemandReferences are non-null and duplicate-free (matching Core BR rule on Compose).
@@ -135,30 +150,6 @@ let parseDemandPictureSlice (demandRefs: DemandId list) : Result<DemandPictureSl
                     loop (Set.add id seen) tail
 
         loop Set.empty demandRefs
-
-let private appendLengthPrefixed (ms: MemoryStream) (value: string) =
-    let bytes = Encoding.UTF8.GetBytes value
-    let lenBytes = BitConverter.GetBytes bytes.Length
-    ms.Write(lenBytes, 0, lenBytes.Length)
-    ms.Write(bytes, 0, bytes.Length)
-
-/// Deterministic local SHA-256 fingerprint for BN-C-001 (wire payload currently has no ContentFingerprint).
-/// Detects conflicting payloads at equal (PlanningScopeId, Version) while keeping identical replays idempotent.
-let computePictureFingerprint (notif: EnterprisePicturePublishedNotification) : string =
-    use ms = new MemoryStream()
-    appendLengthPrefixed ms (PlanningScopeId.value notif.PlanningScopeId)
-    appendLengthPrefixed ms (string notif.Version)
-
-    appendLengthPrefixed
-        ms
-        ((Timestamp.value notif.PublicationTime).ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))
-
-    appendLengthPrefixed ms (string notif.DemandReferences.Length)
-
-    for id in notif.DemandReferences do
-        appendLengthPrefixed ms (DemandId.value id)
-
-    SHA256.HashData(ms.ToArray()) |> Convert.ToHexString
 
 /// Pure Layer E fold for BN-M-001 (zero Task, threads, or EventTransport).
 let masterDataRefFold: ReplicaFold<VersionedSnapshot<MasterDataRefSlice> option> =
@@ -209,12 +200,10 @@ let enterprisePictureFold: ReplicaFold<Map<PlanningScopeId, VersionedSnapshot<De
                                 $"BN-C-001 envelope OccurrenceNumber {env.Envelope.OccurrenceNumber} does not match Version {notif.Version}."
                         )
                     else
-                        let fp = computePictureFingerprint notif
-
                         SnapshotHeader.create
                             (VersionOnly(int64 notif.Version))
                             (Timestamp.value notif.PublicationTime)
-                            (Some fp)
+                            (Some notif.ContentFingerprint)
                         |> Result.map(fun header -> notif.PlanningScopeId, header)
             Compare = SnapshotOrder.compareVersionWithFingerprint
             Project = fun _env notif -> parseDemandPictureSlice notif.DemandReferences
@@ -237,7 +226,7 @@ let createEnterprisePictureReplica
         runtime
         EnterprisePictureReplicaName
         (SubscriptionMode.Stream EnterprisePictureStream)
-        WholeReplica
+        PerKeyQuarantine
         enterprisePictureFold
 
 let requireMasterData

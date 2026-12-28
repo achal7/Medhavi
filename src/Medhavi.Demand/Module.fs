@@ -294,13 +294,13 @@ let bootstrap
                             ItemId.create entityId
                             |> Result.map(fun id -> Set.contains id slice.Items)
                             |> Result.mapError(fun e ->
-                                ApplicationError.validation [ "entityId", $"Invalid ItemId '{entityId}': %A{e}" ])
+                                ApplicationError.validation [ ("entityId", $"Invalid ItemId '{entityId}': %A{e}") ])
                             |> TaskResult.ofResult
                         | _ ->
                             CustomerId.create entityId
                             |> Result.map(fun id -> Set.contains id slice.Customers)
                             |> Result.mapError(fun e ->
-                                ApplicationError.validation [ "entityId", $"Invalid CustomerId '{entityId}': %A{e}" ])
+                                ApplicationError.validation [ ("entityId", $"Invalid CustomerId '{entityId}': %A{e}") ])
                             |> TaskResult.ofResult
 
                     if not exists then
@@ -312,22 +312,16 @@ let bootstrap
         // Cross-BC ports backed by autonomous local BN-M-001 & BN-C-001 replicated read models + Demand Tier 3 business attributes.
         let basePorts: DemandPorts =
             {
-                IsItemExists =
-                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Items)
-                IsLocationExists =
-                    fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Locations)
+                IsItemExists = fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Items)
+                IsLocationExists = fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.Locations)
                 IsPlanningScopeExists =
                     fun id -> requireMd() |> TaskResult.map(fun slice -> Set.contains id slice.PlanningScopes)
                 SourceReliability =
                     fun src ->
                         requireMd()
                         |> TaskResult.bind(fun slice ->
-                            match Map.tryFind src slice.SourceReliabilities with
-                            | Some score -> TaskResult.return' score
-                            | None ->
-                                TaskResult.fail(
-                                    ApplicationError.Domain(DomainError.notFound("SourceReliability", src))
-                                ))
+                            ExternalReadModels.tryActiveSourceReliability slice.DataSources src
+                            |> TaskResult.ofResult)
                 GetHistoricalObservations =
                     fun scopeId lookbackWindow asOf ->
                         // Note: SE-D-001 DemandObservation is enterprise-wide (has no PlanningScopeId);

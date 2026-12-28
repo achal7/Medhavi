@@ -42,9 +42,11 @@ let createApi (view: CatalogReadView) : MasterDataModuleApi =
         GetLanes = fun () -> Task.FromResult view.Lanes
         GetSourceReliability =
             fun source ->
-                match Lookups.trySourceReliability view.SourceReliabilities source with
+                match Lookups.trySourceReliability view.DataSources source with
                 | Ok score -> Task.FromResult(Ok score)
-                | Error _ -> Task.FromResult(Error(ApiError.notFound "DataSource" source))
+                | Error appErr ->
+                    let code, msg, details = ApplicationError.toBoundaryError appErr
+                    Task.FromResult(Error(ApiError.create code msg details))
     }
 
 let createHealth

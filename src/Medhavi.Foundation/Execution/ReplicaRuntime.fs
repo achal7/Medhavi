@@ -79,6 +79,7 @@ type ReplicaHealthSnapshot =
     {
         Name: string
         Readiness: ReplicaCellState<SnapshotSummary>
+        Quarantined: Map<string, ApplicationError>
     }
 
 type PoisonScope =
@@ -200,18 +201,29 @@ module ReplicaFold =
                 | Some snap -> Single snap.Header
         }
 
+let quarantineKeyOf (ev: EnvelopedEvent) : string =
+    if not(String.IsNullOrWhiteSpace ev.Envelope.AggregateId) then
+        ev.Envelope.AggregateId
+    else
+        EventId.toString ev.Envelope.EventId
+
 /// Pure cell transition helper (unit-testable with zero threads, Tasks, or EventTransport).
+/// On PerKeyQuarantine, non-retryable errors isolate only the offending key while keeping healthy state served,
+/// and a subsequent valid event for that same key clears the quarantine entry automatically (self-healing).
 let applyEventToCell
     (poisonScope: PoisonScope)
     (fold: ReplicaFold<'S>)
     (cell: ReplicaCellState<'S>)
+    (quarantined: Map<string, ApplicationError>)
     (ev: EnvelopedEvent)
     (markReady: bool)
-    : ReplicaCellState<'S> * Result<unit, ApplicationError> =
+    : ReplicaCellState<'S> * Map<string, ApplicationError> * Result<unit, ApplicationError> =
     match cell with
-    | Poisoned(existingErr, _) -> cell, Error existingErr
+    | Poisoned(existingErr, _) -> cell, quarantined, Error existingErr
     | AwaitingHydration current
     | Ready current ->
+        let key = quarantineKeyOf ev
+
         match fold.Apply current ev with
         | Ok next ->
             let nextCell =
@@ -222,10 +234,16 @@ let applyEventToCell
                     | Ready _ -> Ready next
                     | _ -> AwaitingHydration next
 
-            nextCell, Ok()
+            let nextQuarantined =
+                if Map.containsKey key quarantined then Map.remove key quarantined else quarantined
+
+            nextCell, nextQuarantined, Ok()
         | Error err when not(ApplicationError.isRetryable err) && poisonScope = WholeReplica ->
-            Poisoned(err, fold.Summarize current), Error err
-        | Error err -> cell, Error err
+            Poisoned(err, fold.Summarize current), quarantined, Error err
+        | Error err when not(ApplicationError.isRetryable err) && poisonScope = PerKeyQuarantine ->
+            let nextCell = if markReady then Ready current else cell
+            nextCell, Map.add key err quarantined, Error err
+        | Error err -> cell, quarantined, Error err
 
 type ReplicaHandle<'S> =
     {
@@ -254,12 +272,13 @@ let private hydratePaged
     (poisonScope: PoisonScope)
     (fold: ReplicaFold<'S>)
     (initialState: ReplicaCellState<'S>)
+    (initialQuarantined: Map<string, ApplicationError>)
     (ct: CancellationToken)
-    : Task<ReplicaCellState<'S> * Result<'S, ApplicationError>> =
-    let rec loop (cursor: Position option) (cell: ReplicaCellState<'S>) =
+    : Task<ReplicaCellState<'S> * Map<string, ApplicationError> * Result<'S, ApplicationError>> =
+    let rec loop (cursor: Position option) (cell: ReplicaCellState<'S>) (quarantined: Map<string, ApplicationError>) =
         task {
             if ct.IsCancellationRequested then
-                return cell, Error(ApplicationError.cancelled "Replica hydration cancelled.")
+                return cell, quarantined, Error(ApplicationError.cancelled "Replica hydration cancelled.")
             else
                 let! pageRes =
                     match mode with
@@ -268,33 +287,37 @@ let private hydratePaged
                     | SubscriptionMode.All -> platform.EventTransport.ReadAll cursor (Some defaultPageSize) ct
 
                 match pageRes with
-                | Error infraErr -> return cell, Error(ApplicationError.Infrastructure infraErr)
+                | Error infraErr -> return cell, quarantined, Error(ApplicationError.Infrastructure infraErr)
                 | Ok batch ->
-                    let foldedCell, errOpt =
+                    let foldedCell, nextQuarantined, fatalErrOpt =
                         batch
                         |> List.fold
-                            (fun (st, errAcc) ev ->
+                            (fun (st, qAcc, errAcc) ev ->
                                 match errAcc with
-                                | Some _ -> st, errAcc
+                                | Some _ -> st, qAcc, errAcc
                                 | None ->
-                                    match applyEventToCell poisonScope fold st ev false with
-                                    | nextSt, Ok() -> nextSt, None
-                                    | nextSt, Error e -> nextSt, Some e)
-                            (cell, None)
+                                    match applyEventToCell poisonScope fold st qAcc ev false with
+                                    | nextSt, nextQ, Ok() -> nextSt, nextQ, None
+                                    | nextSt, nextQ, Error e ->
+                                        if poisonScope = PerKeyQuarantine && not(ApplicationError.isRetryable e) then
+                                            nextSt, nextQ, None
+                                        else
+                                            nextSt, nextQ, Some e)
+                            (cell, quarantined, None)
 
-                    match errOpt with
-                    | Some err -> return foldedCell, Error err
+                    match fatalErrOpt with
+                    | Some err -> return foldedCell, nextQuarantined, Error err
                     | None when batch.Length < defaultPageSize ->
                         match foldedCell with
-                        | Poisoned(err, _) -> return foldedCell, Error err
+                        | Poisoned(err, _) -> return foldedCell, nextQuarantined, Error err
                         | AwaitingHydration value
-                        | Ready value -> return Ready value, Ok value
+                        | Ready value -> return Ready value, nextQuarantined, Ok value
                     | None ->
                         let nextCursor = batch |> List.tryLast |> Option.map(fun e -> e.Position)
-                        return! loop nextCursor foldedCell
+                        return! loop nextCursor foldedCell nextQuarantined
         }
 
-    loop None initialState
+    loop None initialState initialQuarantined
 
 /// Creates a hybrid replica (single-writer MailboxProcessor + wait-free Volatile.Read snapshot reads).
 let create
@@ -305,6 +328,7 @@ let create
     (fold: ReplicaFold<'S>)
     : ReplicaHandle<'S> =
     let box = CellBox<ReplicaCellState<'S>>(AwaitingHydration fold.Initial)
+    let quarantinedBox = CellBox<Map<string, ApplicationError>>(Map.empty)
     let disposeCts = new CancellationTokenSource()
     let mutable stopped = 0
 
@@ -317,8 +341,11 @@ let create
                         reply.Reply()
                         return ()
                     | ApplyLiveMsg(ev, reply) ->
-                        let nextCell, res = applyEventToCell poisonScope fold (box.Read()) ev true
+                        let nextCell, nextQ, res =
+                            applyEventToCell poisonScope fold (box.Read()) (quarantinedBox.Read()) ev true
+
                         box.Write nextCell
+                        quarantinedBox.Write nextQ
                         reply.Reply res
                         return! loop()
                     | EnsureHydratedMsg reply ->
@@ -330,20 +357,24 @@ let create
                             reply.Reply(Error err)
                             return! loop()
                         | AwaitingHydration _ as current ->
-                            let! nextCell, res =
+                            let curQ = quarantinedBox.Read()
+
+                            let! nextCell, nextQ, res =
                                 task {
                                     try
-                                        return! hydratePaged platform mode poisonScope fold current disposeCts.Token
+                                        return! hydratePaged platform mode poisonScope fold current curQ disposeCts.Token
                                     with
                                     | :? OperationCanceledException ->
                                         return
                                             current,
+                                            curQ,
                                             Error(ApplicationError.cancelled $"Replica '{name}' hydration cancelled.")
-                                    | ex -> return current, Error(ApplicationError.fromException ex)
+                                    | ex -> return current, curQ, Error(ApplicationError.fromException ex)
                                 }
                                 |> Async.AwaitTask
 
                             box.Write nextCell
+                            quarantinedBox.Write nextQ
                             reply.Reply res
                             return! loop()
                 }
@@ -399,6 +430,7 @@ let create
         {
             Name = name
             Readiness = summaryState
+            Quarantined = quarantinedBox.Read()
         }
 
     let dispose () =

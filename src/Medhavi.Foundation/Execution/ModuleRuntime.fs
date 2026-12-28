@@ -370,8 +370,17 @@ let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : M
                     | ReplicaRuntime.AwaitingHydration _ -> Some r.Name
                     | _ -> None)
 
+            let quarantinedSummary =
+                replicas
+                |> List.choose(fun r ->
+                    if Map.isEmpty r.Quarantined then
+                        None
+                    else
+                        Some $"{r.Name}({r.Quarantined.Count})")
+
             let status =
                 let awaitingNames = String.concat ", " awaiting
+                let quarantinedNames = String.concat ", " quarantinedSummary
                 match lifeState, lastErr, poisoned, dlqRes with
                 | Stopped, _, _, _ -> HealthStatus.Degraded "Module stopped."
                 | _, Some err, _, _ -> HealthStatus.Unhealthy err
@@ -380,6 +389,8 @@ let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : M
                 | Starting, None, None, _ -> HealthStatus.Degraded "Module bootstrapped but not yet started."
                 | Started, None, None, _ when not(List.isEmpty awaiting) ->
                     HealthStatus.Degraded $"Awaiting initial hydration for replica(s): {awaitingNames}."
+                | Started, None, None, _ when not(List.isEmpty quarantinedSummary) ->
+                    HealthStatus.Degraded $"Replica key quarantine active: {quarantinedNames}."
                 | Started, None, None, Error pf -> HealthStatus.Degraded $"DLQ health check failed: {pf.Message}"
                 | Started, None, None, Ok entries when not(List.isEmpty entries) ->
                     HealthStatus.Degraded $"{entries.Length} dead-letter entry(ies) present."
@@ -395,7 +406,8 @@ let createModuleRuntime (moduleName: string) (platform: PlatformEnvironment) : M
                         | ReplicaRuntime.Ready sum -> "Ready", box sum
                         | ReplicaRuntime.Poisoned(err, sum) -> $"Poisoned({err.Message})", box sum
 
-                    $"replica.{r.Name}", box {| state = stateText; summary = summaryObj |})
+                    let qKeys = r.Quarantined |> Map.keys |> Seq.toList
+                    $"replica.{r.Name}", box {| state = stateText; summary = summaryObj; quarantinedKeys = qKeys |})
 
             return
                 {

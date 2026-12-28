@@ -209,10 +209,12 @@ let computeFingerprint (catalog: ValidatedCatalog) : ContentFingerprint =
             dec(Quantity.value ln.QuantityPerParent)
             eol()
 
-    for (srcKey, score) in d.SourceReliabilities |> Map.toList |> List.sortBy fst do
+    for ds in d.DataSources |> List.sortBy(fun x -> x.SourceSystemId) do
         tag "D"
-        str srcKey
-        dec score
+        str ds.SourceSystemId
+        dec ds.Reliability
+        str ds.Provenance
+        str(DataSourceState.toString ds.State)
         eol()
 
     Encoding.UTF8.GetBytes(sb.ToString()) |> SHA256.HashData |> Convert.ToHexString |> ContentFingerprint.ofHex

@@ -312,3 +312,17 @@ module Envelope =
         let cid = tryGetCorrelationId envenlope
         let caid = tryGetCausationId envenlope
         (cid, caid)
+
+/// Canonical Envelope.Metadata lineage header keys shared across bounded contexts (Phase 6A).
+module EnvelopeMetadataKeys =
+    [<Literal>]
+    let CatalogVersion = "catalogVersion"
+
+    [<Literal>]
+    let ContentFingerprint = "contentFingerprint"
+
+    [<Literal>]
+    let PictureVersion = "pictureVersion"
+
+    [<Literal>]
+    let NotificationSchemaVersion = "notificationSchemaVersion"

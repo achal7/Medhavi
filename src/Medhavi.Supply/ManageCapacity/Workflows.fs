@@ -112,12 +112,13 @@ module Workflows =
                             }
 
                         return!
-                            dispatchNotification
+                            dispatchNotificationWithOccurrence
                                 deps.DispatchEnvelope
                                 ArsIdentifiers.BusinessNotifications.capacityPositionAssessmentChanged.Id
                                 ArsIdentifiers.Capabilities.manageCapacity.Id
                                 ArsIdentifiers.SemanticObjects.capacityPositionAssessment.Id
                                 envelope.AggregateId
+                                envelope.OccurrenceNumber
                                 notif
                     | Error decodeErr ->
                         return Error(ApplicationError.Infrastructure(InfrastructureError.Serialization $"CA-S-004.CapacityPositionEvent:{envelope.EventId}: {decodeErr}"))

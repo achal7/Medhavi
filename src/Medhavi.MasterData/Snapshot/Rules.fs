@@ -508,27 +508,35 @@ let validateCatalog
     let warnings = refPairs |> List.collect snd
 
     let sourceErrors =
-        d.SourceReliabilities
-        |> Map.toList
-        |> List.collect(fun (src, score) ->
-            [
-                if String.IsNullOrWhiteSpace src then
-                    yield
-                        CatalogValidationError.create
-                            ArsIdentifiers.Rules.sourceReliabilityRange.Id
-                            "DataSource"
-                            src
-                            (Some "SourceSystemId")
-                            "DataSource identifier cannot be empty."
-                if score < 0m || score > 1m then
-                    yield
-                        CatalogValidationError.create
-                            ArsIdentifiers.Rules.sourceReliabilityRange.Id
-                            "DataSource"
-                            src
-                            (Some "Reliability")
-                            $"DataSource '{src}' reliability {score} must be in [0, 1]."
-            ])
+        findDuplicatesBy "DataSource" (fun (ds: ValidatedDataSource) -> ds.SourceSystemId) d.DataSources
+        @ (d.DataSources
+           |> List.collect(fun ds ->
+               [
+                   if String.IsNullOrWhiteSpace ds.SourceSystemId then
+                       yield
+                           CatalogValidationError.create
+                               ArsIdentifiers.Rules.sourceReliabilityRange.Id
+                               "DataSource"
+                               ds.SourceSystemId
+                               (Some "SourceSystemId")
+                               "DataSource identifier cannot be empty."
+                   if String.IsNullOrWhiteSpace ds.Provenance then
+                       yield
+                           CatalogValidationError.create
+                               ArsIdentifiers.Rules.sourceReliabilityRange.Id
+                               "DataSource"
+                               ds.SourceSystemId
+                               (Some "Provenance")
+                               $"DataSource '{ds.SourceSystemId}' provenance cannot be empty (PO-M-001)."
+                   if ds.Reliability < 0m || ds.Reliability > 1m then
+                       yield
+                           CatalogValidationError.create
+                               ArsIdentifiers.Rules.sourceReliabilityRange.Id
+                               "DataSource"
+                               ds.SourceSystemId
+                               (Some "Reliability")
+                               $"DataSource '{ds.SourceSystemId}' reliability {ds.Reliability} must be in [0, 1]."
+               ]))
 
     let cycleErrors = Algorithms.detectBomCycles d.Boms
     let allErrors = duplicateErrors @ semanticErrors @ refErrors @ sourceErrors @ cycleErrors

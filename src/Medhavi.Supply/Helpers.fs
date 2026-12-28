@@ -91,13 +91,14 @@ let rec iterTaskResult (f: 'T -> TaskResult<unit, 'E>) (items: 'T list) : TaskRe
             | Error err -> return Error err
     }
 
-/// Dispatches a strongly typed Business Notification as a canonical Envelope to the store
-let dispatchNotification
+/// Dispatches a strongly typed Business Notification with an explicit producer OccurrenceNumber.
+let dispatchNotificationWithOccurrence
     (dispatch: Envelope -> TaskResult<unit, ApplicationError>)
     (notificationId: string)
     (capabilityId: string)
     (aggregateType: string)
     (aggregateId: string)
+    (occurrenceNumber: int64)
     (payload: 'T)
     : TaskResult<unit, ApplicationError> =
     taskResult {
@@ -107,6 +108,17 @@ let dispatchNotification
                 ApplicationError.Infrastructure(InfrastructureError.Serialization $"{notificationId}: %A{err}"))
             |> TaskResult.ofResult
 
-        let env = Envelope.Create(notificationId, "S", aggregateType, aggregateId, 1L, capabilityId, json)
+        let env = Envelope.Create(notificationId, "S", aggregateType, aggregateId, occurrenceNumber, capabilityId, json)
         return! dispatch env
     }
+
+/// Dispatches a strongly typed Business Notification as a canonical Envelope to the store.
+let dispatchNotification
+    (dispatch: Envelope -> TaskResult<unit, ApplicationError>)
+    (notificationId: string)
+    (capabilityId: string)
+    (aggregateType: string)
+    (aggregateId: string)
+    (payload: 'T)
+    : TaskResult<unit, ApplicationError> =
+    dispatchNotificationWithOccurrence dispatch notificationId capabilityId aggregateType aggregateId 1L payload

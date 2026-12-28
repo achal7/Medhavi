@@ -178,7 +178,12 @@ let createEventTransport
                                         TraceId = None
                                         SpanId = None
                                         Properties =
-                                            Map [ "ConsumerName", box name; "GlobalPosition", box gp; "Stage", box label ]
+                                            Map
+                                                [
+                                                    "ConsumerName", box name
+                                                    "GlobalPosition", box gp
+                                                    "Stage", box label
+                                                ]
                                         Timestamp = clock()
                                     }
 
@@ -208,7 +213,7 @@ let createEventTransport
                                             CorrelationId = ev.Envelope.CorrelationId
                                             TraceId = None
                                             SpanId = None
-                                            Properties = Map [ "ConsumerName", box consumerLabel ]
+                                            Properties = Map [ ("ConsumerName", box consumerLabel) ]
                                             Timestamp = clock()
                                         }
 
@@ -301,7 +306,7 @@ let createEventTransport
                     | Error err ->
                         subCts.Dispose()
                         return! TaskResult.fail err
-                    | Ok (rawHandle: SubscriptionHandle) ->
+                    | Ok(rawHandle: SubscriptionHandle) ->
                         return
                             {
                                 Id = rawHandle.Id
@@ -309,6 +314,7 @@ let createEventTransport
                                     fun () ->
                                         task {
                                             subCts.Cancel()
+
                                             try
                                                 do! rawHandle.Unsubscribe()
                                             finally

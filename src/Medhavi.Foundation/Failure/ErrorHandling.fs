@@ -110,7 +110,7 @@ type DomainError =
                 |> List.collect(fun e ->
                     match e with
                     | ValidationFailed(_, errs) -> errs
-                    | _ -> [ "", e.Message ])
+                    | _ -> [ ("", e.Message) ])
 
             ValidationFailed(ErrorCodes.ValidationFailed, allErrors)
 
@@ -195,7 +195,12 @@ module ApplicationError =
         | Domain(DomainError.ValidationFailed(_, errors)) ->
             ("VALIDATION_FAILED", "Request validation failed", pairListToMap errors)
         | Domain(DomainError.BusinessRuleViolated(_, ruleId, msg)) ->
-            let details = if String.IsNullOrWhiteSpace ruleId then Map.empty else Map [ "ruleId", ruleId ]
+            let details =
+                if String.IsNullOrWhiteSpace ruleId then
+                    Map.empty
+                else
+                    Map [ ("ruleId", ruleId) ]
+
             ("BUSINESS_RULE_VIOLATION", msg, details)
         | Domain(DomainError.InvariantViolated(_, msg)) -> ("BUSINESS_LOGIC_ERROR", msg, Map.empty)
         | Domain(DomainError.EntityNotFound(_, entityType, entityId)) ->

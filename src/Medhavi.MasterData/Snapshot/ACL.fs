@@ -469,8 +469,49 @@ let parseCatalog
         <*> scopesV
         <*> bomsV
 
+    let parseDataSource (ds: Medhavi.Contracts.SemanticModel.DataSourceRegistration) : Validation<ValidatedDataSource, CatalogValidationError> =
+        let srcId = if isNull ds.SourceSystemId then "" else ds.SourceSystemId.Trim()
+        let prov = if isNull ds.Provenance then "" else ds.Provenance.Trim()
+
+        let idV =
+            if String.IsNullOrWhiteSpace srcId then
+                err ArsIdentifiers.Rules.sourceReliabilityRange.Id "DataSource" "" (Some "SourceSystemId") "DataSource SourceSystemId cannot be empty."
+            else
+                Valid srcId
+
+        let provV =
+            if String.IsNullOrWhiteSpace prov then
+                err ArsIdentifiers.Rules.sourceReliabilityRange.Id "DataSource" srcId (Some "Provenance") "DataSource Provenance cannot be empty (PO-M-001)."
+            else
+                Valid prov
+
+        let stateV =
+            match DataSourceState.fromString ds.State with
+            | Ok s -> Valid s
+            | Error msg -> err ArsIdentifiers.Rules.semanticInvariant.Id "DataSource" srcId (Some "State") msg
+
+        (fun id provenance state ->
+            {
+                SourceSystemId = id
+                Reliability = ds.Reliability
+                Provenance = provenance
+                State = state
+            })
+        <!> idV
+        <*> provV
+        <*> stateV
+
+    let dataSourcesV =
+        if isNull(box doc.DataSources) then
+            err ArsIdentifiers.Rules.semanticInvariant.Id "Catalog" "root" (Some "DataSources") "DataSources collection cannot be null."
+        else
+            traverseV parseDataSource doc.DataSources
+
+    let part2WithSources =
+        lift2 (fun p2 ds -> (p2, ds)) part2 dataSourcesV
+
     lift2
-        (fun (uoms, tzs, vocab, cals, pps, items, locs, custs) (sups, rgs, srs, ress, lanes, nets, scopes, boms) ->
+        (fun (uoms, tzs, vocab, cals, pps, items, locs, custs) ((sups, rgs, srs, ress, lanes, nets, scopes, boms), dataSources) ->
             {
                 UnitOfMeasures = uoms
                 TimeZones = tzs
@@ -488,8 +529,8 @@ let parseCatalog
                 Networks = nets
                 PlanningScopes = scopes
                 Boms = boms
-                SourceReliabilities = doc.SourceReliabilities
+                DataSources = dataSources
             })
         part1
-        part2
+        part2WithSources
     |> toResult

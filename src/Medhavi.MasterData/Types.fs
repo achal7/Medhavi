@@ -104,6 +104,33 @@ module CatalogEntityCounts =
             DataSourceCount = 0
         }
 
+type DataSourceState =
+    | Active
+    | Inactive
+    | Retired
+
+module DataSourceState =
+    let fromString (raw: string) : Result<DataSourceState, string> =
+        match (if isNull raw then "" else raw.Trim().ToLowerInvariant()) with
+        | "active" -> Ok Active
+        | "inactive" -> Ok Inactive
+        | "retired" -> Ok Retired
+        | other -> Error $"Invalid DataSourceState '{other}' (expected 'Active', 'Inactive', or 'Retired')."
+
+    let toString =
+        function
+        | Active -> "Active"
+        | Inactive -> "Inactive"
+        | Retired -> "Retired"
+
+type ValidatedDataSource =
+    {
+        SourceSystemId: string
+        Reliability: decimal
+        Provenance: string
+        State: DataSourceState
+    }
+
 /// Single shared typed catalog shape: produced by ACL (or a future typed source) as CatalogData,
 /// then sealed inside ValidatedCatalog's private constructor once Rules.validateCatalog passes.
 type CatalogData =
@@ -124,7 +151,7 @@ type CatalogData =
         Networks: Network list
         PlanningScopes: PlanningScope list
         Boms: BillOfMaterials list
-        SourceReliabilities: Map<string, decimal>
+        DataSources: ValidatedDataSource list
     }
 
 /// Private-constructor proof that ALL BR-M-001..005, BR-M-007 checks, PO-M-001 retired-ref rules,
@@ -148,5 +175,5 @@ module ValidatedCatalog =
             LaneCount = d.TransportationLanes.Length
             NetworkCount = d.Networks.Length
             PlanningScopeCount = d.PlanningScopes.Length
-            DataSourceCount = d.SourceReliabilities.Count
+            DataSourceCount = d.DataSources.Length
         }

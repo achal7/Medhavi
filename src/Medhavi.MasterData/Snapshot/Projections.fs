@@ -16,7 +16,7 @@ type CatalogReadView =
         Items: Medhavi.Contracts.SemanticModel.Item list
         BomEdges: MasterDataBomEdgeDto list
         Lanes: Medhavi.Contracts.SemanticModel.TransportationLane list
-        SourceReliabilities: Map<string, decimal>
+        DataSources: Map<string, ValidatedDataSource>
     }
 
 let buildSummary
@@ -56,13 +56,16 @@ let buildBomEdges (doc: MasterDataCatalog) : MasterDataBomEdgeDto list =
                 QuantityPerParent = l.QuantityPerParent
             }))
 
-let buildReadView (summary: MasterDataCatalogSummaryDto) (doc: MasterDataCatalog) : CatalogReadView =
+let buildReadView (summary: MasterDataCatalogSummaryDto) (validated: ValidatedCatalog) (doc: MasterDataCatalog) : CatalogReadView =
     {
         Summary = summary
         Items = doc.Items
         BomEdges = buildBomEdges doc
         Lanes = doc.TransportationLanes
-        SourceReliabilities = doc.SourceReliabilities
+        DataSources =
+            (ValidatedCatalog.data validated).DataSources
+            |> List.map(fun ds -> ds.SourceSystemId, ds)
+            |> Map.ofList
     }
 
 let toNotification

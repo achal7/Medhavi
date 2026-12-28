@@ -305,12 +305,8 @@ let bootstrap
                     fun src ->
                         requireMd()
                         |> TaskResult.bind(fun slice ->
-                            match Map.tryFind src slice.SourceReliabilities with
-                            | Some score -> TaskResult.return' score
-                            | None ->
-                                TaskResult.fail(
-                                    ApplicationError.Domain(DomainError.notFound("SourceReliability", src))
-                                ))
+                            ExternalReadModels.tryActiveSourceReliability slice.DataSources src
+                            |> TaskResult.ofResult)
                 GetCustomerProfileFact =
                     fun customerId ->
                         cpRepo.Get customerId
