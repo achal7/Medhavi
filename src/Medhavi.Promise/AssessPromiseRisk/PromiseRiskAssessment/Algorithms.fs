@@ -86,7 +86,7 @@ let evaluateRiskMetrics
             [ "Standard operational variability within baseline buffer" ]
         else
             disruptionSignals
-            |> List.map(fun s -> $"Signal %s{s.SignalId}: %A{s.DisruptionType} (+%M{s.EstimatedDelayDays} days)")
+            |> List.map(fun s -> $"Signal %%s{s.SignalId}: %%A{s.DisruptionType} (+%%M{s.EstimatedDelayDays} days)")
 
     let causalFactors =
         if disruptionSignals.IsEmpty then
