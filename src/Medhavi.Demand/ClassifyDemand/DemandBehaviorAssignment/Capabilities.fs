@@ -35,14 +35,14 @@ module Capabilities =
 
         let classify (req: ClassifyDemandBehaviorReq) : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toClassifyCmd req)
+                let! cmd = liftValidation(ACL.toClassifyCmd (Medhavi.SemanticModel.Timestamp.now()) req)
                 let! policy = protect(getPolicy ())
 
                 let pipeline =
                     CommandPipeline.create
                         repo
                         (fun (c: ClassifyDemandBehaviorCmd) -> c.AssignmentId)
-                        (Behaviors.classifyDemandBehavior policy)
+                        (Behaviors.classifyDemandBehavior policy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge id cmd
@@ -52,14 +52,14 @@ module Capabilities =
             (req: OverrideDemandBehaviorReq)
             : Task<Result<DemandBehaviorAssignment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toOverrideCmd req)
+                let! cmd = liftValidation(ACL.toOverrideCmd (Medhavi.SemanticModel.Timestamp.now()) req)
                 let! overridePolicy = protect(getOverridePolicy ())
 
                 let pipeline =
                     CommandPipeline.create
                         repo
                         (fun (c: OverrideDemandBehaviorCmd) -> c.AssignmentId)
-                        (Behaviors.overrideDemandBehavior overridePolicy)
+                        (Behaviors.overrideDemandBehavior overridePolicy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge id cmd

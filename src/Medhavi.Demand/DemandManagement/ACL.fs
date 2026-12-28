@@ -45,7 +45,7 @@ let toRecordCmd (req: RecordDemandReq) : Validation<RecordDemandCmd, DomainError
     <*> validateItemId req.Item
     <*> validateLocationId req.Location
     <*> validateCustomerId req.Customer
-    <*> validateQuantity req.Quantity
+    <*> validateQty req.Quantity
     <*> validateNeedWindow
     <*> validateParentDemand
 

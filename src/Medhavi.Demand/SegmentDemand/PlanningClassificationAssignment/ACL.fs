@@ -15,11 +15,10 @@ open Model
 let private validateOptionalAnalogItem (analogIdOpt: string option) : Validation<ItemId option, DomainError> =
     match analogIdOpt with
     | None -> Valid None
-    | Some id when System.String.IsNullOrWhiteSpace id -> Valid None
     | Some id -> validateItemId id |> Validation.map Some
 
 /// Translates ClassifyPlanningEntityReq into ClassifyPlanningEntityCmd using Applicative validation
-let toClassifyCmd (req: ClassifyPlanningEntityReq) : Validation<ClassifyPlanningEntityCmd, DomainError> =
+let toClassifyCmd (now: Timestamp) (req: ClassifyPlanningEntityReq) : Validation<ClassifyPlanningEntityCmd, DomainError> =
     let create entityType entityId classType analogItem =
         let id = PlanningClassificationAssignmentId.ofComponents req.EntityType entityId req.ClassificationType
 
@@ -30,7 +29,7 @@ let toClassifyCmd (req: ClassifyPlanningEntityReq) : Validation<ClassifyPlanning
           VolumeOrRevenuePercentage = req.VolumeOrRevenuePercentage
           HistoricalDemandValues = req.HistoricalDemandValues
           AnalogItemId = analogItem
-          ClassificationTime = Timestamp.now() }
+          ClassificationTime = now }
 
     create <!> (EntityType.FromString req.EntityType |> fromResult)
     <*> required "EntityId" req.EntityId
@@ -39,6 +38,7 @@ let toClassifyCmd (req: ClassifyPlanningEntityReq) : Validation<ClassifyPlanning
 
 /// Translates OverridePlanningClassificationReq into OverridePlanningClassificationCmd
 let toOverrideCmd
+    (now: Timestamp)
     (req: OverridePlanningClassificationReq)
     : Validation<OverridePlanningClassificationCmd, DomainError> =
     let create entityType entityId classType newClass just planner =
@@ -51,7 +51,7 @@ let toOverrideCmd
           NewClassification = newClass
           Justification = just
           PlannerId = planner
-          OverrideTime = Timestamp.now() }
+          OverrideTime = now }
 
     create <!> (EntityType.FromString req.EntityType |> fromResult)
     <*> required "EntityId" req.EntityId

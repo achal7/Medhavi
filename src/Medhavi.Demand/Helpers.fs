@@ -33,9 +33,6 @@ let validateCustomerId customer =
     | Some c ->
         CustomerId.create c |> Result.mapError mapSemanticValidationToDomainError |> Result.map Some |> fromResult
 
-let validateQuantity quantity =
-    Quantity.create quantity |> Result.mapError mapSemanticValidationToDomainError |> fromResult
-
 let validateItemId itemId = ItemId.create itemId |> Result.mapError mapSemanticValidationToDomainError |> fromResult
 
 let validateLocationId locationId =
@@ -68,6 +65,7 @@ let validateDemandExplanationId id = DemandExplanationId.create id |> fromResult
 
 let validateDemandLearningId id = DemandLearningId.create id |> fromResult
 
-let validateScenarioAdjustmentId id = ScenarioAdjustmentId.create id |> fromResult
+let validateScenarioAdjustmentId id =
+    ScenarioAdjustmentId.create id |> Result.mapError mapSemanticValidationToDomainError |> fromResult
 
 let validateDemandInterventionImpactId id = DemandInterventionImpactId.create id |> fromResult

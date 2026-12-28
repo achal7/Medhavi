@@ -35,6 +35,7 @@ module Context =
         (demandQueries: DemandManagement.DemandQueries)
         (ports: DemandPorts)
         (tryGetForecastPublication: ForecastPublicationId -> Task<ForecastPublicationDto option>)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -73,15 +74,17 @@ module Context =
                     QualityApi = internalCommands
                 }
 
-            let! workflowSub: IDisposable = createForecastQualityWorkflow workflowDeps CancellationToken.None
+            let! workflowSub: IDisposable =
+                createForecastQualityWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createForecastQualityNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createForecastQualityNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ workflowSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Lifecycle disposables
+            // 6. Lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                workflowSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; workflowSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

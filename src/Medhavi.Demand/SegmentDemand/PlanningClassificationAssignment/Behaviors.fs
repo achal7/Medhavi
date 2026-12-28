@@ -33,6 +33,7 @@ let private buildDecisionTrace policyId policyVersion decisionId decisionOutcome
 /// AB-D-011: Classify Planning Entity
 let classifyPlanningEntity
     (policy: SegmentationPolicy)
+    (traceId: string)
     : Decide<PlanningClassificationAssignment, ClassifyPlanningEntityCmd, PlanningClassificationEvent> =
     fun (cmd: ClassifyPlanningEntityCmd) (state: PlanningClassificationAssignment option) ->
         result {
@@ -48,8 +49,6 @@ let classifyPlanningEntity
 
             let comp = decision.Outcome.Computation
             let previousClassification = state |> Option.map(fun a -> a.CurrentClassification)
-
-            let traceId = Guid.NewGuid().ToString()
 
             let changeEvent: AssignmentChangeEvent =
                 { Timestamp = cmd.ClassificationTime
@@ -105,6 +104,7 @@ let classifyPlanningEntity
 /// AB-D-011: Manual Planner Override (PO-D-036)
 let overrideClassification
     (overridePolicy: SegmentationOverridePolicy)
+    (traceId: string)
     : Decide<PlanningClassificationAssignment, OverridePlanningClassificationCmd, PlanningClassificationEvent> =
     fun (cmd: OverridePlanningClassificationCmd) (state: PlanningClassificationAssignment option) ->
         result {
@@ -118,8 +118,6 @@ let overrideClassification
             let previousClassification = state |> Option.map(fun a -> a.CurrentClassification)
 
             let score = state |> Option.map(fun a -> a.ClassificationScore) |> Option.defaultValue 0.0m
-
-            let traceId = Guid.NewGuid().ToString()
 
             let changeEvent: AssignmentChangeEvent =
                 { Timestamp = cmd.OverrideTime

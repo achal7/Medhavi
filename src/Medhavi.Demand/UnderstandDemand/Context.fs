@@ -42,6 +42,7 @@ module Context =
         (publishKnowledge: KnowledgeRepresentation)
         (ports: DemandPorts)
         (defaultScopeId: string)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -80,6 +81,7 @@ module Context =
 
             let! undQueryCtx: ProjectionContext<DemandUnderstandingDto, PlanningScopeId> =
                 undQueryService DemandUnderstanding.Projection.apply undValidEvents undInitialState "DemandUnderstanding"
+                |> BoundaryHelpers.orDisposeOnError [ obsQueryCtx.Dispose ]
 
             // 3. Instantiate Child Aggregate APIs
             let obsAggApi = DemandObservation.Capabilities.create obsRepo publishKnowledge getObsPolicy obsDeps ports
@@ -112,22 +114,28 @@ module Context =
                     DefaultScopeId = defaultScopeId
                 }
 
-            let! obsSub: IDisposable = createDemandObservationWorkflow workflowDeps CancellationToken.None
+            let! obsSub: IDisposable =
+                createDemandObservationWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ undQueryCtx.Dispose; obsQueryCtx.Dispose ]
 
-            let! epSub: IDisposable = createEnterprisePictureWorkflow workflowDeps CancellationToken.None
+            let! epSub: IDisposable =
+                createEnterprisePictureWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ obsSub.Dispose; undQueryCtx.Dispose; obsQueryCtx.Dispose ]
 
-            let! undPubSub: IDisposable = createDemandUnderstandingPublishWorkflow workflowDeps CancellationToken.None
+            let! undPubSub: IDisposable =
+                createDemandUnderstandingPublishWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError
+                    [ epSub.Dispose; obsSub.Dispose; undQueryCtx.Dispose; obsQueryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError
+                    [ undPubSub.Dispose; epSub.Dispose; obsSub.Dispose; undQueryCtx.Dispose; obsQueryCtx.Dispose ]
 
-            // 6. Combine lifecycle disposables
+            // 6. Combine lifecycle disposables (subscriptions before projections)
             let dispose () =
-                obsQueryCtx.Dispose()
-                undQueryCtx.Dispose()
-                obsSub.Dispose()
-                epSub.Dispose()
-                undPubSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll
+                    [ notifSub.Dispose; undPubSub.Dispose; epSub.Dispose; obsSub.Dispose; undQueryCtx.Dispose; obsQueryCtx.Dispose ]
 
             return
                 {

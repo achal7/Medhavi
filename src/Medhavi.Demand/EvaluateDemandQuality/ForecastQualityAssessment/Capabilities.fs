@@ -34,7 +34,7 @@ module Capabilities =
 
         let evaluate (req: EvaluateForecastQualityReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toEvaluateCmd req)
+                let! cmd = liftValidation(ACL.toEvaluateCmd (Medhavi.SemanticModel.Timestamp.now()) req)
                 let! policy = protect(getPolicy ())
 
                 let pipeline =
@@ -49,7 +49,7 @@ module Capabilities =
 
         let publish (req: PublishForecastQualityAssessmentReq) : Task<Result<ForecastQualityAssessment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toPublishCmd req)
+                let! cmd = liftValidation(ACL.toPublishCmd (Medhavi.SemanticModel.Timestamp.now()) req)
                 let! policy = protect(getPolicy ())
 
                 let pipeline =

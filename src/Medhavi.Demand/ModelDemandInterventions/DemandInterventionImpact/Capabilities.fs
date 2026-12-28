@@ -33,7 +33,7 @@ module Capabilities =
         let assessImpact (req: AssessInterventionImpactReq) : TaskResult<DemandInterventionImpact, ApplicationError> =
             taskResult {
                 // Step 1: Lift applicative validation
-                let! cmd: AssessInterventionImpactCmd = liftValidation(ACL.toAssessImpactCmd req)
+                let! cmd: AssessInterventionImpactCmd = liftValidation(ACL.toAssessImpactCmd (Timestamp.now()) req)
                 let! policy = protect(getPolicy())
 
                 // Step 2: Ensure Item, Location exist and Intervention is active
@@ -90,7 +90,7 @@ module Capabilities =
             : Task<Result<DemandInterventionImpact, ApplicationError>> =
             taskResult {
                 // Step 1: Lift applicative validation
-                let! cmd: PublishInterventionImpactCmd = liftValidation(ACL.toPublishImpactCmd req)
+                let! cmd: PublishInterventionImpactCmd = liftValidation(ACL.toPublishImpactCmd (Timestamp.now()) req)
                 let! policy = protect(getPolicy())
 
                 // Step 2: Retrieve existing Draft

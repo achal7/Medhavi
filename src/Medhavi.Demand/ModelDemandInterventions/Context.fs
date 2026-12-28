@@ -35,6 +35,7 @@ module Context =
         (ports: DemandPorts)
         (defaultItemId: string)
         (defaultLocationId: string)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -70,19 +71,21 @@ module Context =
                     CapabilityApi = capabilities
                 }
 
-            let! assessSub: IDisposable = createDemandInterventionAssessmentWorkflow workflowDeps CancellationToken.None
+            let! assessSub: IDisposable =
+                createDemandInterventionAssessmentWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! pubSub: IDisposable = createDemandInterventionPublishWorkflow workflowDeps CancellationToken.None
+            let! pubSub: IDisposable =
+                createDemandInterventionPublishWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ assessSub.Dispose; queryCtx.Dispose ]
 
             let! notifSub: IDisposable =
-                createDemandInterventionNotificationNodeWorkflow workflowDeps CancellationToken.None
+                createDemandInterventionNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ pubSub.Dispose; assessSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Combine lifecycle disposables
+            // 6. Combine lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                assessSub.Dispose()
-                pubSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; pubSub.Dispose; assessSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

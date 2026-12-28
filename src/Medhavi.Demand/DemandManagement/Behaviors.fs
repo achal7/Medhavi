@@ -11,7 +11,7 @@ open Rules
 open Decisions
 open Policies
 
-/// AB-C-009: Record Demand
+/// CA-D-012 Record Demand (amended from AB-C-009)
 let record (policy: DemandManagementPolicy) : Decide<Demand, RecordDemandCmd, DemandEvent> =
     fun (cmd: RecordDemandCmd) (state: Demand option) ->
         result {
@@ -78,7 +78,7 @@ let record (policy: DemandManagementPolicy) : Decide<Demand, RecordDemandCmd, De
                     }
         }
 
-/// AB-C-010: Satisfy Demand
+/// CA-D-012 Satisfy Demand (amended from AB-C-010)
 let satisfy: Decide<Demand, SatisfyDemandCmd, DemandEvent> =
     fun (cmd: SatisfyDemandCmd) (state: Demand option) ->
         result {
@@ -129,7 +129,7 @@ let satisfy: Decide<Demand, SatisfyDemandCmd, DemandEvent> =
                         }
         }
 
-/// AB-C-011: Cancel Demand
+/// CA-D-012 Cancel Demand (amended from AB-C-011)
 let cancel: Decide<Demand, CancelDemandCmd, DemandEvent> =
     fun (cmd: CancelDemandCmd) (state: Demand option) ->
         result {

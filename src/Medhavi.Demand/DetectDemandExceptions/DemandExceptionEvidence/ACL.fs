@@ -12,7 +12,7 @@ open Model
 open Medhavi.Foundation.Validations
 
 /// Translates EvaluateDemandExceptionReq into EvaluateDemandExceptionCmd
-let toEvaluateCmd (req: EvaluateDemandExceptionReq) : Validation<EvaluateDemandExceptionCmd, DomainError> =
+let toEvaluateCmd (now: Timestamp) (req: EvaluateDemandExceptionReq) : Validation<EvaluateDemandExceptionCmd, DomainError> =
     let create (scope: PlanningScopeId) (entityType: string) (entityId: string) (excType: DemandExceptionType) =
         let id = DemandExceptionEvidenceId.ofComponents excType.AsString entityType entityId scope
 
@@ -24,7 +24,7 @@ let toEvaluateCmd (req: EvaluateDemandExceptionReq) : Validation<EvaluateDemandE
           TriggeringMetric = req.TriggeringMetric
           MetricValue = req.MetricValue
           HistoricalValues = req.HistoricalValues |> Option.defaultValue []
-          EvaluationTime = Timestamp.now() }
+          EvaluationTime = now }
 
     create <!> validatePlanningScopeId req.ScopeId
     <*> required "EntityType" req.EntityType

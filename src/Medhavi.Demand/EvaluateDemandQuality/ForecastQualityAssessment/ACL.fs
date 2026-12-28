@@ -26,7 +26,7 @@ let private toObservationComparison (dto: ObservationPairDto) : Result<Observati
     }
 
 /// Translates EvaluateForecastQualityReq into EvaluateForecastQualityCmd
-let toEvaluateCmd (req: EvaluateForecastQualityReq) : Validation<EvaluateForecastQualityCmd, DomainError> =
+let toEvaluateCmd (now: Timestamp) (req: EvaluateForecastQualityReq) : Validation<EvaluateForecastQualityCmd, DomainError> =
     let create scope start end' pubIdOpt obs =
         let id = ForecastQualityAssessmentId.ofComponents scope start end'
 
@@ -37,7 +37,7 @@ let toEvaluateCmd (req: EvaluateForecastQualityReq) : Validation<EvaluateForecas
           ForecastPublicationId = pubIdOpt
           Observations = obs
           CompletenessScore = req.CompletenessScore
-          EvaluationTime = Timestamp.now() }
+          EvaluationTime = now }
 
     let parsedObsResult =
         req.Observations
@@ -64,6 +64,7 @@ let toEvaluateCmd (req: EvaluateForecastQualityReq) : Validation<EvaluateForecas
 
 /// Translates PublishForecastQualityAssessmentReq into PublishForecastQualityAssessmentCmd
 let toPublishCmd
+    (now: Timestamp)
     (req: PublishForecastQualityAssessmentReq)
     : Validation<PublishForecastQualityAssessmentCmd, DomainError> =
     let create scope start end' =
@@ -74,7 +75,7 @@ let toPublishCmd
           EvaluationPeriodStart = start
           EvaluationPeriodEnd = end'
           VersionNumber = req.VersionNumber
-          PublicationTime = Timestamp.now() }
+          PublicationTime = now }
 
     create <!> validatePlanningScopeId req.ScopeId
     <*> validateTimestamp req.EvaluationPeriodStart

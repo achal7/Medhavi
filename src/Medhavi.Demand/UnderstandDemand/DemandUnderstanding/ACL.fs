@@ -12,7 +12,7 @@ open Medhavi.Demand.Helpers
 open Model
 
 /// FS-D-003 — Translate the external request into the domain ReviseCmd.
-let toReviseCmd (req: ReviseDemandUnderstandingReq) : Validation<ReviseCmd, DomainError> =
+let toReviseCmd (now: Timestamp) (req: ReviseDemandUnderstandingReq) : Validation<ReviseCmd, DomainError> =
 
     (fun scopeId ->
         {
@@ -22,19 +22,19 @@ let toReviseCmd (req: ReviseDemandUnderstandingReq) : Validation<ReviseCmd, Doma
                     PictureVersion = int req.EvidencePictureVersion
                     Demands = []
                 }
-            // Transaction Time is stamped at the ACL boundary (imperative shell); the aggregate stays pure.
-            TransactionTime = Timestamp.now()
+            // Transaction Time is stamped by the imperative shell caller; ACL stays strictly pure.
+            TransactionTime = now
         })
     <!> validatePlanningScopeId req.PlanningScopeId
 
 /// FS-D-004 — Translate the external request into the domain PublishCmd.
-let toPublishCmd (req: PublishDemandUnderstandingReq) : Validation<PublishCmd, DomainError> =
+let toPublishCmd (now: Timestamp) (req: PublishDemandUnderstandingReq) : Validation<PublishCmd, DomainError> =
     (fun scopeId ->
         {
             PlanningScopeId = scopeId
             IsPeriodicRefresh = req.IsPeriodicRefresh
-            // Publication Time is stamped at the ACL boundary (imperative shell).
-            PublicationTime = Timestamp.now()
+            // Publication Time is stamped by the imperative shell caller; ACL stays strictly pure.
+            PublicationTime = now
         })
     <!> validatePlanningScopeId req.PlanningScopeId
 

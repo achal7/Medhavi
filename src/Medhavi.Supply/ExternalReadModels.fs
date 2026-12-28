@@ -80,7 +80,7 @@ type MasterDataRefSlice =
         Calendars: Map<string, CalendarSlice>
         TimeZones: Set<string>
         PlanningPeriods: Map<string, string>
-        DataSources: Map<string, decimal * string>
+        DataSources: Map<string, decimal * DataSourceState>
         ActiveBomsByParent: Map<ItemId, BomSlice list>
         ActiveLanes: ActiveLaneSlice list
         ActiveLanesByDestination: Map<LocationId, ActiveLaneSlice list>
@@ -234,17 +234,19 @@ let private parseTimeZones
 
 let private parseDataSources
     (dataSources: Medhavi.Contracts.SemanticModel.DataSourceRegistration list)
-    : Result<Map<string, decimal * string>, ApplicationError> =
+    : Result<Map<string, decimal * DataSourceState>, ApplicationError> =
     if isNull(box dataSources) then
         Error(serializationError "BN-M-001 DataSources list cannot be null.")
     else
-        let rec loop (acc: Map<string, decimal * string>) (remaining: Medhavi.Contracts.SemanticModel.DataSourceRegistration list) =
+        let rec loop
+            (acc: Map<string, decimal * DataSourceState>)
+            (remaining: Medhavi.Contracts.SemanticModel.DataSourceRegistration list)
+            =
             match remaining with
             | [] -> Ok acc
             | ds :: tail ->
                 let srcId = if isNull ds.SourceSystemId then "" else ds.SourceSystemId.Trim()
                 let prov = if isNull ds.Provenance then "" else ds.Provenance.Trim()
-                let stateNorm = if isNull ds.State then "" else ds.State.Trim().ToLowerInvariant()
 
                 if String.IsNullOrWhiteSpace srcId then
                     Error(serializationError "BN-M-001 DataSources contains an empty SourceSystemId.")
@@ -255,19 +257,24 @@ let private parseDataSources
                 elif Map.containsKey srcId acc then
                     Error(serializationError $"BN-M-001 contains duplicate DataSource identifier '{srcId}'.")
                 else
-                    match stateNorm with
-                    | "active" -> loop (Map.add srcId (ds.Reliability, "Active") acc) tail
-                    | "inactive" -> loop (Map.add srcId (ds.Reliability, "Inactive") acc) tail
-                    | "retired" -> loop (Map.add srcId (ds.Reliability, "Retired") acc) tail
-                    | other -> Error(serializationError $"BN-M-001 DataSource '{srcId}' invalid State '{other}'.")
+                    match DataSourceState.fromString ds.State with
+                    | Ok state -> loop (Map.add srcId (ds.Reliability, state) acc) tail
+                    | Error msg -> Error(serializationError $"BN-M-001 DataSource '{srcId}': {msg}")
 
         loop Map.empty dataSources
 
-let tryActiveSourceReliability (dataSources: Map<string, decimal * string>) (src: string) : Result<decimal, ApplicationError> =
+let tryActiveSourceReliability
+    (dataSources: Map<string, decimal * DataSourceState>)
+    (src: string)
+    : Result<decimal, ApplicationError> =
     match Map.tryFind src dataSources with
     | None -> Error(ApplicationError.Domain(DomainError.notFound("SourceReliability", src)))
-    | Some(_, state) when state <> "Active" ->
-        Error(ApplicationError.Domain(DomainError.conflict $"DataSource '{src}' is not Active (State = '{state}')."))
+    | Some(_, state) when state <> DataSourceState.Active ->
+        Error(
+            ApplicationError.Domain(
+                DomainError.conflict $"DataSource '{src}' is not Active (State = '{DataSourceState.toString state}')."
+            )
+        )
     | Some(score, _) -> Ok score
 
 let private parseBomLines

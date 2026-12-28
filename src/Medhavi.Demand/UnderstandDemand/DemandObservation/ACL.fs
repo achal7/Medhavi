@@ -9,8 +9,6 @@ open Medhavi.Demand
 open Medhavi.Demand.Helpers
 open Model
 
-let private invalid (message: string) : Validation<'T, DomainError> = Invalid [ DomainError.validation message ]
-
 /// Translates ReceiveObservationReq into domain command using Applicative validation.
 let toReceiveCmd (req: ReceiveObservationReq) : Validation<ReceiveObservationCmd, DomainError> =
     let validateObsId = DemandObservationId.create req.ObservationId |> fromResult
@@ -38,7 +36,7 @@ let toReceiveCmd (req: ReceiveObservationReq) : Validation<ReceiveObservationCmd
     <*> validateVocabularyEntryId req.ObservationType
     <*> validateTimestamp req.BusinessTime
     <*> validateTimestamp req.ObservationTime
-    <*> (Valid req.SourceSystemProvenance)
+    <*> required "SourceSystemProvenance" req.SourceSystemProvenance
 
 /// Translates EvaluateObservationReq into domain command.
 let toEvaluateCmd (req: EvaluateObservationReq) : Validation<EvaluateObservationCmd, DomainError> =

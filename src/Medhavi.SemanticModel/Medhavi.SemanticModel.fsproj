@@ -12,6 +12,7 @@
     <Compile Include="Timestamp.fs" />
     <Compile Include="Duration.fs" />
     <Compile Include="ReferenceLifecycle.fs" />
+    <Compile Include="DataSourceState.fs" />
 
     <!-- Core Reference Slices -->
     <Compile Include="UnitOfMeasure.fs" />

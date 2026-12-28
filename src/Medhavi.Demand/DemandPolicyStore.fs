@@ -1506,12 +1506,54 @@ let create
                     |> TaskResult.map(fun () -> (seeded, active))
                     |> TaskResult.mapError(fun pf -> StartupError.InfrastructureFailure("Demand", pf))
 
+        let shutdownCts = new CancellationTokenSource()
+        let postGate = obj()
+        let mutable isStopped = false
+        let mutable stopTaskOpt: Task<unit> option = None
+        let mutable currentCatalog: DemandPolicyCatalogDto = initialCatalog
+        let mutable currentActive: ActiveDemandPolicies = initialActive
+
+        let groupValidationErrors (errs: (string * string) list) : Map<string, string> =
+            errs
+            |> List.groupBy fst
+            |> List.map(fun (field, items) -> field, items |> List.map snd |> String.concat "; ")
+            |> Map.ofList
+
         let agent =
             MailboxProcessor<StoreMsg>.Start(fun inbox ->
+                let applyAndPersist
+                    (catalog: DemandPolicyCatalogDto)
+                    (active: ActiveDemandPolicies)
+                    (payload: DemandPolicyPayload)
+                    (note: string option)
+                    (ch: AsyncReplyChannel<Result<DemandPolicyCatalogDto, ApiError>>)
+                    =
+                    async {
+                        let updated = applyUpdate catalog payload (clock()) note
+
+                        match resolveActivePolicies updated with
+                        | Error errs ->
+                            ch.Reply(Error(ApiError.validation(String.concat "; " errs)))
+                            return (catalog, active)
+                        | Ok nextActive ->
+                            match! persistCatalog storage updated shutdownCts.Token |> Async.AwaitTask with
+                            | Ok() ->
+                                Volatile.Write(&currentCatalog, updated)
+                                Volatile.Write(&currentActive, nextActive)
+                                ch.Reply(Ok updated)
+                                return (updated, nextActive)
+                            | Error pf ->
+                                ch.Reply(Error(ApiError.infrastructureError pf.Message))
+                                return (catalog, active)
+                    }
+
                 let rec loop (catalog: DemandPolicyCatalogDto) (active: ActiveDemandPolicies) =
                     async {
-                        match! inbox.Receive() with
+                        let! msg = inbox.Receive()
+
+                        match msg with
                         | Stop reply ->
+                            shutdownCts.Dispose()
                             reply.Reply()
                             return ()
                         | GetCatalog ch ->
@@ -1521,58 +1563,59 @@ let create
                             ch.Reply active
                             return! loop catalog active
                         | SavePolicy(req, ch) ->
-                            match validatePayload req.Payload with
-                            | Invalid errs ->
-                                ch.Reply(Error(ApiError.validationFailed(Map.ofList errs)))
-                                return! loop catalog active
-                            | Valid() ->
-                                let updated = applyUpdate catalog req.Payload (clock()) req.ChangeNote
-
-                                match resolveActivePolicies updated with
-                                | Error errs ->
-                                    ch.Reply(Error(ApiError.validation(String.concat "; " errs)))
+                            try
+                                match validatePayload req.Payload with
+                                | Invalid errs ->
+                                    ch.Reply(Error(ApiError.validationFailed(groupValidationErrors errs)))
                                     return! loop catalog active
-                                | Ok nextActive ->
-                                    match! persistCatalog storage updated CancellationToken.None |> Async.AwaitTask with
-                                    | Ok() ->
-                                        ch.Reply(Ok updated)
-                                        return! loop updated nextActive
-                                    | Error pf ->
-                                        ch.Reply(Error(ApiError.infrastructureError pf.Message))
-                                        return! loop catalog active
+                                | Valid() ->
+                                    let! nextCatalog, nextActive = applyAndPersist catalog active req.Payload req.ChangeNote ch
+                                    return! loop nextCatalog nextActive
+                            with ex ->
+                                ch.Reply(
+                                    Error(
+                                        ApiError.infrastructureError $"DemandPolicyStore SavePolicy failed: {ex.Message}"
+                                    )
+                                )
+
+                                return! loop catalog active
                         | ResetPolicy(policyId, ch) ->
-                            match resetPayloadFor policyId with
-                            | Error msg ->
-                                ch.Reply(Error(ApiError.validation msg))
-                                return! loop catalog active
-                            | Ok payload ->
-                                let updated = applyUpdate catalog payload (clock()) (Some "Reset to governed defaults")
-
-                                match resolveActivePolicies updated with
-                                | Error errs ->
-                                    ch.Reply(Error(ApiError.validation(String.concat "; " errs)))
+                            try
+                                match resetPayloadFor policyId with
+                                | Error msg ->
+                                    ch.Reply(Error(ApiError.validation msg))
                                     return! loop catalog active
-                                | Ok nextActive ->
-                                    match! persistCatalog storage updated CancellationToken.None |> Async.AwaitTask with
-                                    | Ok() ->
-                                        ch.Reply(Ok updated)
-                                        return! loop updated nextActive
-                                    | Error pf ->
-                                        ch.Reply(Error(ApiError.infrastructureError pf.Message))
-                                        return! loop catalog active
+                                | Ok payload ->
+                                    let! nextCatalog, nextActive =
+                                        applyAndPersist catalog active payload (Some "Reset to governed defaults") ch
+
+                                    return! loop nextCatalog nextActive
+                            with ex ->
+                                ch.Reply(
+                                    Error(
+                                        ApiError.infrastructureError $"DemandPolicyStore ResetPolicy failed: {ex.Message}"
+                                    )
+                                )
+
+                                return! loop catalog active
                     }
 
                 loop initialCatalog initialActive)
 
-        let getCatalog () = agent.PostAndAsyncReply GetCatalog |> Async.StartAsTask
-        let getActive () = agent.PostAndAsyncReply GetActivePolicies |> Async.StartAsTask
+        let postWrite
+            (buildMsg: AsyncReplyChannel<Result<DemandPolicyCatalogDto, ApiError>> -> StoreMsg)
+            : Task<Result<DemandPolicyCatalogDto, ApiError>> =
+            lock postGate (fun () ->
+                if isStopped then
+                    Task.FromResult(Error(ApiError.infrastructureError "DemandPolicyStore has been stopped."))
+                else
+                    agent.PostAndAsyncReply buildMsg |> Async.StartAsTask)
+
+        // Lock-free immutable snapshot reads avoid mailbox head-of-line blocking and post-stop hangs.
+        let getCatalog () : Task<DemandPolicyCatalogDto> = Task.FromResult(Volatile.Read(&currentCatalog))
 
         let readActive (project: ActiveDemandPolicies -> 'TPolicy) : unit -> Task<'TPolicy> =
-            fun () ->
-                task {
-                    let! active = getActive()
-                    return project active
-                }
+            fun () -> Task.FromResult(project(Volatile.Read(&currentActive)))
 
         let readers: DemandPolicyReaders =
             {
@@ -1602,12 +1645,20 @@ let create
         let api: DemandPolicyApi =
             {
                 GetCatalog = getCatalog
-                SavePolicy = fun req -> agent.PostAndAsyncReply(fun ch -> SavePolicy(req, ch)) |> Async.StartAsTask
-                ResetPolicy =
-                    fun policyId -> agent.PostAndAsyncReply(fun ch -> ResetPolicy(policyId, ch)) |> Async.StartAsTask
+                SavePolicy = fun req -> postWrite(fun ch -> SavePolicy(req, ch))
+                ResetPolicy = fun policyId -> postWrite(fun ch -> ResetPolicy(policyId, ch))
             }
 
-        let stop (_ct: CancellationToken) = agent.PostAndAsyncReply Stop |> Async.StartAsTask
+        let stop (_ct: CancellationToken) : Task<unit> =
+            lock postGate (fun () ->
+                match stopTaskOpt with
+                | Some t -> t
+                | None ->
+                    isStopped <- true
+                    shutdownCts.Cancel()
+                    let t = agent.PostAndAsyncReply Stop |> Async.StartAsTask
+                    stopTaskOpt <- Some t
+                    t)
 
         return
             {

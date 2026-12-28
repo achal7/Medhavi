@@ -60,6 +60,7 @@ let evaluate
     (policy: DemandDataAcceptancePolicy)
     (sourceReliability: decimal)
     (hasDuplicate: bool)
+    (traceId: string)
     : Decide<DemandObservation, EvaluateObservationCmd, ObservationEvent> =
     fun (cmd: EvaluateObservationCmd) (state: DemandObservation option) ->
         result {
@@ -84,7 +85,6 @@ let evaluate
 
                 let! decision = evaluateObservation evaluationRules input
 
-                let traceId = Guid.NewGuid().ToString()
                 let decisionId = ArsIdentifiers.Decisions.acceptDemandObservation.Id
 
                 match decision.Outcome with
@@ -102,7 +102,7 @@ let evaluate
                     return buildTrace (Some policy) decisionId decision state events reason
         }
 
-let accept: Decide<DemandObservation, AcceptObservationCmd, ObservationEvent> =
+let accept (now: Timestamp) (traceId: string) : Decide<DemandObservation, AcceptObservationCmd, ObservationEvent> =
     fun (cmd: AcceptObservationCmd) (state: DemandObservation option) ->
         result {
             match state with
@@ -114,8 +114,7 @@ let accept: Decide<DemandObservation, AcceptObservationCmd, ObservationEvent> =
                     if String.IsNullOrWhiteSpace cmd.Reason then
                         return! Error(DomainError.validation "Acceptance reason is required")
                     else
-                        let traceId = Guid.NewGuid().ToString()
-                        let events = [ ObservationAccepted(cmd.ObservationId, Timestamp.now(), traceId) ]
+                        let events = [ ObservationAccepted(cmd.ObservationId, now, traceId) ]
                         let decision: DecisionOutcome<AcceptanceOutcome> = { Outcome = Accept; Evaluations = [] }
                         let summary = $"Observation manually accepted: {cmd.Reason}"
                         return buildTrace None ArsIdentifiers.Capabilities.understandDemand.Id decision state events summary
@@ -130,7 +129,7 @@ let accept: Decide<DemandObservation, AcceptObservationCmd, ObservationEvent> =
         }
 
 
-let reject: Decide<DemandObservation, RejectObservationCmd, ObservationEvent> =
+let reject (now: Timestamp) (traceId: string) : Decide<DemandObservation, RejectObservationCmd, ObservationEvent> =
     fun (cmd: RejectObservationCmd) (state: DemandObservation option) ->
         result {
             match state with
@@ -142,8 +141,7 @@ let reject: Decide<DemandObservation, RejectObservationCmd, ObservationEvent> =
                     if String.IsNullOrWhiteSpace cmd.Reason then
                         return! Error(DomainError.validation "Rejection reason is required")
                     else
-                        let traceId = Guid.NewGuid().ToString()
-                        let events = [ ObservationRejected(cmd.ObservationId, cmd.Reason, Timestamp.now(), traceId) ]
+                        let events = [ ObservationRejected(cmd.ObservationId, cmd.Reason, now, traceId) ]
                         let decision: DecisionOutcome<AcceptanceOutcome> = { Outcome = Reject [ cmd.Reason ]; Evaluations = [] }
                         let summary = $"Observation manually rejected: {cmd.Reason}"
                         return buildTrace None ArsIdentifiers.Capabilities.understandDemand.Id decision state events summary

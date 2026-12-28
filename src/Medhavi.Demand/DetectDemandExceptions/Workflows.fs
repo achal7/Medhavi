@@ -200,7 +200,7 @@ let createDemandExceptionNotificationNodeWorkflow
                     deps.DispatchEnvelope
                     bnId
                     ArsIdentifiers.Capabilities.detectDemandExceptions.Id
-                    ArsIdentifiers.ExternalSemanticObjects.coreException.Id
+                    "DemandExceptionEvidence"
                     aggId
                     notif
         else
@@ -222,7 +222,7 @@ let createDemandExceptionNotificationNodeWorkflow
                 deps.DispatchEnvelope
                 bnId
                 ArsIdentifiers.Capabilities.detectDemandExceptions.Id
-                ArsIdentifiers.ExternalSemanticObjects.coreException.Id
+                "DemandExceptionEvidence"
                 aggId
                 notif
 

@@ -4,6 +4,15 @@ open System
 open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 
+/// Injective length-prefixed composite key encoding (e.g. "3:ABC|4:ITEM") preventing delimiter collisions.
+module private CompositeKey =
+    let encode (parts: string list) : string =
+        parts
+        |> List.map(fun p ->
+            let t = if isNull p then "" else p.Trim()
+            $"{t.Length}:{t}")
+        |> String.concat "|"
+
 type DemandObservationId = private DemandObservationId of string
 
 module DemandObservationId =
@@ -47,8 +56,7 @@ module DemandBehaviorAssessmentId =
             Ok(DemandBehaviorAssessmentId(id.Trim()))
 
     let ofItemAndLocation (itemId: Medhavi.SemanticModel.ItemId) (locationId: Medhavi.SemanticModel.LocationId) =
-        DemandBehaviorAssessmentId
-            $"{Medhavi.SemanticModel.ItemId.value itemId}-{Medhavi.SemanticModel.LocationId.value locationId}"
+        DemandBehaviorAssessmentId(CompositeKey.encode [ ItemId.value itemId; LocationId.value locationId ])
 
     let value (DemandBehaviorAssessmentId id) = id
 
@@ -62,7 +70,7 @@ module PlanningClassificationAssignmentId =
             Ok(PlanningClassificationAssignmentId(id.Trim()))
 
     let ofComponents (entityType: string) (entityId: string) (classificationType: string) =
-        PlanningClassificationAssignmentId $"{entityType.Trim()}-{entityId.Trim()}-{classificationType.Trim()}"
+        PlanningClassificationAssignmentId(CompositeKey.encode [ entityType; entityId; classificationType ])
 
     let value (PlanningClassificationAssignmentId id) = id
 
@@ -80,8 +88,7 @@ module DemandBehaviorAssignmentId =
         (locationId: Medhavi.SemanticModel.LocationId)
         (dimension: string)
         =
-        DemandBehaviorAssignmentId
-            $"{Medhavi.SemanticModel.ItemId.value itemId}-{Medhavi.SemanticModel.LocationId.value locationId}-{dimension.Trim()}"
+        DemandBehaviorAssignmentId(CompositeKey.encode [ ItemId.value itemId; LocationId.value locationId; dimension ])
 
     let value (DemandBehaviorAssignmentId id) = id
 
@@ -95,7 +102,7 @@ module PlanningPriorityAssignmentId =
             Ok(PlanningPriorityAssignmentId(id.Trim()))
 
     let ofComponents (entityType: string) (entityId: string) =
-        PlanningPriorityAssignmentId $"{entityType.Trim()}-{entityId.Trim()}"
+        PlanningPriorityAssignmentId(CompositeKey.encode [ entityType; entityId ])
 
     let value (PlanningPriorityAssignmentId id) = id
 
@@ -109,8 +116,9 @@ module ForecastQualityAssessmentId =
             Ok(ForecastQualityAssessmentId(id.Trim()))
 
     let ofComponents (scope: PlanningScopeId) (periodStart: Timestamp) (periodEnd: Timestamp) =
-        ForecastQualityAssessmentId
-            $"{PlanningScopeId.value scope}-{Timestamp.value periodStart:O}-{Timestamp.value periodEnd:O}"
+        ForecastQualityAssessmentId(
+            CompositeKey.encode [ PlanningScopeId.value scope; (Timestamp.value periodStart).ToString("O"); (Timestamp.value periodEnd).ToString("O") ]
+        )
 
     let value (ForecastQualityAssessmentId id) = id
 
@@ -124,8 +132,7 @@ module DemandExceptionEvidenceId =
             Ok(DemandExceptionEvidenceId(id.Trim()))
 
     let ofComponents (exceptionType: string) (entityType: string) (entityId: string) (scope: PlanningScopeId) =
-        DemandExceptionEvidenceId
-            $"{exceptionType.Trim()}-{entityType.Trim()}-{entityId.Trim()}-{PlanningScopeId.value scope}"
+        DemandExceptionEvidenceId(CompositeKey.encode [ exceptionType; entityType; entityId; PlanningScopeId.value scope ])
 
     let value (DemandExceptionEvidenceId id) = id
 
@@ -139,7 +146,7 @@ module DemandExplanationId =
             Ok(DemandExplanationId(id.Trim()))
 
     let ofComponents (artifactType: string) (artifactId: string) (version: int) =
-        DemandExplanationId $"{artifactType.Trim()}-{artifactId.Trim()}-v{version}"
+        DemandExplanationId(CompositeKey.encode [ artifactType; artifactId; $"v{version}" ])
 
     let value (DemandExplanationId id) = id
 
@@ -155,20 +162,9 @@ module DemandLearningId =
     let ofComponents (scope: PlanningScopeId) (learningType: string) (windowStart: Timestamp) (windowEnd: Timestamp) =
         let startStr = (Timestamp.value windowStart).ToString("yyyyMMdd")
         let endStr = (Timestamp.value windowEnd).ToString("yyyyMMdd")
-        DemandLearningId $"learning-{PlanningScopeId.value scope}-{learningType.Trim()}-{startStr}-{endStr}"
+        DemandLearningId(CompositeKey.encode [ "learning"; PlanningScopeId.value scope; learningType; startStr; endStr ])
 
     let value (DemandLearningId id) = id
-
-type ScenarioAdjustmentId = private ScenarioAdjustmentId of string
-
-module ScenarioAdjustmentId =
-    let create (id: string) =
-        if String.IsNullOrWhiteSpace id then
-            Error(DomainError.validation "ScenarioAdjustmentId cannot be empty")
-        else
-            Ok(ScenarioAdjustmentId(id.Trim()))
-
-    let value (ScenarioAdjustmentId id) = id
 
 type DemandInterventionImpactId = private DemandInterventionImpactId of string
 
@@ -180,7 +176,9 @@ module DemandInterventionImpactId =
             Ok(DemandInterventionImpactId(id.Trim()))
 
     let ofComponents (interventionRef: ScenarioAdjustmentId) (item: ItemId) (location: LocationId) =
-        DemandInterventionImpactId $"impact-{ScenarioAdjustmentId.value interventionRef}-{ItemId.value item}-{LocationId.value location}"
+        DemandInterventionImpactId(
+            CompositeKey.encode [ "impact"; ScenarioAdjustmentId.value interventionRef; ItemId.value item; LocationId.value location ]
+        )
 
     let value (DemandInterventionImpactId id) = id
 

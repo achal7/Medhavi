@@ -39,7 +39,7 @@ module Capabilities =
 
         let classify (req: ClassifyPlanningEntityReq) : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toClassifyCmd req)
+                let! cmd = liftValidation(ACL.toClassifyCmd (Timestamp.now()) req)
                 let! policy = protect(getPolicy())
 
                 // If analog item is not explicitly provided in request for an Item entity, attempt lookup via port
@@ -60,7 +60,7 @@ module Capabilities =
                     CommandPipeline.create
                         repo
                         (fun (c: ClassifyPlanningEntityCmd) -> c.AssignmentId)
-                        (Behaviors.classifyPlanningEntity policy)
+                        (Behaviors.classifyPlanningEntity policy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge id effectiveCmd
@@ -70,14 +70,14 @@ module Capabilities =
             (req: OverridePlanningClassificationReq)
             : Task<Result<PlanningClassificationAssignment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toOverrideCmd req)
+                let! cmd = liftValidation(ACL.toOverrideCmd (Timestamp.now()) req)
                 let! overridePolicy = protect(getOverridePolicy())
 
                 let pipeline =
                     CommandPipeline.create
                         repo
                         (fun (c: OverridePlanningClassificationCmd) -> c.AssignmentId)
-                        (Behaviors.overrideClassification overridePolicy)
+                        (Behaviors.overrideClassification overridePolicy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge id cmd

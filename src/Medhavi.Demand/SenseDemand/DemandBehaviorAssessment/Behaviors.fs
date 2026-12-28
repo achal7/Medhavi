@@ -111,6 +111,7 @@ let refreshBaseline: Decide<DemandBehaviorAssessment, RefreshBaselineCmd, Demand
 /// AB-D-010: Maintain Demand Behavior Understanding (Evaluate Signal)
 let evaluateSignal
     (sensingPolicy: DemandSensingPolicy)
+    (traceId: string)
     : Decide<DemandBehaviorAssessment, EvaluateSignalCmd, DemandBehaviorEvent> =
     fun (cmd: EvaluateSignalCmd) (state: DemandBehaviorAssessment option) ->
         result {
@@ -138,8 +139,6 @@ let evaluateSignal
                         input
                         current.CurrentState
                         cmd.SignalTimestamp
-
-                let traceId = Guid.NewGuid().ToString()
 
                 if decision.Outcome.Determination.StateTransitionOccurred then
                     let stateChangeEvent: StateChangeEvent =

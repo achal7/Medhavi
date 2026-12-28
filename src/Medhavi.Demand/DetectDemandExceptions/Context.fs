@@ -30,10 +30,12 @@ module Context =
         (repo: Repository<DemandExceptionEvidenceAggregate, DemandExceptionEvidenceId, DemandExceptionEvent>)
         (deps: EnvelopeStoreDependencies<DemandExceptionEvent>)
         (publishKnowledge: KnowledgeRepresentation)
-        (createQueryService: CreateQueryService<DemandExceptionEvent, DemandExceptionEvidenceDto, DemandExceptionEvidenceId>)
+        (createQueryService:
+            CreateQueryService<DemandExceptionEvent, DemandExceptionEvidenceDto, DemandExceptionEvidenceId>)
         (getPolicy: unit -> Task<DemandExceptionEvidencePolicy>)
         (listQualityAssessments: unit -> Task<ForecastQualityAssessmentDto list>)
         (defaultScopeId: string)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -72,15 +74,16 @@ module Context =
                     DefaultScopeId = defaultScopeId
                 }
 
-            let! workflowSub: IDisposable = createDemandExceptionWorkflow workflowDeps CancellationToken.None
+            let! workflowSub: IDisposable =
+                createDemandExceptionWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createDemandExceptionNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createDemandExceptionNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ workflowSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Lifecycle disposables
-            let dispose () =
-                queryCtx.Dispose()
-                workflowSub.Dispose()
-                notifSub.Dispose()
+            // 6. Lifecycle disposables (subscriptions before projections)
+            let dispose () = BoundaryHelpers.disposeAll [ notifSub.Dispose; workflowSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

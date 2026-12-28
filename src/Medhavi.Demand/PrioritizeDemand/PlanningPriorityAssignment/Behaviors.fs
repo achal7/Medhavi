@@ -31,6 +31,7 @@ let private buildDecisionTrace policyId policyVersion decisionId decisionOutcome
 /// AB-D-013: Prioritize Planning Entity Decider
 let prioritizePlanningEntity
     (policy: PrioritizationPolicy)
+    (traceId: string)
     : Decide<PlanningPriorityAssignment, PrioritizePlanningEntityCmd, PlanningPriorityEvent> =
     fun (cmd: PrioritizePlanningEntityCmd) (state: PlanningPriorityAssignment option) ->
         result {
@@ -47,7 +48,6 @@ let prioritizePlanningEntity
             let comp = decision.Outcome
 
             let previousPriority = state |> Option.map (fun a -> a.CurrentPriority)
-            let traceId = Guid.NewGuid().ToString()
 
             let changeEvent: PriorityChangeEvent =
                 { Timestamp = cmd.PrioritizationTime
@@ -102,6 +102,7 @@ let prioritizePlanningEntity
 /// AB-D-013: Manual Planner Override Decider (PO-D-040)
 let overridePlanningPriority
     (overridePolicy: PrioritizationOverridePolicy)
+    (traceId: string)
     : Decide<PlanningPriorityAssignment, OverridePlanningPriorityCmd, PlanningPriorityEvent> =
     fun (cmd: OverridePlanningPriorityCmd) (state: PlanningPriorityAssignment option) ->
         result {
@@ -122,8 +123,6 @@ let overridePlanningPriority
                       StrategyScore = 0.0m
                       RiskScore = 0.0m
                       ContractualScore = 0.0m }
-
-            let traceId = Guid.NewGuid().ToString()
 
             let changeEvent: PriorityChangeEvent =
                 { Timestamp = cmd.OverrideTime

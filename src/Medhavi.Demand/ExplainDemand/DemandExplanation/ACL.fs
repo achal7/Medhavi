@@ -15,97 +15,98 @@ open TemplateCatalog
 
 /// Translates EstablishDemandExplanationReq + domain decision traces & source artifact refs into EstablishExplanationCmd
 let toEstablishCmdWithEvidence
+    (now: Timestamp)
     (policy: ExplanationGovernancePolicy)
     (traces: DecisionTrace list)
     (additionalRefs: ExplanationSourceArtifactRef list)
     (req: EstablishDemandExplanationReq)
     : Validation<EstablishExplanationCmd, DomainError> =
 
-    let create artifactType artifactId =
+    let buildCmd artifactType artifactId =
         let templateVersion = req.TemplateVersion |> Option.defaultValue policy.DefaultTemplateVersion
 
-        let template =
-            TemplateCatalog.tryGetTemplate templateVersion artifactType
-            |> Option.defaultWith(fun () ->
-                { TemplateId = "TPL-GENERIC-v1.0"
-                  Version = templateVersion
-                  ArtifactType = artifactType
-                  RequiredEvidenceTypes = []
-                  RequiredDecisionTypes = []
-                  RelationshipMapping = Map.empty
-                  SummaryTemplate = "Explanation for {ArtifactType} '{ArtifactId}' v{Version}." })
+        match TemplateCatalog.tryGetTemplate templateVersion artifactType with
+        | None ->
+            Invalid [ DomainError.notFound("ExplanationTemplate", $"{templateVersion}:{artifactType}") ]
+        | Some template ->
+            let reqRefs: ExplanationSourceArtifactRef list =
+                req.EvidenceRefs
+                |> List.map(fun r ->
+                    { ArtifactType = r.ArtifactType
+                      ArtifactId = r.ArtifactId
+                      Version = r.Version
+                      Properties = r.Properties })
 
-        let reqRefs: ExplanationSourceArtifactRef list =
-            req.EvidenceRefs
-            |> List.map(fun r ->
-                { ArtifactType = r.ArtifactType
-                  ArtifactId = r.ArtifactId
-                  Version = r.Version
-                  Properties = r.Properties })
+            let sourceRefs =
+                (reqRefs @ additionalRefs)
+                |> List.distinctBy(fun r -> (r.ArtifactType, r.ArtifactId, r.Version))
 
-        let sourceRefs =
-            (reqRefs @ additionalRefs)
-            |> List.distinctBy(fun r -> (r.ArtifactType, r.ArtifactId, r.Version))
+            let factors: FactorContribution list = []
 
-        let factors: FactorContribution list = []
+            let completenessScore, missingEvidence = Algorithms.evaluateCompleteness template sourceRefs
 
-        let completenessScore, missingEvidence = Algorithms.evaluateCompleteness template sourceRefs
+            let graph =
+                ReasoningGraphAlgorithms.buildReasoningGraph
+                    artifactType
+                    artifactId
+                    req.Version
+                    traces
+                    sourceRefs
+                    factors
+                    template
 
-        let graph =
-            ReasoningGraphAlgorithms.buildReasoningGraph
-                artifactType
-                artifactId
-                req.Version
-                traces
-                sourceRefs
-                factors
-                template
+            let flatProps =
+                [ "ArtifactType", artifactType
+                  "ArtifactId", artifactId
+                  "Version", string req.Version ]
+                |> Map.ofList
 
-        let flatProps =
-            [ "ArtifactType", artifactType
-              "ArtifactId", artifactId
-              "Version", string req.Version ]
-            |> Map.ofList
+            let mergedProps =
+                sourceRefs |> List.fold (fun acc r -> r.Properties |> Map.fold (fun a k v -> Map.add k v a) acc) flatProps
 
-        let mergedProps =
-            sourceRefs |> List.fold (fun acc r -> r.Properties |> Map.fold (fun a k v -> Map.add k v a) acc) flatProps
+            let renderings =
+                Algorithms.composeMultiLevelRenderings
+                    graph
+                    template
+                    mergedProps
+                    factors
+                    0.0m
+                    completenessScore
+                    missingEvidence
+                    req.WhatIfAssumption
+                    traces
 
-        let renderings =
-            Algorithms.composeMultiLevelRenderings
-                graph
-                template
-                mergedProps
-                factors
-                0.0m
-                completenessScore
-                missingEvidence
-                req.WhatIfAssumption
-                traces
+            let id = DemandExplanationId.ofComponents artifactType artifactId req.Version
 
-        let id = DemandExplanationId.ofComponents artifactType artifactId req.Version
+            Valid
+                { ExplanationId = id
+                  ExplainedArtifactType = artifactType
+                  ExplainedArtifactId = artifactId
+                  Version = req.Version
+                  StructuredReasoningGraph = graph
+                  MultiLevelRenderings = renderings
+                  FactorContributions = factors
+                  PreservedEvidenceRefs = sourceRefs
+                  TemplateVersion = templateVersion
+                  ExplainabilityScore = completenessScore
+                  WhatIfAssumption = req.WhatIfAssumption
+                  CreationTime = now }
 
-        { ExplanationId = id
-          ExplainedArtifactType = artifactType
-          ExplainedArtifactId = artifactId
-          Version = req.Version
-          StructuredReasoningGraph = graph
-          MultiLevelRenderings = renderings
-          FactorContributions = factors
-          PreservedEvidenceRefs = sourceRefs
-          TemplateVersion = templateVersion
-          ExplainabilityScore = completenessScore
-          WhatIfAssumption = req.WhatIfAssumption
-          CreationTime = Timestamp.now() }
-
-    create <!> required "ExplainedArtifactType" req.ExplainedArtifactType
-    <*> required "ExplainedArtifactId" req.ExplainedArtifactId
+    match
+        ((fun artifactType artifactId -> (artifactType, artifactId))
+         <!> required "ExplainedArtifactType" req.ExplainedArtifactType
+         <*> required "ExplainedArtifactId" req.ExplainedArtifactId)
+    with
+    | Invalid errs -> Invalid errs
+    | Valid(artifactType, artifactId) -> buildCmd artifactType artifactId
 
 /// Translates EstablishDemandExplanationReq into EstablishExplanationCmd
 let toEstablishCmd
+    (now: Timestamp)
     (policy: ExplanationGovernancePolicy)
     (req: EstablishDemandExplanationReq)
     : Validation<EstablishExplanationCmd, DomainError> =
-    toEstablishCmdWithEvidence policy [] [] req
+    toEstablishCmdWithEvidence now policy [] [] req
 
 /// Maps DemandExplanationEvent to ARS enterprise event identifier
 let toArsEventId: DemandExplanationEvent -> string =

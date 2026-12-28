@@ -171,42 +171,41 @@ let produceProjection
                         )
                     )
             | Some current ->
-                let activeVersion = current.Versions |> List.head
+                let! activeVersion =
+                    match current.Versions with
+                    | [] ->
+                        Error(
+                            DomainError.conflict(
+                                $"ForecastPublication '{ForecastPublicationId.value current.PublicationId}' has no active version.",
+                                ArsIdentifiers.Capabilities.forecastDemand.Id
+                            )
+                        )
+                    | v :: _ -> Ok v
+
                 let horizonSteps = max 1 cmd.Buckets.Length
 
-                // Process all series in historical data
-                let allLines =
-                    cmd.HistoricalData
-                    |> Map.toList
-                    |> List.collect(fun (seriesKey, dataPoints) ->
-                        if dataPoints.IsEmpty then
-                            []
-                        else
-                            let firstPoint = dataPoints.Head
-                            let values = dataPoints |> List.map(fun dp -> Quantity.value dp.Quantity)
-                            let zeroCount = values |> List.filter(fun v -> v = 0.0m) |> List.length
+                let buildSeriesLines (seriesKey: string, dataPoints: HistoricalDemandDataPoint list) : Result<ForecastLine list, DomainError> =
+                    if dataPoints.IsEmpty then
+                        Ok []
+                    else
+                        let firstPoint = dataPoints.Head
+                        let values = dataPoints |> List.map(fun dp -> Quantity.value dp.Quantity)
+                        let zeroCount = values |> List.filter(fun v -> v = 0.0m) |> List.length
 
-                            let sparsity =
-                                if values.Length > 0 then
-                                    (decimal zeroCount / decimal values.Length) * 100.0m
-                                else
-                                    0.0m
+                        let sparsity =
+                            if values.Length > 0 then
+                                (decimal zeroCount / decimal values.Length) * 100.0m
+                            else
+                                0.0m
 
-                            let input: SeriesForecastabilityInput =
-                                { HistoricalDataPointCount = values.Length
-                                  SparsityZeroPercentage = sparsity
-                                  Policy = unforecastablePolicy }
+                        let input: SeriesForecastabilityInput =
+                            { HistoricalDataPointCount = values.Length
+                              SparsityZeroPercentage = sparsity
+                              Policy = unforecastablePolicy }
 
-                            let forecastabilityDecision =
+                        result {
+                            let! forecastabilityDecision =
                                 Decisions.evaluateSeriesForecastability Rules.seriesForecastabilityRules input
-                                |> Result.defaultWith(fun _ ->
-                                    { Outcome =
-                                        { SelectedAlternative =
-                                            Unforecastable unforecastablePolicy.DefaultFallbackMethod
-                                          IsForecastable = false
-                                          FallbackMethod = Some unforecastablePolicy.DefaultFallbackMethod
-                                          Rationale = "Default fallback applied" }
-                                      Evaluations = [] })
 
                             let (isForecastable, fallbackMethodName) =
                                 if forecastabilityDecision.Outcome.IsForecastable then
@@ -216,71 +215,107 @@ let produceProjection
 
                             let projections = forecastSeries values horizonSteps cmd.ChampionModelId modelParamsPolicy
 
-                            cmd.Buckets
-                            |> List.mapi(fun bucketIdx bucket ->
-                                let (meanVal, lowerVal, upperVal) =
-                                    if bucketIdx < projections.Length then
-                                        projections.[bucketIdx]
-                                    else
-                                        (0.0m, 0.0m, 0.0m)
+                            let! lines =
+                                cmd.Buckets
+                                |> List.mapi(fun bucketIdx bucket -> (bucketIdx, bucket))
+                                |> List.fold
+                                    (fun accRes (bucketIdx, bucket) ->
+                                        result {
+                                            let! acc = accRes
 
-                                let statisticalMean = max 0.0m meanVal
+                                            let (meanVal, lowerVal, upperVal) =
+                                                if bucketIdx < projections.Length then
+                                                    projections.[bucketIdx]
+                                                else
+                                                    (0.0m, 0.0m, 0.0m)
 
-                                let matchingInterventions =
-                                    cmd.PublishedInterventions
-                                    |> List.filter(fun iv ->
-                                        iv.Item = firstPoint.Item
-                                        && iv.Location = firstPoint.Location
-                                        && iv.TemporalValidityStart <= bucket.End
-                                        && iv.TemporalValidityEnd >= bucket.Start)
+                                            let statisticalMean = max 0.0m meanVal
 
-                                let totalLift =
-                                    matchingInterventions
-                                    |> List.sumBy(fun iv -> Quantity.value iv.AssessedDemandLift)
-                                    |> max 0.0m
+                                            let matchingInterventions =
+                                                cmd.PublishedInterventions
+                                                |> List.filter(fun iv ->
+                                                    iv.Item = firstPoint.Item
+                                                    && iv.Location = firstPoint.Location
+                                                    && iv.TemporalValidityStart <= bucket.End
+                                                    && iv.TemporalValidityEnd >= bucket.Start)
 
-                                let finalMean = statisticalMean + totalLift
-                                let finalLower = max 0.0m lowerVal + totalLift
-                                let finalUpper = max 0.0m upperVal + totalLift
+                                            let totalLift =
+                                                matchingInterventions
+                                                |> List.sumBy(fun iv -> Quantity.value iv.AssessedDemandLift)
+                                                |> max 0.0m
 
-                                let originalMeanOpt =
-                                    if totalLift > 0.0m then
-                                        Some(Quantity.create statisticalMean |> Result.defaultValue(Quantity.zero))
-                                    else
-                                        None
+                                            let finalMean = statisticalMean + totalLift
+                                            let finalLower = max 0.0m lowerVal + totalLift
+                                            let finalUpper = max 0.0m upperVal + totalLift
 
-                                let provenance =
-                                    if List.isEmpty matchingInterventions then
-                                        cmd.ChampionModelId
-                                    else
-                                        let refs =
-                                            matchingInterventions
-                                            |> List.map(fun iv -> DemandInterventionImpactId.value iv.ImpactId)
-                                            |> String.concat "+"
-                                        $"{cmd.ChampionModelId} + Intervention({refs})"
+                                            let mapQtyErr field err =
+                                                DomainError.validation $"Invalid {field} quantity: %A{err}"
 
-                                let interval: PredictionInterval =
-                                    { Lower = Quantity.create finalLower |> Result.defaultValue(Quantity.zero)
-                                      Upper = Quantity.create finalUpper |> Result.defaultValue(Quantity.zero)
-                                      ConfidenceLevel = modelParamsPolicy.PredictionIntervalConfidence }
+                                            let! originalMeanOpt =
+                                                if totalLift > 0.0m then
+                                                    Quantity.create statisticalMean
+                                                    |> Result.map Some
+                                                    |> Result.mapError(mapQtyErr "OriginalMean")
+                                                else
+                                                    Ok None
 
-                                { LineId = sprintf "%s-B%d" seriesKey bucketIdx
-                                  Item = firstPoint.Item
-                                  Location = firstPoint.Location
-                                  Bucket = bucket
-                                  Mean = Quantity.create finalMean |> Result.defaultValue(Quantity.zero)
-                                  Interval = Some interval
-                                  ConfidenceScore = if isForecastable then 0.85m else 0.40m
-                                  ModelProvenance = provenance
-                                  IsOverride = false
-                                  OriginalMean = originalMeanOpt
-                                  UnforecastableFlag = not isForecastable
-                                  UnforecastableReason =
-                                    if not isForecastable then
-                                        Some forecastabilityDecision.Outcome.Rationale
-                                    else
-                                        None
-                                  FallbackMethod = fallbackMethodName }))
+                                            let provenance =
+                                                if List.isEmpty matchingInterventions then
+                                                    cmd.ChampionModelId
+                                                else
+                                                    let refs =
+                                                        matchingInterventions
+                                                        |> List.map(fun iv -> DemandInterventionImpactId.value iv.ImpactId)
+                                                        |> String.concat "+"
+                                                    $"{cmd.ChampionModelId} + Intervention({refs})"
+
+                                            let! lowerQty = Quantity.create finalLower |> Result.mapError(mapQtyErr "Lower")
+                                            let! upperQty = Quantity.create finalUpper |> Result.mapError(mapQtyErr "Upper")
+                                            let! meanQty = Quantity.create finalMean |> Result.mapError(mapQtyErr "Mean")
+
+                                            let interval: PredictionInterval =
+                                                { Lower = lowerQty
+                                                  Upper = upperQty
+                                                  ConfidenceLevel = modelParamsPolicy.PredictionIntervalConfidence }
+
+                                            let line =
+                                                { LineId = sprintf "%s-B%d" seriesKey bucketIdx
+                                                  Item = firstPoint.Item
+                                                  Location = firstPoint.Location
+                                                  Bucket = bucket
+                                                  Mean = meanQty
+                                                  Interval = Some interval
+                                                  ConfidenceScore = if isForecastable then 0.85m else 0.40m
+                                                  ModelProvenance = provenance
+                                                  IsOverride = false
+                                                  OriginalMean = originalMeanOpt
+                                                  UnforecastableFlag = not isForecastable
+                                                  UnforecastableReason =
+                                                    if not isForecastable then
+                                                        Some forecastabilityDecision.Outcome.Rationale
+                                                    else
+                                                        None
+                                                  FallbackMethod = fallbackMethodName }
+
+                                            return line :: acc
+                                        })
+                                    (Ok [])
+
+                            return List.rev lines
+                        }
+
+                let! allLines =
+                    cmd.HistoricalData
+                    |> Map.toList
+                    |> List.fold
+                        (fun accRes entry ->
+                            result {
+                                let! acc = accRes
+                                let! lines = buildSeriesLines entry
+                                return List.rev lines @ acc
+                            })
+                        (Ok [])
+                    |> Result.map List.rev
 
                 let totalSeries = max 1 (cmd.HistoricalData.Count)
                 let validForecasts = allLines |> List.filter(fun l -> not l.UnforecastableFlag) |> List.length

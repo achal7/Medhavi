@@ -308,6 +308,7 @@ let revise (policy: MaterialityPolicy) : Decide<DemandUnderstanding, ReviseCmd, 
 let publish
     (materialityPolicy: MaterialityPolicy)
     (cadencePolicy: CadencePolicy)
+    (traceId: string)
     : Decide<DemandUnderstanding, PublishCmd, DemandUnderstandingEvent> =
     fun (cmd: PublishCmd) (stateOpt: DemandUnderstanding option) ->
         result {
@@ -392,8 +393,6 @@ let publish
                                     now
                                 )
                             ]
-
-                        let traceId = Guid.NewGuid().ToString()
 
                         return
                             buildDecisionWithTrace

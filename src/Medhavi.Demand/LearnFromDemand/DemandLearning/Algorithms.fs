@@ -296,19 +296,25 @@ let analyseModelDegradation
     (timestamp: Timestamp)
     : DemandLearning list =
 
-    if qualityAssessments.Length < policy.MinRecurrencePeriods then
+    // Monotonic degradation requires at least 2 assessments (1+ consecutive WAPE increases),
+    // even if MinRecurrencePeriods is configured to 1.
+    let minRequired = max 2 policy.MinRecurrencePeriods
+
+    if qualityAssessments.Length < minRequired then
         []
     else
         let sortedAssessments = qualityAssessments |> List.sortBy(fun a -> a.PeriodStart)
         let wapePairs = sortedAssessments |> List.pairwise
         let consecutiveIncreases = wapePairs |> List.filter(fun (prev, curr) -> curr.Wape > prev.Wape)
 
-        if
-            consecutiveIncreases.Length >= policy.MinRecurrencePeriods - 1
+        match sortedAssessments, List.tryLast sortedAssessments with
+        | firstAssessment :: _, Some lastAssessment when
+            not(List.isEmpty wapePairs)
+            && consecutiveIncreases.Length >= minRequired - 1
             && consecutiveIncreases.Length = wapePairs.Length
-        then
-            let firstWape = sortedAssessments |> List.head |> (fun a -> a.Wape)
-            let lastWape = sortedAssessments |> List.last |> (fun a -> a.Wape)
+            ->
+            let firstWape = firstAssessment.Wape
+            let lastWape = lastAssessment.Wape
             let totalDegradation = lastWape - firstWape
 
             let learningId = DemandLearningId.ofComponents scope "model-degradation" windowStart windowEnd
@@ -361,8 +367,7 @@ let analyseModelDegradation
                     CreatedAt = timestamp
                 }
             ]
-        else
-            []
+        | _ -> []
 
 /// Engine 4: Analyse classification and policy change lift (before/after accuracy comparison)
 let analysePolicyAndClassificationEffectiveness
@@ -446,7 +451,7 @@ let analysePolicyAndClassificationEffectiveness
                             ArtifactId = PlanningScopeId.value q.Scope
                             PeriodStart = q.PeriodStart
                             PeriodEnd = q.PeriodEnd
-                            SummaryStatistics = [ "Wape", q.Wape ] |> Map.ofList
+                            SummaryStatistics = [ ("Wape", q.Wape) ] |> Map.ofList
                         })
 
                 Some

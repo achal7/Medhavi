@@ -2,6 +2,7 @@
 /// Traces to: Demand Intelligence Specification (SE-D-018, AB-D-018, AB-D-019, Chapter 4.3.1)
 module Medhavi.Demand.ModelDemandInterventions.DemandInterventionImpact.Model
 
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Demand
 
@@ -21,14 +22,14 @@ type InterventionType =
         | NewProductIntroduction -> "NewProductIntroduction"
         | ChannelShift -> "ChannelShift"
 
-    static member FromString(s: string) : InterventionType =
+    static member TryFromString(s: string) : Result<InterventionType, DomainError> =
         match s with
-        | "Promotion" -> Promotion
-        | "PriceChange" -> PriceChange
-        | "MarketingEvent" -> MarketingEvent
-        | "NewProductIntroduction" -> NewProductIntroduction
-        | "ChannelShift" -> ChannelShift
-        | _ -> Promotion
+        | "Promotion" -> Ok Promotion
+        | "PriceChange" -> Ok PriceChange
+        | "MarketingEvent" -> Ok MarketingEvent
+        | "NewProductIntroduction" -> Ok NewProductIntroduction
+        | "ChannelShift" -> Ok ChannelShift
+        | other -> Error(DomainError.validation $"Unsupported InterventionType '{other}'.")
 
 /// Lifecycle state for Demand Intervention Impact (ARS §4.3.1)
 type InterventionLifecycleState =
@@ -42,12 +43,12 @@ type InterventionLifecycleState =
         | Published -> "Published"
         | Superseded -> "Superseded"
 
-    static member FromString(s: string) : InterventionLifecycleState =
+    static member TryFromString(s: string) : Result<InterventionLifecycleState, DomainError> =
         match s with
-        | "Draft" -> Draft
-        | "Published" -> Published
-        | "Superseded" -> Superseded
-        | _ -> Draft
+        | "Draft" -> Ok Draft
+        | "Published" -> Ok Published
+        | "Superseded" -> Ok Superseded
+        | other -> Error(DomainError.validation $"Unsupported InterventionLifecycleState '{other}'.")
 
 /// Governed modeling approach used to compute lift (PO-D-050)
 type ModelingApproach =
@@ -67,11 +68,6 @@ type ModelingApproach =
         | "AnalogBased" -> Ok AnalogBased
         | "ExpertJudgment" -> Ok ExpertJudgment
         | other -> Error $"Unknown ModelingApproach '{other}'. Allowed: HistoricalElasticity, AnalogBased, ExpertJudgment."
-
-    static member FromString(s: string) : ModelingApproach =
-        match ModelingApproach.TryFromString s with
-        | Ok m -> m
-        | Error msg -> invalidArg (nameof s) msg
 
 /// Temporal interval during which the intervention applies
 type TemporalWindow = { Start: Timestamp; End: Timestamp }

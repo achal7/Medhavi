@@ -11,6 +11,8 @@
     <Compile Include="Ports.fs" />
     <Compile Include="Helpers.fs" />
     <Compile Include="BoundaryHelpers.fs" />
+    <Compile Include="ExternalReadModels.fs" />
+    <Compile Include="EntityBusinessAttributes.fs" />
 
     <Compile Include="UnderstandDemand\DemandObservation\Model.fs" />
     <Compile Include="UnderstandDemand\DemandObservation\Policies.fs" />
@@ -35,7 +37,7 @@
     <Compile Include="UnderstandDemand\Workflows.fs" />
     <Compile Include="UnderstandDemand\Context.fs" />
 
-    <!-- Demand Management (CA-C-022) -->
+    <!-- Demand Management (CA-D-012; amended from CA-C-022 per 4_Core Domain Specification.md:1146) -->
     <Compile Include="DemandStatistics.fs" />
     <Compile Include="DemandManagement\Model.fs" />
     <Compile Include="DemandManagement\Policies.fs" />
@@ -176,8 +178,7 @@
     <Compile Include="ModelDemandInterventions\Workflows.fs" />
     <Compile Include="ModelDemandInterventions\Context.fs" />
     <Compile Include="DemandPolicyStore.fs" />
-    <Compile Include="ContextQueries.fs" />
-    <Compile Include="ExternalReadModels.fs" />
+    <Compile Include="LocalFactProviders.fs" />
     <Compile Include="Module.fs" />
   </ItemGroup>
 

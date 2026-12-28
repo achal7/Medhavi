@@ -34,6 +34,7 @@ module Context =
         (getSensingPolicy: unit -> Task<Policies.DemandSensingPolicy>)
         (getTriggerPolicy: unit -> Task<Policies.ForecastRefreshTriggerPolicy>)
         (ports: DemandPorts)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -84,18 +85,20 @@ module Context =
                 }
 
             let! notifEscSub: IDisposable =
-                createBehaviorNotificationAndEscalationWorkflow workflowDeps CancellationToken.None
+                createBehaviorNotificationAndEscalationWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! obsSub: IDisposable = createDemandObservationSensingWorkflow workflowDeps CancellationToken.None
+            let! obsSub: IDisposable =
+                createDemandObservationSensingWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ notifEscSub.Dispose; queryCtx.Dispose ]
 
-            let! baselineSub: IDisposable = createBaselineRefreshWorkflow workflowDeps CancellationToken.None
+            let! baselineSub: IDisposable =
+                createBaselineRefreshWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ obsSub.Dispose; notifEscSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Combine lifecycle disposables
+            // 6. Combine lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                notifEscSub.Dispose()
-                obsSub.Dispose()
-                baselineSub.Dispose()
+                BoundaryHelpers.disposeAll [ baselineSub.Dispose; obsSub.Dispose; notifEscSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

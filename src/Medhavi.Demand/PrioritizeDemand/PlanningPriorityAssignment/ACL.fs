@@ -10,7 +10,7 @@ open Medhavi.Demand
 open Model
 
 /// Translates PrioritizePlanningEntityReq into PrioritizePlanningEntityCmd
-let toPrioritizeCmd (req: PrioritizePlanningEntityReq) : Validation<PrioritizePlanningEntityCmd, DomainError> =
+let toPrioritizeCmd (now: Timestamp) (req: PrioritizePlanningEntityReq) : Validation<PrioritizePlanningEntityCmd, DomainError> =
     let create entityType entityId =
         let id = PlanningPriorityAssignmentId.ofComponents req.EntityType entityId
 
@@ -21,12 +21,12 @@ let toPrioritizeCmd (req: PrioritizePlanningEntityReq) : Validation<PrioritizePl
           StrategicImportance = req.StrategicImportance
           RiskExposure = req.RiskExposure
           ContractualObligation = req.ContractualObligation
-          PrioritizationTime = Timestamp.now() }
+          PrioritizationTime = now }
 
     create <!> (EntityType.FromString req.EntityType |> fromResult) <*> required "EntityId" req.EntityId
 
 /// Translates OverridePlanningPriorityReq into OverridePlanningPriorityCmd
-let toOverrideCmd (req: OverridePlanningPriorityReq) : Validation<OverridePlanningPriorityCmd, DomainError> =
+let toOverrideCmd (now: Timestamp) (req: OverridePlanningPriorityReq) : Validation<OverridePlanningPriorityCmd, DomainError> =
     let create entityType entityId newPriority just planner =
         let id = PlanningPriorityAssignmentId.ofComponents req.EntityType entityId
 
@@ -36,7 +36,7 @@ let toOverrideCmd (req: OverridePlanningPriorityReq) : Validation<OverridePlanni
           NewPriority = newPriority
           Justification = just
           PlannerId = planner
-          OverrideTime = Timestamp.now() }
+          OverrideTime = now }
 
     create <!> (EntityType.FromString req.EntityType |> fromResult)
     <*> required "EntityId" req.EntityId

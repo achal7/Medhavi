@@ -38,6 +38,7 @@ module Context =
         (demandQueries: DemandManagement.DemandQueries)
         (ports: DemandPorts)
         (defaultScopeId: string)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -92,18 +93,21 @@ module Context =
                     DefaultScopeId = defaultScopeId
                 }
 
-            let! critSub: IDisposable = createCriticalDemandForecastWorkflow workflowDeps CancellationToken.None
+            let! critSub: IDisposable =
+                createCriticalDemandForecastWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! autoPubSub: IDisposable = createForecastAutoPublishWorkflow workflowDeps CancellationToken.None
+            let! autoPubSub: IDisposable =
+                createForecastAutoPublishWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ critSub.Dispose; queryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createForecastNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createForecastNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ autoPubSub.Dispose; critSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Combine lifecycle disposables
+            // 6. Combine lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                critSub.Dispose()
-                autoPubSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; autoPubSub.Dispose; critSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

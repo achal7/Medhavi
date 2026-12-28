@@ -33,6 +33,7 @@ module Context =
         (getPolicy: unit -> Task<Policies.PrioritizationPolicy>)
         (getOverridePolicy: unit -> Task<Policies.PrioritizationOverridePolicy>)
         (ports: DemandPorts)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -69,15 +70,17 @@ module Context =
                     PriorityApi = capabilities
                 }
 
-            let! workflowSub: IDisposable = createPlanningPriorityWorkflow workflowDeps CancellationToken.None
+            let! workflowSub: IDisposable =
+                createPlanningPriorityWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createPlanningPriorityNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createPlanningPriorityNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ workflowSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Lifecycle disposables
+            // 6. Lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                workflowSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; workflowSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

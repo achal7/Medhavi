@@ -122,7 +122,7 @@ module Capabilities =
                     CommandPipeline.create
                         repo
                         (fun (c: EvaluateSignalCmd) -> c.AssessmentId)
-                        (Behaviors.evaluateSignal sensingPolicy)
+                        (Behaviors.evaluateSignal sensingPolicy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge id enrichedCmd

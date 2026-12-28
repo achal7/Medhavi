@@ -37,6 +37,7 @@ module Context =
         (demandQueries: DemandManagement.DemandQueries)
         (ports: DemandPorts)
         (defaultLocationId: string)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -75,15 +76,17 @@ module Context =
                     DefaultLocationId = defaultLocationId
                 }
 
-            let! workflowSub: IDisposable = createDemandBehaviorClassificationWorkflow workflowDeps CancellationToken.None
+            let! workflowSub: IDisposable =
+                createDemandBehaviorClassificationWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createDemandBehaviorNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createDemandBehaviorNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ workflowSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Lifecycle disposables
+            // 6. Lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                workflowSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; workflowSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

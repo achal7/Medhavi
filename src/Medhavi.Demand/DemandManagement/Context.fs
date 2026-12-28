@@ -29,6 +29,7 @@ module Context =
         (createQueryService: CreateQueryService<DemandEvent, DemandDto, DemandId>)
         (ports: Medhavi.Demand.DemandPorts)
         (policy: DemandManagementPolicy)
+        (ct: CancellationToken)
         = //: TaskResult<DemandManagementContext, ApplicationError> =
         taskResult {
             // 1. Projection
@@ -49,12 +50,13 @@ module Context =
                     Subscribe = deps.Subscribe
                 }
 
-            let! (workflowSubscription: IDisposable) = createDemandRecordingWorkflow workflowDeps CancellationToken.None
+            let! (workflowSubscription: IDisposable) =
+                createDemandRecordingWorkflow workflowDeps ct
+                |> Medhavi.Demand.BoundaryHelpers.orDisposeOnError [ projectionDispose ]
 
-            // 4. Dispose
+            // 4. Dispose (subscriptions before projections)
             let dispose () =
-                projectionDispose()
-                workflowSubscription.Dispose()
+                Medhavi.Demand.BoundaryHelpers.disposeAll [ workflowSubscription.Dispose; projectionDispose ]
 
             return { Commands = commands; Queries = queries; Dispose = dispose }
         }

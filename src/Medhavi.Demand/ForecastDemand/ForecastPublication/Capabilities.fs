@@ -58,7 +58,7 @@ module Capabilities =
 
         let initiateCycle (req: InitiateForecastCycleReq) : Task<Result<ForecastPublication, ApplicationError>> =
             taskResult {
-                let! cmd: InitiateForecastCycleCmd = liftValidation(ACL.toInitiateCycleCmd req)
+                let! cmd: InitiateForecastCycleCmd = liftValidation(ACL.toInitiateCycleCmd (Timestamp.now()) req)
                 do! requireEntityExists ports.IsPlanningScopeExists cmd.PlanningScope "PlanningScope" PlanningScopeId.value
                 return! runPublicationCmd (fun (c: InitiateForecastCycleCmd) -> c.PublicationId) Behaviors.initiateCycle cmd
             }
@@ -93,7 +93,7 @@ module Capabilities =
 
         let applyOverride (req: ApplyPlannerOverrideReq) : Task<Result<ForecastPublication, ApplicationError>> =
             taskResult {
-                let! cmd: ApplyPlannerOverrideCmd = liftValidation(ACL.toApplyOverrideCmd req)
+                let! cmd: ApplyPlannerOverrideCmd = liftValidation(ACL.toApplyOverrideCmd (Timestamp.now()) req)
 
                 do! requireEntityExists ports.IsItemExists cmd.Item "Item" ItemId.value
                 do! requireEntityExists ports.IsLocationExists cmd.Location "Location" LocationId.value
@@ -136,7 +136,7 @@ module Capabilities =
 
         let publish (req: PublishForecastPublicationReq) : Task<Result<ForecastPublication, ApplicationError>> =
             taskResult {
-                let! cmd: PublishForecastPublicationCmd = liftValidation(ACL.toPublishCmd req)
+                let! cmd: PublishForecastPublicationCmd = liftValidation(ACL.toPublishCmd (Timestamp.now()) req)
                 let! publicationGovernancePolicy = protect(getPublicationGovernancePolicy())
 
                 let! (resultPub: ForecastPublication) =

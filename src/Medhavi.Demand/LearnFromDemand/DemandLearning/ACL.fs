@@ -8,6 +8,21 @@ open Medhavi.Demand
 open Medhavi.Demand.Helpers
 open Model
 
+let private traverseValidation
+    (f: 'A -> Validation<'B, DomainError>)
+    (items: 'A list)
+    : Validation<'B list, DomainError> =
+    items
+    |> List.fold
+        (fun acc item ->
+            match acc, f item with
+            | Valid xs, Valid x -> Valid(x :: xs)
+            | Invalid e1, Invalid e2 -> Invalid(e1 @ e2)
+            | Invalid e, Valid _ -> Invalid e
+            | Valid _, Invalid e -> Invalid e)
+        (Valid [])
+    |> map List.rev
+
 let evidenceRefFromDto (dto: EvidenceReferenceDto) : Validation<EvidenceReference, DomainError> =
     let create startTs endTs =
         { ArtifactType = dto.ArtifactType
@@ -27,114 +42,95 @@ let opportunityFromDto (dto: ImprovementOpportunityDto) : ImprovementOpportunity
       InterventionConfidence = dto.InterventionConfidence }
 
 /// Translates RecordDemandLearningReq into EstablishLearningCmd using Applicative validation
-let toRecordCmd (req: RecordDemandLearningReq) : Validation<EstablishLearningCmd, DomainError> =
-    let create learningId scope =
-        let evidenceList =
-            req.SupportingEvidence
-            |> List.choose(fun e ->
-                match evidenceRefFromDto e with
-                | Valid ref -> Some ref
-                | Invalid _ -> None)
-
+let toRecordCmd (now: Timestamp) (req: RecordDemandLearningReq) : Validation<EstablishLearningCmd, DomainError> =
+    let create learningId scope learningType evidenceList =
         { LearningId = learningId
           Scope = scope
-          LearningType = LearningType.FromString req.LearningType
+          LearningType = learningType
           LearningStatement = req.LearningStatement
           PatternConfidence = req.PatternConfidence
           InterventionConfidence = req.InterventionConfidence
           SupportingEvidence = evidenceList
           ImprovementOpportunities = req.ImprovementOpportunities |> List.map opportunityFromDto
           PolicyVersion = req.PolicyVersion
-          Timestamp = Timestamp.now() }
+          Timestamp = now }
 
-    create <!> validateDemandLearningId req.LearningId <*> validatePlanningScopeId req.Scope
+    create <!> validateDemandLearningId req.LearningId
+    <*> validatePlanningScopeId req.Scope
+    <*> (LearningType.TryFromString req.LearningType |> fromResult)
+    <*> traverseValidation evidenceRefFromDto req.SupportingEvidence
 
 /// Translates DeriveDemandLearningsReq into HistoricalDemandEvidenceBundle using Applicative validation
 let toEvidenceBundle (req: DeriveDemandLearningsReq) : Validation<HistoricalDemandEvidenceBundle, DomainError> =
-    let create scope startTs endTs =
-        let qualitySummaries: ForecastQualityAssessmentSummary list =
-            req.EvidenceBundle.QualityAssessments
-            |> List.choose(fun q ->
-                let qScope = PlanningScopeId.create q.Scope |> Result.defaultValue scope
+    let mapQuality (q: ForecastQualityAssessmentSummaryDto) : Validation<ForecastQualityAssessmentSummary, DomainError> =
+        (fun qScope pStart pEnd ->
+            { Scope = qScope
+              PeriodStart = pStart
+              PeriodEnd = pEnd
+              Wape = q.Wape
+              ForecastBias = q.ForecastBias
+              TrackingSignal = q.TrackingSignal
+              ForecastAccuracy = q.ForecastAccuracy
+              CompletenessScore = q.CompletenessScore })
+        <!> validatePlanningScopeId q.Scope
+        <*> validateTimestamp q.PeriodStart
+        <*> validateTimestamp q.PeriodEnd
 
-                match Timestamp.create q.PeriodStart, Timestamp.create q.PeriodEnd with
-                | Ok pStart, Ok pEnd ->
-                    Some
-                        { Scope = qScope
-                          PeriodStart = pStart
-                          PeriodEnd = pEnd
-                          Wape = q.Wape
-                          ForecastBias = q.ForecastBias
-                          TrackingSignal = q.TrackingSignal
-                          ForecastAccuracy = q.ForecastAccuracy
-                          CompletenessScore = q.CompletenessScore }
-                | _ -> None)
+    let mapOverride (o: PlannerOverrideSummaryDto) : Validation<PlannerOverrideSummary, DomainError> =
+        (fun oScope oTs ->
+            { PlannerId = o.PlannerId
+              PublicationId = o.PublicationId
+              Scope = oScope
+              OverriddenAt = oTs
+              OriginalValue = o.OriginalValue
+              OverrideValue = o.OverrideValue
+              ActualValue = o.ActualValue
+              ReasonCode = o.ReasonCode })
+        <!> validatePlanningScopeId o.Scope
+        <*> validateTimestamp o.OverriddenAt
 
-        let overrideSummaries: PlannerOverrideSummary list =
-            req.EvidenceBundle.PlannerOverrides
-            |> List.choose(fun o ->
-                let oScope = PlanningScopeId.create o.Scope |> Result.defaultValue scope
+    let mapException (e: DemandExceptionSummaryDto) : Validation<DemandExceptionSummary, DomainError> =
+        (fun eScope dTs ->
+            { ExceptionType = e.ExceptionType
+              EntityType = e.EntityType
+              EntityId = e.EntityId
+              Scope = eScope
+              Severity = e.Severity
+              TriggeringMetric = e.TriggeringMetric
+              MetricValue = e.MetricValue
+              ThresholdValue = e.ThresholdValue
+              DetectedAt = dTs })
+        <!> validatePlanningScopeId e.Scope
+        <*> validateTimestamp e.DetectedAt
 
-                match Timestamp.create o.OverriddenAt with
-                | Ok oTs ->
-                    Some
-                        { PlannerId = o.PlannerId
-                          PublicationId = o.PublicationId
-                          Scope = oScope
-                          OverriddenAt = oTs
-                          OriginalValue = o.OriginalValue
-                          OverrideValue = o.OverrideValue
-                          ActualValue = o.ActualValue
-                          ReasonCode = o.ReasonCode }
-                | _ -> None)
+    let mapClassification (c: ClassificationChangeSummaryDto) : Validation<ClassificationChangeSummary, DomainError> =
+        (fun cScope cTs ->
+            { EntityType = c.EntityType
+              EntityId = c.EntityId
+              Scope = cScope
+              Scheme = c.Scheme
+              PreviousClassification = c.PreviousClassification
+              NewClassification = c.NewClassification
+              ChangedAt = cTs })
+        <!> validatePlanningScopeId c.Scope
+        <*> validateTimestamp c.ChangedAt
 
-        let exceptionSummaries: DemandExceptionSummary list =
-            req.EvidenceBundle.DemandExceptions
-            |> List.choose(fun e ->
-                let eScope = PlanningScopeId.create e.Scope |> Result.defaultValue scope
-
-                match Timestamp.create e.DetectedAt with
-                | Ok dTs ->
-                    Some
-                        { ExceptionType = e.ExceptionType
-                          EntityType = e.EntityType
-                          EntityId = e.EntityId
-                          Scope = eScope
-                          Severity = e.Severity
-                          TriggeringMetric = e.TriggeringMetric
-                          MetricValue = e.MetricValue
-                          ThresholdValue = e.ThresholdValue
-                          DetectedAt = dTs }
-                | _ -> None)
-
-        let classificationSummaries: ClassificationChangeSummary list =
-            req.EvidenceBundle.ClassificationChanges
-            |> List.choose(fun c ->
-                let cScope = PlanningScopeId.create c.Scope |> Result.defaultValue scope
-
-                match Timestamp.create c.ChangedAt with
-                | Ok cTs ->
-                    Some
-                        { EntityType = c.EntityType
-                          EntityId = c.EntityId
-                          Scope = cScope
-                          Scheme = c.Scheme
-                          PreviousClassification = c.PreviousClassification
-                          NewClassification = c.NewClassification
-                          ChangedAt = cTs }
-                | _ -> None)
-
+    let create scope startTs endTs qualities overrides exceptions classifications =
         { Scope = scope
           WindowStart = startTs
           WindowEnd = endTs
-          QualityAssessments = qualitySummaries
-          PlannerOverrides = overrideSummaries
-          DemandExceptions = exceptionSummaries
-          ClassificationChanges = classificationSummaries }
+          QualityAssessments = qualities
+          PlannerOverrides = overrides
+          DemandExceptions = exceptions
+          ClassificationChanges = classifications }
 
     create <!> validatePlanningScopeId req.Scope
     <*> validateTimestamp req.WindowStart
     <*> validateTimestamp req.WindowEnd
+    <*> traverseValidation mapQuality req.EvidenceBundle.QualityAssessments
+    <*> traverseValidation mapOverride req.EvidenceBundle.PlannerOverrides
+    <*> traverseValidation mapException req.EvidenceBundle.DemandExceptions
+    <*> traverseValidation mapClassification req.EvidenceBundle.ClassificationChanges
 
 /// Maps DemandLearningEvent to ARS enterprise event identifier
 let toArsEventId: DemandLearningEvent -> string =

@@ -36,6 +36,7 @@ module Context =
         (listDemandExceptions: unit -> Task<DemandExceptionEvidenceDto list>)
         (listPlanningClassifications: unit -> Task<PlanningClassificationDto list>)
         (listForecastPublications: unit -> Task<ForecastPublicationDto list>)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -76,15 +77,17 @@ module Context =
                     LearningApi = capabilities
                 }
 
-            let! workflowSubscription: IDisposable = createDemandLearningWorkflow workflowDeps CancellationToken.None
+            let! workflowSubscription: IDisposable =
+                createDemandLearningWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createDemandLearningNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createDemandLearningNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ workflowSubscription.Dispose; queryCtx.Dispose ]
 
-            // 6. Combine lifecycle disposables
+            // 6. Combine lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                workflowSubscription.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; workflowSubscription.Dispose; queryCtx.Dispose ]
 
             return
                 {

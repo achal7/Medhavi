@@ -186,7 +186,7 @@ module Capabilities =
                     CommandPipeline.create
                         repo
                         (fun _ -> cmd.ObservationId)
-                        (Behaviors.evaluate policy sourceReliability hasDuplicate)
+                        (Behaviors.evaluate policy sourceReliability hasDuplicate (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge Projection.mapToDto cmd
@@ -199,7 +199,12 @@ module Capabilities =
                 let oid = cmd.ObservationId
 
                 // Step 3: Execute pipeline
-                let pipeline = CommandPipeline.create repo (fun _ -> oid) Behaviors.accept deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun _ -> oid)
+                        (Behaviors.accept (Timestamp.now()) (System.Guid.NewGuid().ToString()))
+                        deps
                 return! runPipeline pipeline publishKnowledge Projection.mapToDto cmd
             }
 
@@ -210,7 +215,12 @@ module Capabilities =
                 let oid = cmd.ObservationId
 
                 // Step 3: Execute pipeline
-                let pipeline = CommandPipeline.create repo (fun _ -> oid) Behaviors.reject deps
+                let pipeline =
+                    CommandPipeline.create
+                        repo
+                        (fun _ -> oid)
+                        (Behaviors.reject (Timestamp.now()) (System.Guid.NewGuid().ToString()))
+                        deps
                 return! runPipeline pipeline publishKnowledge Projection.mapToDto cmd
             }
 

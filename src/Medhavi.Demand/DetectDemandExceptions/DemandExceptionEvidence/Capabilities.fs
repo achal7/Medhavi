@@ -33,7 +33,7 @@ module Capabilities =
 
         let evaluate (req: EvaluateDemandExceptionReq) : Task<Result<DemandExceptionEvidenceAggregate, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation (ACL.toEvaluateCmd req)
+                let! cmd = liftValidation (ACL.toEvaluateCmd (Medhavi.SemanticModel.Timestamp.now()) req)
                 let! policy = protect(getPolicy ())
 
                 let pipeline =

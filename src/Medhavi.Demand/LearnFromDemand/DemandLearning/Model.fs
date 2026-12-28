@@ -2,6 +2,7 @@
 /// Traces to: Demand Intelligence Specification (SE-D-011, AB-D-017, Chapter 4.3.1)
 module Medhavi.Demand.LearnFromDemand.DemandLearning.Model
 
+open Medhavi.Foundation.Failure
 open Medhavi.SemanticModel
 open Medhavi.Demand
 
@@ -29,18 +30,18 @@ type LearningType =
         | DataQualityIssue -> "DataQualityIssue"
         | RecurringExceptionPattern -> "RecurringExceptionPattern"
 
-    static member FromString(s: string) : LearningType =
+    static member TryFromString(s: string) : Result<LearningType, DomainError> =
         match s with
-        | "OverrideEffectiveness" -> OverrideEffectiveness
-        | "ForecastBiasPattern" -> ForecastBiasPattern
-        | "ModelPerformanceDegradation" -> ModelPerformanceDegradation
-        | "ClassificationImpact" -> ClassificationImpact
-        | "PolicyEffectiveness" -> PolicyEffectiveness
-        | "PlannerBehavior" -> PlannerBehavior
-        | "DemandBehaviourPattern" -> DemandBehaviourPattern
-        | "DataQualityIssue" -> DataQualityIssue
-        | "RecurringExceptionPattern" -> RecurringExceptionPattern
-        | _ -> DataQualityIssue
+        | "OverrideEffectiveness" -> Ok OverrideEffectiveness
+        | "ForecastBiasPattern" -> Ok ForecastBiasPattern
+        | "ModelPerformanceDegradation" -> Ok ModelPerformanceDegradation
+        | "ClassificationImpact" -> Ok ClassificationImpact
+        | "PolicyEffectiveness" -> Ok PolicyEffectiveness
+        | "PlannerBehavior" -> Ok PlannerBehavior
+        | "DemandBehaviourPattern" -> Ok DemandBehaviourPattern
+        | "DataQualityIssue" -> Ok DataQualityIssue
+        | "RecurringExceptionPattern" -> Ok RecurringExceptionPattern
+        | other -> Error(DomainError.validation $"Unsupported LearningType '{other}'.")
 
 /// SE-D-011 Evidence Reference – link to a specific historical artifact and period
 type EvidenceReference =

@@ -35,7 +35,7 @@ module Capabilities =
         let revise (req: ReviseDemandUnderstandingReq) : Task<Result<DemandUnderstandingDto, ApplicationError>> =
             taskResult {
                 // Step 1: Lift validation
-                let! cmd: ReviseCmd = liftValidation(ACL.toReviseCmd req)
+                let! cmd: ReviseCmd = liftValidation(ACL.toReviseCmd (Timestamp.now()) req)
 
                 // Step 2: Ensure the Planning Scope exists (BR-D-002)
                 do!
@@ -66,7 +66,7 @@ module Capabilities =
         let publish (req: PublishDemandUnderstandingReq) : Task<Result<DemandUnderstandingDto, ApplicationError>> =
             taskResult {
                 // Step 1: Lift validation
-                let! cmd: PublishCmd = liftValidation(ACL.toPublishCmd req)
+                let! cmd: PublishCmd = liftValidation(ACL.toPublishCmd (Timestamp.now()) req)
                 let! materialityPolicy = protect(getMaterialityPolicy())
                 let! cadencePolicy = protect(getCadencePolicy())
 
@@ -75,7 +75,7 @@ module Capabilities =
                     CommandPipeline.create
                         repo
                         (fun (c: PublishCmd) -> c.PlanningScopeId)
-                        (Behaviors.publish materialityPolicy cadencePolicy)
+                        (Behaviors.publish materialityPolicy cadencePolicy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge Projection.mapToDto cmd

@@ -33,6 +33,7 @@ module Context =
         (createQueryService: CreateQueryService<DemandExplanationEvent, DemandExplanationDto, DemandExplanationId>)
         (getPolicy: unit -> Task<Policies.ExplanationGovernancePolicy>)
         (explainPorts: ExplainDemandPorts)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -71,15 +72,17 @@ module Context =
                     ExplanationApi = internalCommands
                 }
 
-            let! workflowSub: IDisposable = createDemandExplanationWorkflow workflowDeps CancellationToken.None
+            let! workflowSub: IDisposable =
+                createDemandExplanationWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
-            let! notifSub: IDisposable = createDemandExplanationNotificationNodeWorkflow workflowDeps CancellationToken.None
+            let! notifSub: IDisposable =
+                createDemandExplanationNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ workflowSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Lifecycle disposables
+            // 6. Lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                workflowSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; workflowSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

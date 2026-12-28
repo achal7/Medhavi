@@ -1,6 +1,7 @@
 module Medhavi.MasterData.Lookups
 
 open Medhavi.Foundation.Failure
+open Medhavi.SemanticModel
 open Medhavi.MasterData.Types
 
 /// Queries an explicit DataSource registry; returns NotFound for unregistered sources (BR-M-007)

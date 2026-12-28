@@ -135,8 +135,24 @@ let private catalog: Map<string * string, ExplanationTemplate> =
           "Demand Exception {ExceptionType} for {EntityId} ({ScopeId}) evaluated with {Severity} severity. Metric {TriggeringMetric} value {MetricValue} breached threshold {ThresholdValue} (Anomaly Z-Score: {ZScore}σ)." } ]
     |> Map.ofList
 
-/// Look up template by version and artifact type, falling back to v1.0
+/// Maps canonical ARS Semantic Object IDs to template catalog artifact type keys.
+let private resolveArtifactTypeKey (artifactType: string) : string =
+    match artifactType with
+    | "SE-D-002" -> "DemandUnderstanding"
+    | "SE-D-003" -> "ForecastPublication"
+    | "SE-D-004" -> "DemandBehaviorAssessment"
+    | "SE-D-005" -> "PlanningClassificationAssignment"
+    | "SE-D-006" -> "DemandBehaviorAssignment"
+    | "SE-D-007" -> "PlanningPriorityAssignment"
+    | "SE-D-008" -> "ForecastQualityAssessment"
+    | "SE-D-009"
+    | "SE-C-019" -> "DemandExceptionEvidence"
+    | other -> other
+
+/// Look up template by version and artifact type (supporting canonical SE-* IDs), falling back to v1.0.
 let tryGetTemplate (templateVersion: string) (artifactType: string) : ExplanationTemplate option =
-    match catalog |> Map.tryFind (templateVersion, artifactType) with
+    let key = resolveArtifactTypeKey artifactType
+
+    match catalog |> Map.tryFind (templateVersion, key) with
     | Some tpl -> Some tpl
-    | None -> catalog |> Map.tryFind ("v1.0", artifactType)
+    | None -> catalog |> Map.tryFind ("v1.0", key)

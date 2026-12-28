@@ -33,7 +33,7 @@ module Capabilities =
         let establish (req: RecordDemandLearningReq) : Task<Result<DemandLearning, ApplicationError>> =
             taskResult {
                 // Step 1: Lift applicative validation
-                let! cmd: EstablishLearningCmd = liftValidation(ACL.toRecordCmd req)
+                let! cmd: EstablishLearningCmd = liftValidation(ACL.toRecordCmd (Timestamp.now()) req)
                 let! policy = protect(getPolicy())
 
                 // Step 2: Ensure Planning Scope exists

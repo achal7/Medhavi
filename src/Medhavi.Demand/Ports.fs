@@ -29,7 +29,6 @@ type GetRevenueContribution = string -> string -> TaskResult<decimal option, App
 type GetStrategicImportance = string -> string -> TaskResult<decimal option, ApplicationError>
 type GetRiskExposure = string -> string -> TaskResult<decimal option, ApplicationError>
 type GetContractualObligation = string -> string -> TaskResult<decimal option, ApplicationError>
-type GetExpectedDataCount = string -> Timestamp -> Timestamp -> Task<int>
 type GetBaseline = ItemId -> LocationId -> TaskResult<(decimal * decimal) option, ApplicationError>
 type GetAnalogItem = ItemId -> TaskResult<ItemId option, ApplicationError>
 type TryGetLatestForecastAgeHours = ItemId -> LocationId -> Timestamp -> TaskResult<int option, ApplicationError>
@@ -74,6 +73,9 @@ type PublishedInterventionFact =
 type GetPublishedInterventionsPort =
     ItemId -> LocationId -> Timestamp -> Timestamp -> TaskResult<PublishedInterventionFact list, ApplicationError>
 
+type GetPublishedInterventionsBatchPort =
+    (ItemId * LocationId) list -> Timestamp -> Timestamp -> TaskResult<PublishedInterventionFact list, ApplicationError>
+
 /// Clean Demand Domain Query Ports (Zero Notification Ports; all events dispatched via Envelope Store)
 type DemandPorts =
     {
@@ -87,7 +89,6 @@ type DemandPorts =
         GetStrategicImportance: GetStrategicImportance
         GetRiskExposure: GetRiskExposure
         GetContractualObligation: GetContractualObligation
-        GetExpectedDataCount: GetExpectedDataCount
         GetPictureDemandFacts: GetPictureDemandFactsPort
         GetBaseline: GetBaseline
         IsHighPriority: IsHighPriorityItem
@@ -96,4 +97,5 @@ type DemandPorts =
         TryGetLatestForecastAgeHours: TryGetLatestForecastAgeHours
         TryEstimateRefreshWapeImprovement: TryEstimateRefreshWapeImprovement
         GetPublishedInterventions: GetPublishedInterventionsPort
+        GetPublishedInterventionsBatch: GetPublishedInterventionsBatchPort
     }

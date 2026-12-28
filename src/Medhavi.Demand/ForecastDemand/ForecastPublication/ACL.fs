@@ -27,7 +27,7 @@ let private generateBuckets (startTs: Timestamp) (endTs: Timestamp) : ForecastBu
     generate startTs []
 
 /// Translates InitiateForecastCycleReq into InitiateForecastCycleCmd using Applicative validation.
-let toInitiateCycleCmd (req: InitiateForecastCycleReq) : Validation<InitiateForecastCycleCmd, DomainError> =
+let toInitiateCycleCmd (now: Timestamp) (req: InitiateForecastCycleReq) : Validation<InitiateForecastCycleCmd, DomainError> =
 
     let validateHorizon =
         if req.HorizonEnd > req.HorizonStart then
@@ -38,28 +38,41 @@ let toInitiateCycleCmd (req: InitiateForecastCycleReq) : Validation<InitiateFore
         else
             Invalid [ DomainError.validation "HorizonEnd must be strictly after HorizonStart" ]
 
-    let create scope (hStart, hEnd) reason =
+    let buildPubId (scope: PlanningScopeId) (hStart: Timestamp) =
         let startKey =
             (Timestamp.value hStart)
                 .ToUniversalTime()
                 .ToString("yyyyMMddTHHmmssZ", System.Globalization.CultureInfo.InvariantCulture)
 
-        let pubId =
-            ForecastPublicationId.create(sprintf "PUB-%s-%s" (PlanningScopeId.value scope) startKey)
-            |> Result.defaultWith(fun e -> failwith $"Failed to create ForecastPublicationId: {e}")
+        let nowKey =
+            (Timestamp.value now)
+                .ToUniversalTime()
+                .ToString("yyyyMMddTHHmmssfffZ", System.Globalization.CultureInfo.InvariantCulture)
 
+        ForecastPublicationId.create(sprintf "PUB-%s-%s-%s" (PlanningScopeId.value scope) startKey nowKey)
+        |> fromResult
+
+    let create scope (hStart, hEnd) reason pubId =
         {
             PublicationId = pubId
             PlanningScope = scope
             HorizonStart = hStart
             HorizonEnd = hEnd
             InitiationReason = reason
-            InitiationTime = Timestamp.now()
+            InitiationTime = now
         }
 
-    create <!> validatePlanningScopeId req.PlanningScopeId
-    <*> validateHorizon
-    <*> required "InitiationReason" req.InitiationReason
+    let scopeV = validatePlanningScopeId req.PlanningScopeId
+    let horizonV = validateHorizon
+
+    let pubIdV =
+        match scopeV, horizonV with
+        | Valid scope, Valid(hStart, _) -> buildPubId scope hStart
+        | Invalid e1, Invalid e2 -> Invalid(e1 @ e2)
+        | Invalid e, Valid _ -> Invalid e
+        | Valid _, Invalid e -> Invalid e
+
+    create <!> scopeV <*> horizonV <*> required "InitiationReason" req.InitiationReason <*> pubIdV
 
 let private groupHistoricalObservations
     (observations: HistoricalObservationFact list)
@@ -134,7 +147,18 @@ let toProduceProjectionCmd
 
         let groupedData = groupHistoricalObservations observations
         let buckets = generateBuckets pub.HorizonStart pub.HorizonEnd
-        let activeVersion = pub.Versions |> List.head
+        let! activeVersion =
+            match pub.Versions with
+            | [] ->
+                Error(
+                    ApplicationError.Domain(
+                        DomainError.conflict(
+                            $"ForecastPublication '{ForecastPublicationId.value pub.PublicationId}' has no active version.",
+                            ArsIdentifiers.Capabilities.forecastDemand.Id
+                        )
+                    )
+                )
+            | v :: _ -> Ok v
 
         let itemLocations =
             groupedData
@@ -142,22 +166,9 @@ let toProduceProjectionCmd
             |> List.choose(fun (_, pts) -> pts |> List.tryHead |> Option.map(fun p -> (p.Item, p.Location)))
             |> List.distinct
 
-        let! interventionArrays =
-            itemLocations
-            |> List.map(fun (item, loc) -> ports.GetPublishedInterventions item loc pub.HorizonStart pub.HorizonEnd)
-            |> Task.WhenAll
-            |> TaskResult.ofTaskValue
-
+        // Single batched repository pass eliminates O(N*M) ivRepo.GetAll() storm across item-locations.
         let! publishedInterventions =
-            interventionArrays
-            |> Array.fold
-                (fun accRes res ->
-                    match accRes, res with
-                    | Error e, _ -> Error e
-                    | Ok _, Error e -> Error e
-                    | Ok acc, Ok items -> Ok(acc @ items))
-                (Ok [])
-            |> TaskResult.ofResult
+            ports.GetPublishedInterventionsBatch itemLocations pub.HorizonStart pub.HorizonEnd
 
         return
             {
@@ -170,7 +181,7 @@ let toProduceProjectionCmd
     }
 
 /// Translates ApplyPlannerOverrideReq into ApplyPlannerOverrideCmd.
-let toApplyOverrideCmd (req: ApplyPlannerOverrideReq) : Validation<ApplyPlannerOverrideCmd, DomainError> =
+let toApplyOverrideCmd (now: Timestamp) (req: ApplyPlannerOverrideReq) : Validation<ApplyPlannerOverrideCmd, DomainError> =
     let create pubId item loc qty just planner bstart =
         {
             PublicationId = pubId
@@ -181,7 +192,7 @@ let toApplyOverrideCmd (req: ApplyPlannerOverrideReq) : Validation<ApplyPlannerO
             Justification = just
             PlannerId = planner
             IsDemandManagerApproved = req.IsDemandManagerApproved
-            OverrideTime = Timestamp.now()
+            OverrideTime = now
         }
 
     create <!> validateForecastPublicationId req.PublicationId
@@ -193,11 +204,11 @@ let toApplyOverrideCmd (req: ApplyPlannerOverrideReq) : Validation<ApplyPlannerO
     <*> validateTimestamp req.BucketStart
 
 /// Translates PublishForecastPublicationReq into PublishForecastPublicationCmd.
-let toPublishCmd (req: PublishForecastPublicationReq) : Validation<PublishForecastPublicationCmd, DomainError> =
+let toPublishCmd (now: Timestamp) (req: PublishForecastPublicationReq) : Validation<PublishForecastPublicationCmd, DomainError> =
     let create pubId =
         {
             PublicationId = pubId
-            PublicationTime = Timestamp.now()
+            PublicationTime = now
         }
 
     create <!> validateForecastPublicationId req.PublicationId

@@ -52,7 +52,7 @@ module Capabilities =
 
                 let allTraces = (directTraces @ chainedTraces) |> List.distinctBy(fun t -> t.DecisionId)
 
-                let! cmd = liftValidation(ACL.toEstablishCmdWithEvidence policy allTraces sourceRefs req)
+                let! cmd = liftValidation(ACL.toEstablishCmdWithEvidence (Medhavi.SemanticModel.Timestamp.now()) policy allTraces sourceRefs req)
 
                 // 1. Check idempotency: If explanation already exists for this exact artifact version, return existing
                 let! existingOpt =

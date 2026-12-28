@@ -30,6 +30,7 @@ let private buildDecisionTrace policyId policyVersion decisionId decisionOutcome
 /// AB-D-012: Classify Demand Behavior Decider
 let classifyDemandBehavior
     (policy: ClassificationPolicy)
+    (traceId: string)
     : Decide<DemandBehaviorAssignment, ClassifyDemandBehaviorCmd, DemandBehaviorEvent> =
     fun (cmd: ClassifyDemandBehaviorCmd) (state: DemandBehaviorAssignment option) ->
         result {
@@ -44,7 +45,6 @@ let classifyDemandBehavior
             let comp = decision.Outcome
 
             let previousClassification = state |> Option.map(fun a -> a.CurrentClassification)
-            let traceId = Guid.NewGuid().ToString()
 
             let changeEvent: BehaviorChangeEvent =
                 { Timestamp = cmd.ClassificationTime
@@ -98,6 +98,7 @@ let classifyDemandBehavior
 /// AB-D-012: Manual Planner Override Decider (PO-D-038)
 let overrideDemandBehavior
     (overridePolicy: ClassificationOverridePolicy)
+    (traceId: string)
     : Decide<DemandBehaviorAssignment, OverrideDemandBehaviorCmd, DemandBehaviorEvent> =
     fun (cmd: OverrideDemandBehaviorCmd) (state: DemandBehaviorAssignment option) ->
         result {
@@ -110,7 +111,6 @@ let overrideDemandBehavior
 
             let previousClassification = state |> Option.map(fun a -> a.CurrentClassification)
             let existingFeatures = state |> Option.bind(fun a -> a.StatisticalFeatures)
-            let traceId = Guid.NewGuid().ToString()
 
             let changeEvent: BehaviorChangeEvent =
                 { Timestamp = cmd.OverrideTime

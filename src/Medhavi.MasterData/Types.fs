@@ -104,25 +104,6 @@ module CatalogEntityCounts =
             DataSourceCount = 0
         }
 
-type DataSourceState =
-    | Active
-    | Inactive
-    | Retired
-
-module DataSourceState =
-    let fromString (raw: string) : Result<DataSourceState, string> =
-        match (if isNull raw then "" else raw.Trim().ToLowerInvariant()) with
-        | "active" -> Ok Active
-        | "inactive" -> Ok Inactive
-        | "retired" -> Ok Retired
-        | other -> Error $"Invalid DataSourceState '{other}' (expected 'Active', 'Inactive', or 'Retired')."
-
-    let toString =
-        function
-        | Active -> "Active"
-        | Inactive -> "Inactive"
-        | Retired -> "Retired"
-
 type ValidatedDataSource =
     {
         SourceSystemId: string

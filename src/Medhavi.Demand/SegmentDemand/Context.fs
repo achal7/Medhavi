@@ -36,6 +36,7 @@ module Context =
         (getOverridePolicy: unit -> Task<SegmentationOverridePolicy>)
         (demandQueries: DemandManagement.DemandQueries)
         (ports: DemandPorts)
+        (ct: CancellationToken)
         : TaskResult<Context, ApplicationError> =
         taskResult {
 
@@ -80,16 +81,16 @@ module Context =
                 }
 
             let! workflowSub: IDisposable =
-                createPlanningClassificationWorkflow workflowDeps demandQueries CancellationToken.None
+                createPlanningClassificationWorkflow workflowDeps demandQueries ct
+                |> BoundaryHelpers.orDisposeOnError [ queryCtx.Dispose ]
 
             let! notifSub: IDisposable =
-                createPlanningClassificationNotificationNodeWorkflow workflowDeps CancellationToken.None
+                createPlanningClassificationNotificationNodeWorkflow workflowDeps ct
+                |> BoundaryHelpers.orDisposeOnError [ workflowSub.Dispose; queryCtx.Dispose ]
 
-            // 6. Lifecycle disposables
+            // 6. Lifecycle disposables (subscriptions before projections)
             let dispose () =
-                queryCtx.Dispose()
-                workflowSub.Dispose()
-                notifSub.Dispose()
+                BoundaryHelpers.disposeAll [ notifSub.Dispose; workflowSub.Dispose; queryCtx.Dispose ]
 
             return
                 {

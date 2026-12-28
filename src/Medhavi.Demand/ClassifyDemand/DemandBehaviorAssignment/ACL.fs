@@ -11,7 +11,7 @@ open Medhavi.Demand.Helpers
 open Model
 
 /// Translates ClassifyDemandBehaviorReq into ClassifyDemandBehaviorCmd
-let toClassifyCmd (req: ClassifyDemandBehaviorReq) : Validation<ClassifyDemandBehaviorCmd, DomainError> =
+let toClassifyCmd (now: Timestamp) (req: ClassifyDemandBehaviorReq) : Validation<ClassifyDemandBehaviorCmd, DomainError> =
     let create item loc dim =
         let id = DemandBehaviorAssignmentId.ofComponents item loc req.Dimension
 
@@ -20,14 +20,14 @@ let toClassifyCmd (req: ClassifyDemandBehaviorReq) : Validation<ClassifyDemandBe
           Location = loc
           Dimension = dim
           DemandQuantities = req.DemandQuantities
-          ClassificationTime = Timestamp.now() }
+          ClassificationTime = now }
 
     create <!> validateItemId req.ItemId
     <*> validateLocationId req.LocationId
     <*> (BehaviorDimension.FromString req.Dimension |> fromResult)
 
 /// Translates OverrideDemandBehaviorReq into OverrideDemandBehaviorCmd
-let toOverrideCmd (req: OverrideDemandBehaviorReq) : Validation<OverrideDemandBehaviorCmd, DomainError> =
+let toOverrideCmd (now: Timestamp) (req: OverrideDemandBehaviorReq) : Validation<OverrideDemandBehaviorCmd, DomainError> =
     let create item loc dim newClass just planner =
         let id = DemandBehaviorAssignmentId.ofComponents item loc req.Dimension
 
@@ -38,7 +38,7 @@ let toOverrideCmd (req: OverrideDemandBehaviorReq) : Validation<OverrideDemandBe
           NewClassification = newClass
           Justification = just
           PlannerId = planner
-          OverrideTime = Timestamp.now() }
+          OverrideTime = now }
 
     create <!> validateItemId req.ItemId
     <*> validateLocationId req.LocationId

@@ -203,8 +203,11 @@ let createEnvelopeStoreMemWithOptions
                 | _ -> 0)
             |> Option.defaultValue 0
 
-        let maxCount = defaultArg count Int32.MaxValue
-        let lastIndex = min (bucket.Length - 1) (startIndex + maxCount - 1)
+        let lastIndex =
+            match count with
+            | None -> bucket.Length - 1
+            | Some maxCount when maxCount <= 0 -> -1
+            | Some maxCount -> int(min (int64(bucket.Length - 1)) (int64 startIndex + int64 maxCount - 1L))
 
         if bucket.IsEmpty || startIndex > lastIndex then
             []
@@ -231,12 +234,16 @@ let createEnvelopeStoreMemWithOptions
                 | Some gp ->
                     Array.tryFindIndex (fun (_, se) -> se.GlobalPosition > gp) all |> Option.defaultValue all.Length
 
-        let maxCount = defaultArg count Int32.MaxValue
+        let lastIdx =
+            match count with
+            | None -> all.Length - 1
+            | Some maxCount when maxCount <= 0 -> -1
+            | Some maxCount -> int(min (int64(all.Length - 1)) (int64 startIdx + int64 maxCount - 1L))
 
-        if all.Length = 0 || startIdx >= all.Length then
+        if all.Length = 0 || startIdx >= all.Length || startIdx > lastIdx then
             []
         else
-            all[startIdx .. min (all.Length - 1) (startIdx + maxCount - 1)]
+            all[startIdx..lastIdx]
             |> Array.map(fun (s, se) -> envelopedOf s se)
             |> Array.toList
 

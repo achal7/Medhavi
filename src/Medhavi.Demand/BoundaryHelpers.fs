@@ -74,3 +74,31 @@ let adaptQuery<'Entity, 'DomainId, 'Err>
         Filter = q.Filter
         SubscribeApiEvents = q.SubscribeApiEvents
     }
+
+let disposeAll (cleanups: (unit -> unit) list) : unit =
+    for fn in cleanups do
+        try
+            fn()
+        with ex ->
+            eprintfn $"[Medhavi.Demand] Dispose callback failed: {ex.Message}"
+
+let orDisposeOnError
+    (cleanups: (unit -> unit) list)
+    (operation: TaskResult<'T, ApplicationError>)
+    : TaskResult<'T, ApplicationError> =
+    task {
+        try
+            match! operation with
+            | Ok v -> return Ok v
+            | Error err ->
+                disposeAll cleanups
+                return Error err
+        with ex ->
+            disposeAll cleanups
+            return
+                Error(
+                    ApplicationError.Infrastructure(
+                        InfrastructureError.Database $"Unexpected initialization error: {ex.Message}"
+                    )
+                )
+    }

@@ -36,7 +36,7 @@ module Capabilities =
 
         let prioritize (req: PrioritizePlanningEntityReq) : Task<Result<PlanningPriorityAssignment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toPrioritizeCmd req)
+                let! cmd = liftValidation(ACL.toPrioritizeCmd (Medhavi.SemanticModel.Timestamp.now()) req)
                 let! policy = protect(getPolicy ())
 
                 // Attempt to enrich missing dimensions via ports
@@ -74,7 +74,7 @@ module Capabilities =
                     CommandPipeline.create
                         repo
                         (fun (c: PrioritizePlanningEntityCmd) -> c.AssignmentId)
-                        (Behaviors.prioritizePlanningEntity policy)
+                        (Behaviors.prioritizePlanningEntity policy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge id effectiveCmd
@@ -84,14 +84,14 @@ module Capabilities =
             (req: OverridePlanningPriorityReq)
             : Task<Result<PlanningPriorityAssignment, ApplicationError>> =
             taskResult {
-                let! cmd = liftValidation(ACL.toOverrideCmd req)
+                let! cmd = liftValidation(ACL.toOverrideCmd (Medhavi.SemanticModel.Timestamp.now()) req)
                 let! overridePolicy = protect(getOverridePolicy ())
 
                 let pipeline =
                     CommandPipeline.create
                         repo
                         (fun (c: OverridePlanningPriorityCmd) -> c.AssignmentId)
-                        (Behaviors.overridePlanningPriority overridePolicy)
+                        (Behaviors.overridePlanningPriority overridePolicy (System.Guid.NewGuid().ToString()))
                         deps
 
                 return! runPipeline pipeline publishKnowledge id cmd

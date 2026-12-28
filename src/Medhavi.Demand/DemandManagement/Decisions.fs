@@ -18,7 +18,7 @@ type CancellationOutcome =
     | CancelDemand
     | RejectCancellation of reasons: string list
 
-/// DE-C-006: Evaluate Demand Recording
+/// CA-D-012 Evaluate Demand Recording (amended from DE-C-006)
 let evaluateRecording
     (rules: Rule<RecordInput> list)
     (input: RecordInput)
@@ -43,7 +43,7 @@ let evaluateRecording
                 }
     }
 
-/// DE-C-007: Evaluate Demand Satisfaction
+/// CA-D-012 Evaluate Demand Satisfaction (amended from DE-C-007)
 let evaluateSatisfaction
     (rules: Rule<SatisfyInput> list)
     (input: SatisfyInput)
@@ -68,7 +68,7 @@ let evaluateSatisfaction
                 }
     }
 
-/// DE-C-008: Evaluate Demand Cancellation
+/// CA-D-012 Evaluate Demand Cancellation (amended from DE-C-008)
 let evaluateCancellation
     (rules: Rule<CancelInput> list)
     (input: CancelInput)

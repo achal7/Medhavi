@@ -2,6 +2,20 @@ namespace Medhavi.SemanticModel
 
 open Medhavi.SemanticModel.Invariants
 
+/// Cross-BC identifier for SE-C-039 Scenario Adjustment.
+type ScenarioAdjustmentId = private ScenarioAdjustmentId of string
+
+module ScenarioAdjustmentId =
+    /// Validates and constructs a trimmed ScenarioAdjustmentId.
+    let create (id: string) : Result<ScenarioAdjustmentId, SemanticValidationError> =
+        if System.String.IsNullOrWhiteSpace id then
+            Error(EmptyIdentifier "ScenarioAdjustmentId")
+        else
+            Ok(ScenarioAdjustmentId(id.Trim()))
+
+    /// Unwraps the canonical string identifier value.
+    let value (ScenarioAdjustmentId id) = id
+
 /// SE-C-039 Scenario Adjustment
 type ScenarioAdjustment =
     { AdjustmentIdentifier: string
